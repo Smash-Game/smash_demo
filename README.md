@@ -1,30 +1,121 @@
 # Air Hockey Skill Battle
 
-## Online play
+キーボードまたはコントローラーで遊べる、スキル付きエアホッケーゲームです。CPU対戦、ローカル2人対戦、オンライン対戦に対応しています。
 
-Online matches use an authoritative Python UDP server. The server runs the game simulation at 60 Hz; clients send movement and skill inputs and receive state snapshots. Local movement is predicted on the client while scoring, ball collisions, stamina and skills remain server controlled.
+## 動作環境
 
-### Start the server
+- Windows
+- Python 3
+- インターネット対戦では、ホスト側で UDP 通信ができるネットワーク環境
 
-Install the dependency, then run this on the computer that will host the match:
+## セットアップ
+
+### 1. Python をインストールする
+
+Python 3 がインストールされていない場合は、[Python の公式サイト](https://www.python.org/downloads/)からインストールしてください。インストール後、PowerShell を開いて次のコマンドを実行し、Python が使えることを確認します。
 
 ```powershell
-python -m pip install -r requirements.txt
+py --version
+```
+
+`py` コマンドが使えない場合は、代わりに `python --version` を実行してください。以降の手順でも、`py` が使えない場合は `py` を `python` に置き換えます。
+
+### 2. プロジェクトのフォルダーを開く
+
+PowerShell で、この README があるプロジェクトのフォルダーへ移動します。たとえば、ダウンロードフォルダーにある場合は次のようにします。
+
+```powershell
+cd "$HOME\Downloads\smash_demo"
+```
+
+### 3. 仮想環境を作成して有効化する
+
+仮想環境を作成します。
+
+```powershell
+py -m venv .venv
+```
+
+続けて有効化します。
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+成功すると、PowerShell の入力行の先頭に `(.venv)` と表示されます。スクリプトの実行が許可されていないというエラーが出た場合は、この PowerShell ウィンドウだけ一時的に許可してから、もう一度有効化してください。
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+### 4. 必要なライブラリをインストールする
+
+仮想環境を有効にした状態で、次を実行します。
+
+```powershell
+python -m pip install --upgrade pip
+python -m pip install pygame
+```
+
+このプロジェクトで追加インストールが必要なライブラリは `pygame` です。
+
+### 5. ゲームを起動する
+
+```powershell
+python main.py
+```
+
+ゲームを終了するには、ウィンドウを閉じてください。次回以降は、PowerShell でプロジェクトフォルダーへ移動して仮想環境を有効化してから起動してください。
+
+## ゲームモードと操作
+
+タイトル画面で `Space` または `Enter` を押すと始まります。
+
+- `C`: CPU 対戦とローカル2人対戦を切り替え
+- `O`: オンライン対戦とローカル対戦を切り替え
+- `M`: ローカル対戦でカードモードと固定スキルモードを切り替え（オンライン対戦は固定スキル）
+- `Esc`: オプションを開く
+
+試合中のキーボード操作は次のとおりです。
+
+| プレイヤー | 移動 | スキル |
+| --- | --- | --- |
+| 1P | `W` `A` `S` `D` | `1` `2` `3` `4` |
+| 2P | `I` `J` `K` `L` | `7` `8` `9` `0` |
+
+ゲームコントローラーにも対応しています。操作方法やゲームの説明は、タイトル画面から確認できます。
+
+## オンライン対戦
+
+オンライン対戦では、1台の PC をサーバーにして、2人のプレイヤーがそれぞれの PC から接続します。**サーバーを先に起動し、その後、両方のプレイヤーがゲームを起動してください。** サーバーと各ゲーム用に、それぞれ PowerShell のウィンドウを使います。各ウィンドウで、セットアップ時に作成した仮想環境を有効にしてください。
+
+### 1. サーバーを起動する
+
+ホスト PC でプロジェクトフォルダーへ移動し、仮想環境を有効にしてから実行します。
+
+```powershell
 python server.py --host 0.0.0.0 --port 8765
 ```
 
-Allow inbound UDP traffic on port `8765` in the host firewall. Players on the same network can connect to the host's local IP. For players over the internet, the host also needs a public IP or a VPS, plus UDP port forwarding from the router when hosting at home.
+サーバーを止めるときは、サーバーを実行しているウィンドウで `Ctrl+C` を押します。
 
-### Join a match
+### 2. プレイヤーがサーバーに接続する
 
-Install the dependency on each player computer and launch the game with the server address:
+各プレイヤーの PC でプロジェクトフォルダーへ移動し、仮想環境を有効にしてから、ホスト PC の IP アドレスを指定してゲームを起動します。
 
 ```powershell
-python main.py --online --server 203.0.113.10:8765
+python main.py --online --server 192.168.1.10:8765
 ```
 
-Replace the example address with the host's IP address. Press Space or Enter; the first player waits until the second player joins. Player 1 uses WASD and keys 1–4; Player 2 uses IJKL and keys 7–0. Press R after a match to request a rematch; both players must request it.
+`192.168.1.10` は例です。実際にはホスト PC の IP アドレスに置き換えてください。同じ PC 上で動作確認する場合は、`127.0.0.1:8765` を指定します。ゲームが起動したら、各プレイヤーがキャラクターを3体選び、決定します。2人目が接続すると試合が始まります。
 
-To use the in-game mode toggle, launch with `python main.py`, press O to select online mode, then Space or Enter. The server defaults to `127.0.0.1:8765`; set `SMASH_SERVER` or pass `--server host:port` to choose another address.
+サーバーは既定で UDP ポート `8765` を使用します。同じネットワーク内から接続する場合も、ホスト PC のファイアウォールでこのポートへの UDP 通信を許可してください。インターネット越しに自宅の PC をホストにする場合は、ルーターで UDP ポート `8765` をホスト PC に転送し、接続するプレイヤーにホストのグローバル IP アドレスを伝える必要があります。
 
-Online mode uses UDP and does not provide matchmaking, accounts, or encryption. Internet latency depends on the players' network routes and cannot be made zero by the game. The client predicts local movement to reduce the perceived delay; the server decides hits and scores.
+オンライン対戦にはマッチメイキング、アカウント管理、通信の暗号化はありません。接続先の IP アドレスは、信頼できる相手とのみ共有してください。
+
+## よくある問題
+
+- **`No module named 'pygame'` と表示される**: 仮想環境を有効にし、`python -m pip install pygame` を実行してください。
+- **`py` が見つからない**: Python がインストールされていることを確認し、`py` の代わりに `python` を使ってください。
+- **オンラインで相手と接続できない**: サーバーが起動しているか、接続先 IP アドレスとポート番号が正しいか、ホスト側のファイアウォールで UDP `8765` が許可されているかを確認してください。
