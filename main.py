@@ -1627,12 +1627,14 @@ async def main():
     if menu_stage == "mode":
       return ("固定スキルモード", "カードモード", "ダブルスモード") if use_jp else ("Fixed skills", "Card mode", "Doubles")
     if menu_stage == "opponent":
-      return ("対人戦", "CPU戦", "オンライン対戦") if use_jp and fixed_mode and not doubles_mode else (("対人戦", "CPU戦") if use_jp else (("Human", "CPU", "Online") if fixed_mode and not doubles_mode else ("Human", "CPU")))
-    if menu_stage == "level":
-      return ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い") if use_jp else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
-    if menu_stage == "cpu_team":
-      return ("おすすめ構成", "CPUカスタム") if use_jp else ("Recommended team", "Customize CPU")
-    return tuple(f"{('基礎1', '基礎2', '特殊')[i] if use_jp else ('Basic 1', 'Basic 2', 'Special')[i]}:  < {skill} >" for i, skill in enumerate(cpu_team)) + (("決定" if use_jp else "Confirm"),)
+      choices = ("対人戦", "CPU戦", "オンライン対戦") if use_jp and fixed_mode and not doubles_mode else (("対人戦", "CPU戦") if use_jp else (("Human", "CPU", "Online") if fixed_mode and not doubles_mode else ("Human", "CPU")))
+    elif menu_stage == "level":
+      choices = ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い") if use_jp else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
+    elif menu_stage == "cpu_team":
+      choices = ("おすすめ構成", "CPUカスタム") if use_jp else ("Recommended team", "Customize CPU")
+    else:
+      choices = tuple(f"{('基礎1', '基礎2', '特殊')[i] if use_jp else ('Basic 1', 'Basic 2', 'Special')[i]}:  < {skill} >" for i, skill in enumerate(cpu_team)) + (("決定" if use_jp else "Confirm"),)
+    return choices
 
   def proceed_to_setup():
     nonlocal state, setup_player, setup_slot, setup_slots, setup_ready, p1, p2, ball, winner, show_help_in_game, doubles_cpu_teams
@@ -1689,6 +1691,63 @@ async def main():
     nonlocal menu_stage, menu_cursor
     menu_stage = {"opponent": "mode", "level": "opponent", "cpu_team": "level", "cpu_custom": "cpu_team"}.get(menu_stage, "mode")
     menu_cursor = 0
+
+  def back_one_step():
+    nonlocal state, menu_stage, menu_cursor, setup_ready
+    if state == "title":
+      menu_back()
+    elif state == "options":
+      state = options_return
+    elif state == "pairing":
+      state = pairing_return
+    elif state == "room_code":
+      state = "room_menu"
+    elif state == "room_menu":
+      state, menu_stage, menu_cursor = "title", "opponent", 0
+    elif state in ("connecting", "room_lobby") or (state == "setup" and online_client is not None):
+      leave_online()
+      state = "room_menu"
+    elif state == "setup":
+      setup_ready = [False, False]
+      state, menu_cursor = "title", 0
+    elif state == "paused" and online_client is not None:
+      leave_online()
+      state = "room_menu"
+    elif state in ("paused", "gameover"):
+      if online_client is not None:
+        leave_online()
+        state = "room_menu"
+      elif fixed_mode or doubles_mode:
+        proceed_to_setup()
+      else:
+        state, menu_stage, menu_cursor = "title", ("level" if p2_is_cpu else "opponent"), 0
+    elif state == "doubles_setup":
+      state, menu_stage, menu_cursor = "title", "opponent", 0
+
+  def activate_pause_choice():
+    nonlocal state, pairing_return, p1, p2, ball, winner
+    if pause_selection == 0:
+      state = "playing"
+    elif online_client is None and pause_selection == 1:
+      p1, p2, ball = create_game()
+      winner, state = None, "playing"
+    elif pause_selection == (1 if online_client is not None else 2):
+      pairing_return, state = "paused", "pairing"
+      controllers.begin_assignment()
+    elif pause_selection == (2 if online_client is not None else 3):
+      back_one_step()
+    else:
+      back_to_title()
+
+  def activate_gameover_choice():
+    nonlocal p1, p2, ball, winner, state
+    if gameover_selection == 0:
+      p1, p2, ball = create_game()
+      winner, state = None, "playing"
+    elif gameover_selection in (1, 2):
+      back_one_step()
+    else:
+      back_to_title()
 
   def cycle_character(player_index, slot_index, direction):
     team = teams[player_index]
@@ -1764,7 +1823,7 @@ async def main():
           elif event.key in (pygame.K_RIGHT, pygame.K_d):
             cycle_doubles_assignment(doubles_cursor, 1)
           elif event.key == pygame.K_ESCAPE:
-            state = "title"
+            back_one_step()
           elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
             p2_is_cpu = "2P" not in doubles_assignments
             doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
@@ -1778,7 +1837,7 @@ async def main():
           elif event.key in (pygame.K_DOWN, pygame.K_s):
             room_menu_selection = (room_menu_selection + 1) % 2
           elif event.key == pygame.K_ESCAPE:
-            state = "title"
+            back_one_step()
           elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
             room_action = "create" if room_menu_selection == 0 else "join"
             if room_action == "create":
@@ -1801,7 +1860,7 @@ async def main():
 
         elif state == "room_lobby":
           if event.key == pygame.K_ESCAPE:
-            back_to_title()
+            back_one_step()
           elif online_client and online_client.phase == "lobby":
             if event.key in (pygame.K_UP, pygame.K_w) and online_client.roster:
               lobby_cursor = (lobby_cursor - 1) % len(online_client.roster)
@@ -1814,7 +1873,7 @@ async def main():
 
         elif state == "connecting":
           if event.key == pygame.K_ESCAPE:
-            back_to_title()
+            back_one_step()
 
         elif state == "setup":
           if online_mode and setup_ready[0] and event.key != pygame.K_ESCAPE:
@@ -1838,7 +1897,7 @@ async def main():
           elif event.key == pygame.K_TAB and not online_mode and not p2_is_cpu:
             setup_player = 1 - setup_player
           elif event.key == pygame.K_ESCAPE:
-            options_return, options_selection, state = "setup", 0, "options"
+            back_one_step()
           elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_1, pygame.K_7):
             setup_ready[key_player] = team_is_valid(teams[key_player])
             if setup_ready[key_player] and online_mode:
@@ -1861,10 +1920,10 @@ async def main():
             state = options_return
           elif event.key == pygame.K_RETURN:
             if options_selection == 0:
-              state = options_return
-            elif options_selection == 1:
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
+            elif options_selection == 1:
+              back_one_step()
             else:
               back_to_title()
 
@@ -1891,24 +1950,11 @@ async def main():
             pause_selection = max(0, pause_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
             pause_selection = min(
-                2 if online_client is not None else 3, pause_selection + 1)
+                3 if online_client is not None else 4, pause_selection + 1)
           elif event.key in (pygame.K_ESCAPE, pygame.K_SPACE):
             state = "playing"
           elif event.key == pygame.K_RETURN:
-            if online_client is not None and pause_selection == 1:
-              back_to_title()
-            elif pause_selection == (2 if online_client is not None else 3):
-              pairing_return, state = "paused", "pairing"
-              controllers.begin_assignment()
-            elif pause_selection:
-              p1, p2, ball = create_game()
-              winner = None
-              if pause_selection == 2:
-                back_to_title()
-              else:
-                state = "playing"
-            else:
-              state = "playing"
+            activate_pause_choice()
 
         elif state == "gameover":
           if online_client is not None:
@@ -1917,27 +1963,15 @@ async def main():
           elif event.key in (pygame.K_UP, pygame.K_w):
             gameover_selection = max(0, gameover_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
-            gameover_selection = min(2, gameover_selection + 1)
+            gameover_selection = min(3, gameover_selection + 1)
           elif event.key == pygame.K_RETURN:
-            if gameover_selection == 0:
-              p1, p2, ball = create_game()
-              winner, state = None, "playing"
-            elif gameover_selection == 1:
-              if fixed_mode or doubles_mode:
-                proceed_to_setup()
-              else:
-                back_to_title()
-            else:
-              back_to_title()
+            activate_gameover_choice()
           elif event.key == pygame.K_r:
             p1, p2, ball = create_game()
             winner = None
             state = "playing"
           elif event.key in (pygame.K_SPACE, pygame.K_ESCAPE):
-            leave_online()
-            p1, p2, ball = create_game()
-            winner = None
-            state = "title"
+            back_one_step()
     inputs = controllers.poll()
     sticks = [(0.0, 0.0), (0.0, 0.0)]
     if state == "pairing":
@@ -1947,8 +1981,8 @@ async def main():
       for device_id, data in inputs.items():
         if data["guide_edge"] or data["confirm_edge"]:
           controllers.assign(device_id)
-        if data["options_edge"]:
-          state = pairing_return
+        if data["options_edge"] or data["skill_edges"][2]:
+          back_one_step()
           break
     else:
       for player_index, device_id in enumerate(controllers.assignments):
@@ -1959,7 +1993,12 @@ async def main():
         direction = data["vertical_edge"]
         horizontal = data["horizontal_edge"]
         original_state = state
-        if data["options_edge"] and state in ("playing", "paused", "title", "setup", "doubles_setup", "gameover", "options", "connecting", "room_menu", "room_code", "room_lobby"):
+        if data["skill_edges"][2] and state != "playing":
+          if state == "paused":
+            state = "playing"
+          else:
+            back_one_step()
+        elif data["options_edge"] and state in ("playing", "paused", "title", "setup", "doubles_setup", "gameover", "options", "connecting", "room_menu", "room_code", "room_lobby"):
           if state == "playing":
             show_help_in_game = False
             pause_selection, state = 0, "paused"
@@ -1974,48 +2013,26 @@ async def main():
             options_selection = max(0, min(2, options_selection + direction))
           if data["confirm_edge"]:
             if options_selection == 0:
-              state = options_return
-            elif options_selection == 1:
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
+            elif options_selection == 1:
+              back_one_step()
             else:
               back_to_title()
         elif state == "paused":
           if direction:
             pause_selection = max(
-                0, min(2 if online_client is not None else 3, pause_selection + direction))
+                0, min(3 if online_client is not None else 4, pause_selection + direction))
           if data["confirm_edge"]:
-            if online_client is not None and pause_selection == 1:
-              back_to_title()
-            elif pause_selection == (2 if online_client is not None else 3):
-              pairing_return, state = "paused", "pairing"
-              controllers.begin_assignment()
-            elif pause_selection:
-              p1, p2, ball = create_game()
-              winner = None
-              if pause_selection == 2:
-                back_to_title()
-              else:
-                state = "playing"
-            else:
-              state = "playing"
+            activate_pause_choice()
         elif state == "gameover":
           if online_client is not None:
             if data["options_edge"]:
               back_to_title()
           elif direction:
-            gameover_selection = max(0, min(2, gameover_selection + direction))
+            gameover_selection = max(0, min(3, gameover_selection + direction))
           if data["confirm_edge"] and online_client is None:
-            if gameover_selection == 0:
-              p1, p2, ball = create_game()
-              winner, state = None, "playing"
-            elif gameover_selection == 1:
-              if fixed_mode or doubles_mode:
-                proceed_to_setup()
-              else:
-                back_to_title()
-            else:
-              back_to_title()
+            activate_gameover_choice()
         elif state == "doubles_setup":
           if direction:
             doubles_cursor = (doubles_cursor + direction) % 4
@@ -2038,9 +2055,7 @@ async def main():
               room_code = ""
               state = "room_code"
         elif state == "room_lobby":
-          if data["skill_edges"][2]:
-            back_to_title()
-          elif online_client and online_client.phase == "lobby" and online_client.roster and direction:
+          if online_client and online_client.phase == "lobby" and online_client.roster and direction:
             lobby_cursor = (
                 lobby_cursor + direction) % len(online_client.roster)
           elif online_client and online_client.phase == "lobby" and data["confirm_edge"]:
@@ -2077,9 +2092,7 @@ async def main():
             menu_cursor = (menu_cursor + direction) % len(menu_choices())
           if menu_stage == "cpu_custom" and menu_cursor < 3 and horizontal:
             cpu_team[menu_cursor] = CHARACTERS[(CHARACTERS.index(cpu_team[menu_cursor]) + horizontal) % len(CHARACTERS)]
-          if data["skill_edges"][2]:
-            menu_back()
-          elif data["confirm_edge"]:
+          if data["confirm_edge"]:
             menu_confirm()
         elif state == "playing" and not show_help_in_game and online_client is None:
           player = (next((p for p in (p1, p2, *extra_players) if p.control_id == player_index + 1), None)
@@ -2576,7 +2589,7 @@ async def main():
       heading = font_l.render(titles[menu_stage][0 if use_jp else 1], True, WHITE)
       screen.blit(heading, heading.get_rect(center=(CENTER_X, 100)))
       for index, label in enumerate(menu_choices()):
-        rect = pygame.Rect(CENTER_X - 280, 155 + index * 90, 560, 70)
+        rect = pygame.Rect(CENTER_X - 280, 140 + index * 67, 560, 56)
         selected = index == menu_cursor
         invalid = menu_stage == "cpu_custom" and index == 3 and not team_is_valid(cpu_team)
         pygame.draw.rect(screen, (65, 105, 130) if selected else PANEL_BG, rect, border_radius=10)
@@ -2835,8 +2848,8 @@ async def main():
       screen.blit(overlay, (0, 0))
       title = font_l.render("OPTIONS", True, YELLOW)
       screen.blit(title, title.get_rect(center=(CENTER_X, HEIGHT // 2 - 130)))
-      choices = ("戻る", "コントローラー接続", "選択画面に戻る") if use_jp else (
-          "Back", "Controller connection", "Back to selection")
+      choices = ("コントローラー接続", "前の画面に戻る", "ホームに戻る") if use_jp else (
+          "Controller connection", "Back to previous screen", "Back to home")
       for index, label in enumerate(choices):
         rect = pygame.Rect(CENTER_X - 180, HEIGHT //
                            2 - 65 + index * 65, 360, 50)
@@ -2880,14 +2893,14 @@ async def main():
           "ONLINE MENU" if online_client is not None else "PAUSE", True, YELLOW)
       screen.blit(title, title.get_rect(center=(CENTER_X, HEIGHT // 2 - 170)))
       if online_client is not None:
-        choices = ("試合に戻る", "切断してタイトルへ", "コントローラー接続") if use_jp else (
-            "Return to match", "Disconnect", "Controller connection")
+        choices = ("試合に戻る", "コントローラー接続", "切断してルーム選択へ", "ホームに戻る") if use_jp else (
+            "Return to match", "Controller connection", "Disconnect to room menu", "Back to home")
       else:
-        choices = ("再開する", "対戦をやり直す", "選択画面に戻る", "コントローラー接続") if use_jp else (
-            "Resume", "Restart match", "Back to title", "Controller connection")
+        choices = ("再開する", "対戦をやり直す", "コントローラー接続", "対戦設定に戻る", "ホームに戻る") if use_jp else (
+            "Resume", "Restart match", "Controller connection", "Back to match setup", "Back to home")
       for index, label in enumerate(choices):
-        rect = pygame.Rect(CENTER_X - 170, HEIGHT //
-                           2 - 120 + index * 65, 340, 50)
+        rect = pygame.Rect(CENTER_X - 220, HEIGHT //
+                           2 - 120 + index * 57, 440, 48)
         selected = index == pause_selection
         pygame.draw.rect(screen, (85, 105, 135)
                          if selected else PANEL_BG, rect, border_radius=8)
@@ -2900,7 +2913,7 @@ async def main():
               ("左スティック上下: 選択 / 下ボタン: 決定 / Options: 再開" if use_jp else "Left stick: Select / Bottom button: Confirm / Options: Resume"))
       hint_txt = font_s.render(hint, True, WHITE)
       screen.blit(hint_txt, hint_txt.get_rect(
-          center=(CENTER_X, HEIGHT // 2 + 165)))
+          center=(CENTER_X, HEIGHT // 2 + 185)))
 
     elif state == "gameover":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -2920,11 +2933,11 @@ async def main():
         screen.blit(text, text.get_rect(center=(CENTER_X, HEIGHT // 2 - 20)))
         hint = "Esc: ルームを退出" if use_jp else "Esc: Leave room"
       else:
-        choices = (("再戦する", "スキルを変更して再戦" if fixed_mode or doubles_mode else "モードを選んで再戦", "選択画面に戻る") if use_jp else
-                   ("Rematch", "Change skills and rematch" if fixed_mode or doubles_mode else "Choose mode and rematch", "Back to selection"))
+        choices = (("再戦する", "スキルを変更して再戦" if fixed_mode or doubles_mode else "モードを選んで再戦", "対戦設定に戻る", "ホームに戻る") if use_jp else
+                   ("Rematch", "Change skills and rematch" if fixed_mode or doubles_mode else "Choose mode and rematch", "Back to match setup", "Back to home"))
         for index, label in enumerate(choices):
           rect = pygame.Rect(CENTER_X - 220, HEIGHT //
-                             2 - 25 + index * 65, 440, 50)
+                             2 - 25 + index * 55, 440, 46)
           selected = index == gameover_selection
           pygame.draw.rect(screen, (85, 105, 135)
                            if selected else PANEL_BG, rect, border_radius=8)
@@ -2936,7 +2949,7 @@ async def main():
         hint = "左スティック上下: 選択 / 下ボタン: 決定" if use_jp else "Left stick: Select / Bottom button: Confirm"
       hint_txt = font_s.render(hint, True, WHITE)
       screen.blit(hint_txt, hint_txt.get_rect(
-          center=(CENTER_X, HEIGHT // 2 + 190)))
+          center=(CENTER_X, HEIGHT // 2 + 210)))
 
     display = pygame.display.get_surface()
     display_width, display_height = display.get_size()
