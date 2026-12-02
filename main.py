@@ -4,6 +4,7 @@ import sys
 import random
 import math
 import time
+from collections import deque
 import pygame
 from online_net import OnlineClient, SNAPSHOT_TICK_RATE
 try:
@@ -1188,6 +1189,22 @@ def draw_health_bar(screen, player, x, y, width, height):
   return total
 
 
+def summarize_frame_times(samples):
+  if len(samples) < 2:
+    return None
+  elapsed = samples[-1][0] - samples[0][0]
+  if elapsed <= 0:
+    return None
+  frame_times = sorted(sample[1] for sample in list(samples)[1:])
+  count = len(frame_times)
+  return {
+      "fps": count / elapsed,
+      "average_ms": sum(frame_times) / count,
+      "p95_ms": frame_times[max(0, math.ceil(count * 0.95) - 1)],
+      "max_ms": frame_times[-1],
+  }
+
+
 def draw_doubles_stamina(screen, player):
   if player.stamina >= MAX_STAMINA:
     return
@@ -1607,9 +1624,29 @@ async def main():
   pairing_return = "title"
 
   running = True
+  frame_time_samples = deque(maxlen=180)
+  frame_metrics = None
+  next_frame_metrics_update = 0.0
+  previous_frame_time = time.perf_counter()
   while running:
-    dt = clock.tick(FPS) / 1000.0
-    dt = min(dt, 0.05)
+    clock.tick(FPS)
+    frame_started_at = time.perf_counter()
+    frame_time_ms = (frame_started_at - previous_frame_time) * 1000.0
+    previous_frame_time = frame_started_at
+    dt = min(frame_time_ms / 1000.0, 0.05)
+
+    if online_client is not None and state in ("playing", "paused", "gameover"):
+      frame_time_samples.append((frame_started_at, frame_time_ms))
+      cutoff = frame_started_at - 2.0
+      while frame_time_samples and frame_time_samples[0][0] < cutoff:
+        frame_time_samples.popleft()
+      if frame_started_at >= next_frame_metrics_update:
+        frame_metrics = summarize_frame_times(frame_time_samples)
+        next_frame_metrics_update = frame_started_at + 0.5
+    else:
+      frame_time_samples.clear()
+      frame_metrics = None
+      next_frame_metrics_update = 0.0
 
     pairing_events = []
     for event in pygame.event.get():
@@ -2278,6 +2315,10 @@ async def main():
     def draw_player_hud(p, base_x, align_right=False):
       bar_w = 260
       bx = base_x - bar_w if align_right else base_x
+      accent = BLUE if p.side == 1 else RED
+      panel = pygame.Rect(bx - 12, 10, bar_w + 24, 82)
+      pygame.draw.rect(screen, PANEL_BG, panel, border_radius=9)
+      pygame.draw.rect(screen, accent, panel, 1, border_radius=9)
       total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22)
       is_doubles_hud = doubles_mode and online_client is None and len(
           extra_players) == 2
@@ -2323,14 +2364,27 @@ async def main():
                       online_client.snapshot_jitter_ms)
       buffer_ms = (online_client.interpolation_delay_ticks
                    * 1000.0 / SNAPSHOT_TICK_RATE)
-      if online_client.rtt_ms is None:
-        network_label = f"RTT -- / JIT {jitter_ms:.0f}ms"
+      rtt_label = "--" if online_client.rtt_ms is None else f"{online_client.rtt_ms:.0f}ms"
+      network_label = (
+          f"{role_label}  ·  RTT {rtt_label}  ·  JIT {jitter_ms:.0f}ms"
+          f"  ·  BUF {buffer_ms:.0f}ms")
+      if frame_metrics is None:
+        performance_label = "FPS --  ·  FT --  ·  P95 --  ·  MAX --"
       else:
-        network_label = f"RTT {online_client.rtt_ms:.0f}ms / JIT {jitter_ms:.0f}ms"
-      network_label += f" / BUF {buffer_ms:.0f}ms"
-      online_label = font_s.render(
-          f"ONLINE / {role_label} / {network_label}", True, CYAN)
-      screen.blit(online_label, online_label.get_rect(center=(CENTER_X, 86)))
+        performance_label = (
+            f"FPS {frame_metrics['fps']:.1f}  ·  "
+            f"FT {frame_metrics['average_ms']:.1f}ms  ·  "
+            f"P95 {frame_metrics['p95_ms']:.1f}ms  ·  "
+            f"MAX {frame_metrics['max_ms']:.1f}ms")
+      status_panel = pygame.Rect(CENTER_X - 260, 61, 520, 43)
+      pygame.draw.rect(screen, PANEL_BG, status_panel, border_radius=8)
+      pygame.draw.rect(screen, (76, 105, 125), status_panel, 1, border_radius=8)
+      network_text = font_s.render(network_label, True, CYAN)
+      screen.blit(network_text, network_text.get_rect(
+          center=(CENTER_X, status_panel.y + 11)))
+      performance_text = font_s.render(performance_label, True, GREEN)
+      screen.blit(performance_text, performance_text.get_rect(
+          center=(CENTER_X, status_panel.y + 32)))
 
     if state in ("playing", "paused", "gameover"):
       elapsed_seconds = int(match_elapsed)
@@ -2353,7 +2407,8 @@ async def main():
       else:
         hint_str = "[SPACE] ポーズ・遊び方 / [ESC] タイトル" if use_jp else "[SPACE] Pause / [ESC] Title"
       hint = font_s.render(hint_str, True, GRAY)
-      screen.blit(hint, (CENTER_X - hint.get_width() // 2, 66))
+      hint_y = HEIGHT - hint.get_height() if online_client is not None else 66
+      screen.blit(hint, (CENTER_X - hint.get_width() // 2, hint_y))
 
     # 下部UI（スキルスロット4枠）
     key_labels_1p = ["1", "2", "3", "4/R2/A"]
