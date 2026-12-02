@@ -1,7 +1,9 @@
 """Authoritative UDP match server. Run: python server.py --host 0.0.0.0 --port 8765"""
 import argparse
+import ctypes
 import json
 import math
+import os
 import secrets
 import select
 import socket
@@ -53,9 +55,13 @@ def main():
                         help="Print network and tick statistics periodically")
     parser.add_argument("--stats-interval", type=float, default=10.0,
                         help="Seconds between statistics reports (default: 10)")
+    parser.add_argument("--high-resolution-timer", action="store_true",
+                        help="Request 1 ms timer resolution on Windows")
     args = parser.parse_args()
     if not math.isfinite(args.stats_interval) or args.stats_interval <= 0:
         parser.error("--stats-interval must be a finite number greater than zero")
+    if args.high_resolution_timer and os.name != "nt":
+        parser.error("--high-resolution-timer is only available on Windows")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((args.host, args.port))
     sock.setblocking(False)
@@ -69,6 +75,7 @@ def main():
              "tick_work_ms": 0.0, "max_tick_work_ms": 0.0,
              "late_ticks": 0, "max_tick_lag_ms": 0.0}
     stats_started = time.monotonic()
+    timer_resolution_active = False
 
     def send(endpoint, payload):
         try:
@@ -147,6 +154,12 @@ def main():
         broadcast_status(room, message)
 
     try:
+        if args.high_resolution_timer:
+            result = ctypes.windll.winmm.timeBeginPeriod(1)
+            if result != 0:
+                raise OSError(f"timeBeginPeriod failed with code {result}")
+            timer_resolution_active = True
+            print("Requested 1 ms Windows timer resolution")
         while True:
             now = time.monotonic()
             timeout = max(0.0, min(0.01, next_tick - now))
@@ -498,6 +511,10 @@ def main():
     except KeyboardInterrupt:
         print("Server stopped")
     finally:
+        if timer_resolution_active:
+            result = ctypes.windll.winmm.timeEndPeriod(1)
+            if result != 0:
+                print(f"Warning: timeEndPeriod failed with code {result}")
         sock.close()
 
 

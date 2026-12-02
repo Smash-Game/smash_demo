@@ -108,6 +108,12 @@ python server.py --host 0.0.0.0 --port 8765
 python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5
 ```
 
+Windowsで `max_lag` が大きい場合は、`--high-resolution-timer` を付けて比較できます。1msタイマーを要求してtickの起床遅延を減らす設定ですが、消費電力が増える可能性があるため、既定では無効です。
+
+```powershell
+python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5 --high-resolution-timer
+```
+
 サーバーを止めるときは、サーバーを実行しているウィンドウで `Ctrl+C` を押します。
 
 ### 2. プレイヤーがサーバーに接続する
