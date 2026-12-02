@@ -2,15 +2,21 @@
 import argparse
 import json
 import math
+import secrets
 import select
 import socket
 import time
 
 import pygame
-from main import Ball, CHARACTERS, FIELD_BOTTOM, FIELD_LEFT, FIELD_RIGHT, FIELD_TOP, MAX_SMASH_STOCK, Player
+from main import (Ball, CHARACTERS, FIELD_BOTTOM, FIELD_LEFT, FIELD_RIGHT, FIELD_TOP,
+                  MAX_SMASH_STOCK, MOUSE_MAX_SPEED_MULTIPLIER, Player)
 
 TICK_RATE = 60
 MAX_PACKET = 4096
+ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+ROOM_CODE_LENGTH = 6
+MAX_ROOM_MEMBERS = 8
+MATCH_END_DELAY = 3.0
 
 
 def make_match(teams=None):
@@ -58,12 +64,9 @@ def main():
     sock.setblocking(False)
     print(f"Listening on UDP {args.host}:{args.port} (60 Hz)")
 
-    clients = {}  # endpoint -> {id, pid, move, last_seen, last_seq, ack, events}
-    players, ball = make_match()
-    started = False
-    winner = None
+    rooms = {}
+    endpoint_rooms = {}
     next_tick = time.monotonic()
-    tick_no = 0
 
     def send(endpoint, payload):
         try:
@@ -71,6 +74,55 @@ def main():
             sock.sendto(json.dumps(payload, separators=(",", ":")).encode("utf-8"), endpoint)
         except OSError:
             pass
+
+    def create_room_code():
+        while True:
+            code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(ROOM_CODE_LENGTH))
+            if code not in rooms:
+                return code
+
+    def room_roster(room):
+        return [{"id": client["member_id"], "name": f"Player {client['member_id']}",
+                 "owner": endpoint == room["owner"],
+                 "in_match": client["pid"] in (1, 2)}
+                for endpoint, client in sorted(
+                    room["clients"].items(), key=lambda item: item[1]["member_id"])]
+
+    def send_status(endpoint, room, client, message):
+        phase = room["phase"]
+        send(endpoint, {"type": "status", "pid": client["pid"],
+                        "started": phase in ("playing", "finished"),
+                        "phase": phase, "role": client["role"],
+                        "member_id": client["member_id"],
+                        "owner": endpoint == room["owner"],
+                        "roster": room_roster(room), "last_result": room["last_result"],
+                        "room": room["code"], "message": message})
+
+    def broadcast_status(room, message):
+        for endpoint, client in list(room["clients"].items()):
+            client["role"] = ("player" if client["pid"] in (1, 2)
+                              else "spectator") if room["phase"] in ("playing", "finished") else "lobby"
+            send_status(endpoint, room, client, message)
+
+    def remove_member(room_code, endpoint, message):
+        room = rooms.get(room_code)
+        if room is None:
+            return
+        client = room["clients"].pop(endpoint, None)
+        if client is None:
+            return
+        endpoint_rooms.pop(endpoint, None)
+        if room["phase"] == "playing" and client["pid"] in (1, 2):
+            room["winner"] = "2P WIN!" if client["pid"] == 1 else "1P WIN!"
+            room["last_result"] = room["winner"]
+            room["phase"] = "finished"
+            room["finished_at"] = time.monotonic()
+        if room["owner"] == endpoint and room["clients"]:
+            room["owner"] = min(room["clients"], key=lambda member: room["clients"][member]["member_id"])
+        if not room["clients"]:
+            rooms.pop(room_code, None)
+            return
+        broadcast_status(room, message)
 
     try:
         while True:
@@ -83,6 +135,8 @@ def main():
                         raw, endpoint = sock.recvfrom(MAX_PACKET)
                     except BlockingIOError:
                         break
+                    except ConnectionResetError:
+                        continue
                     try:
                         msg = json.loads(raw.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -90,53 +144,118 @@ def main():
                     if not isinstance(msg, dict):
                         continue
                     kind = msg.get("type")
-                    if kind == "leave" and endpoint in clients:
-                        if not started and msg.get("id") == clients[endpoint]["id"]:
-                            clients.pop(endpoint, None)
-                            for index, current in enumerate(sorted(clients.values(), key=lambda c: c["pid"]), 1):
-                                current["pid"] = index
+                    room_code = endpoint_rooms.get(endpoint)
+                    room = rooms.get(room_code)
+                    client = room["clients"].get(endpoint) if room else None
+                    if kind == "leave" and client and msg.get("id") == client["id"]:
+                        remove_member(room_code, endpoint, "A participant left the room.")
                         continue
-                    if kind == "join":
-                        client = clients.get(endpoint)
-                        if client is None:
-                            team = msg.get("team")
-                            if (not isinstance(team, list) or len(team) != 3
-                                    or any(not isinstance(name, str) or name not in CHARACTERS for name in team)
-                                    or len(set(team)) != 3):
-                                send(endpoint, {"type": "error", "message": "Select three different fixed-skill characters."})
+                    if kind in ("create_room", "join"):
+                        if client:
+                            if msg.get("id") != client["id"]:
                                 continue
-                            if len(clients) >= 2 or (started and winner is not None):
-                                send(endpoint, {"type": "error", "message": "Match is full. Restart the server for a new match."})
-                                continue
-                            pid = len(clients) + 1
-                            client = {"id": msg.get("id"), "pid": pid, "team": list(team), "move": [0.0, 0.0],
-                                      "last_seen": time.monotonic(), "last_seq": -1,
-                                      "ack": 0, "events": set(), "rematch": False}
-                            clients[endpoint] = client
-                            print(f"Player {pid} joined from {endpoint[0]}:{endpoint[1]}")
-                        elif msg.get("id") != client["id"]:
+                            client["last_seen"] = time.monotonic()
+                            message = ("Select two participants to start the next match."
+                                       if room["phase"] == "lobby" else "Watching the current match.")
+                            send_status(endpoint, room, client, message)
                             continue
-                        client["last_seen"] = time.monotonic()
-                        if len(clients) == 2 and not started:
-                            ordered = sorted(clients.values(), key=lambda c: c["pid"])
-                            players, ball = make_match([c["team"] for c in ordered])
-                            started = True
-                            print("Match started")
-                        send(endpoint, {"type": "status", "pid": client["pid"],
-                                        "started": started,
-                                        "message": "Match found" if started else "Waiting for opponent..."})
-                    elif kind == "input" and endpoint in clients:
-                        client = clients[endpoint]
+                        team = msg.get("team")
+                        if (not isinstance(team, list) or len(team) != 3
+                                or any(not isinstance(name, str) or name not in CHARACTERS for name in team)
+                                or len(set(team)) != 3):
+                            send(endpoint, {"type": "error", "message": "Select three different fixed-skill characters."})
+                            continue
+                        if kind == "create_room":
+                            room_code = create_room_code()
+                            room = {"code": room_code, "owner": endpoint, "next_member_id": 1,
+                                    "clients": {}, "phase": "lobby", "players": None, "ball": None,
+                                    "winner": None, "last_result": "", "finished_at": None,
+                                    "active_members": [], "tick": 0, "last_waiting_status": 0.0}
+                            rooms[room_code] = room
+                        else:
+                            room_code = msg.get("room")
+                            if (not isinstance(room_code, str) or len(room_code) != ROOM_CODE_LENGTH
+                                    or any(char not in ROOM_ALPHABET for char in room_code)):
+                                send(endpoint, {"type": "error", "message": "Enter a valid six-character room code."})
+                                continue
+                            room = rooms.get(room_code)
+                            if room is None:
+                                send(endpoint, {"type": "error", "message": "Room not found. Check the code or create a new room."})
+                                continue
+                        if len(room["clients"]) >= MAX_ROOM_MEMBERS:
+                            send(endpoint, {"type": "error", "message": f"Room is full (maximum {MAX_ROOM_MEMBERS} participants)."})
+                            continue
+                        member_id = room["next_member_id"]
+                        room["next_member_id"] += 1
+                        client = {"id": msg.get("id"), "member_id": member_id,
+                                  "pid": None, "role": "lobby", "team": list(team),
+                                  "move": [0.0, 0.0], "last_seen": time.monotonic(),
+                                  "last_seq": -1, "ack": 0, "events": set()}
+                        room["clients"][endpoint] = client
+                        endpoint_rooms[endpoint] = room_code
+                        print(f"Player {member_id} joined room {room_code} from {endpoint[0]}:{endpoint[1]}")
+                        if room["phase"] == "lobby":
+                            message = "Select two participants to start the next match."
+                        else:
+                            message = "Watching the current match."
+                        broadcast_status(room, message)
+                    elif kind == "start_match" and client:
                         if msg.get("id") != client["id"]:
                             continue
                         client["last_seen"] = time.monotonic()
+                        if endpoint != room["owner"]:
+                            send(endpoint, {"type": "error", "message": "Only the room creator can start a match."})
+                            continue
+                        members = msg.get("members")
+                        if room["phase"] != "lobby":
+                            send(endpoint, {"type": "error", "message": "Wait for the current match to finish."})
+                            continue
+                        if (not isinstance(members, list) or len(members) != 2
+                                or any(type(member_id) is not int for member_id in members)
+                                or members[0] == members[1]):
+                            send(endpoint, {"type": "error", "message": "Select two different participants."})
+                            continue
+                        selected = {member["member_id"]: member
+                                    for member in room["clients"].values()}
+                        if any(member_id not in selected for member_id in members):
+                            send(endpoint, {"type": "error", "message": "A selected participant is no longer in the room."})
+                            continue
+                        room["active_members"] = list(members)
+                        for member in room["clients"].values():
+                            member["pid"] = None
+                            member["move"] = [0.0, 0.0]
+                            member["last_seq"] = -1
+                            member["ack"] = 0
+                            member["events"].clear()
+                        selected[members[0]]["pid"] = 1
+                        selected[members[1]]["pid"] = 2
+                        room["players"], room["ball"] = make_match(
+                            [selected[member_id]["team"] for member_id in members])
+                        room["phase"] = "playing"
+                        room["winner"] = None
+                        room["last_result"] = ""
+                        room["finished_at"] = None
+                        broadcast_status(room, "Match started. Other participants are spectating.")
+                        print(f"Match started in room {room_code}: Player {members[0]} vs Player {members[1]}")
+                    elif kind == "heartbeat" and client:
+                        if msg.get("id") == client["id"]:
+                            client["last_seen"] = time.monotonic()
+                    elif kind == "input" and client:
+                        if msg.get("id") != client["id"]:
+                            continue
+                        client["last_seen"] = time.monotonic()
+                        if room["phase"] != "playing" or client["pid"] not in (1, 2):
+                            continue
                         try:
                             seq = int(msg.get("seq", -1))
                             move = msg.get("move", [0, 0])
                             dx, dy = float(move[0]), float(move[1])
                             if not math.isfinite(dx) or not math.isfinite(dy):
                                 continue
-                            dx, dy = max(-1.0, min(1.0, dx)), max(-1.0, min(1.0, dy))
+                            magnitude = math.hypot(dx, dy)
+                            if magnitude > MOUSE_MAX_SPEED_MULTIPLIER:
+                                dx *= MOUSE_MAX_SPEED_MULTIPLIER / magnitude
+                                dy *= MOUSE_MAX_SPEED_MULTIPLIER / magnitude
                         except (TypeError, ValueError, IndexError, KeyError, OverflowError):
                             continue
                         if seq > client["last_seq"]:
@@ -152,67 +271,70 @@ def main():
                                 continue
                             if event_no > client["ack"] and slot in range(4) and event_no not in client["events"]:
                                 client["events"].add(event_no)
-                                players[client["pid"] - 1].use_skill(slot, ball)
+                                room["players"][client["pid"] - 1].use_skill(slot, room["ball"])
                                 while client["ack"] + 1 in client["events"]:
                                     client["ack"] += 1
-                    elif kind == "rematch" and endpoint in clients and started and winner is not None:
-                        if msg.get("id") != clients[endpoint]["id"]:
-                            continue
-                        clients[endpoint]["last_seen"] = time.monotonic()
-                        clients[endpoint]["rematch"] = True
-                        send(endpoint, {"type": "status", "pid": clients[endpoint]["pid"],
-                                        "started": False, "message": "Waiting for opponent to rematch..."})
-                        if all(client["rematch"] for client in clients.values()):
-                            ordered = sorted(clients.values(), key=lambda c: c["pid"])
-                            players, ball = make_match([c["team"] for c in ordered])
-                            winner = None
-                            for client in clients.values():
-                                client["rematch"] = False
-                                client["move"] = [0.0, 0.0]
-                            print("Rematch started")
+                                    client["events"].discard(client["ack"])
 
             now = time.monotonic()
             if now < next_tick:
                 continue
             dt = 1.0 / TICK_RATE
-            tick_no += 1
             next_tick += 1.0 / TICK_RATE
             if now - next_tick > 0.25:
                 next_tick = now
 
-            # Keep the first player's queue ordering stable if packet arrival order varies.
-            if len(clients) == 2:
-                ordered = sorted(clients.values(), key=lambda c: c["pid"])
-                for p, client in zip(players, ordered):
-                    if now - client["last_seen"] > 5.0:
-                        continue
-                    p.update(dt, None, ball, move_override=tuple(client["move"]))
-                if started and winner is None:
+            for room_code, room in list(rooms.items()):
+                room["tick"] += 1
+                stale_members = [endpoint for endpoint, client in room["clients"].items()
+                                 if now - client["last_seen"] > 5.0]
+                for endpoint in stale_members:
+                    remove_member(room_code, endpoint, "A participant disconnected.")
+                    if room_code not in rooms:
+                        break
+                if room_code not in rooms:
+                    continue
+                if room["phase"] == "lobby":
+                    if now - room["last_waiting_status"] >= 0.5:
+                        broadcast_status(room, "Select two participants to start the next match.")
+                        room["last_waiting_status"] = now
+                    continue
+                if room["phase"] == "finished" and now - room["finished_at"] >= MATCH_END_DELAY:
+                    room["phase"] = "lobby"
+                    room["winner"] = None
+                    room["active_members"] = []
+                    for client in room["clients"].values():
+                        client["pid"] = None
+                        client["move"] = [0.0, 0.0]
+                    broadcast_status(room, f"Match finished ({room['last_result']}). Select the next players.")
+                    continue
+
+                players, ball = room["players"], room["ball"]
+                if room["phase"] == "playing":
+                    for client in room["clients"].values():
+                        if client["pid"] in (1, 2):
+                            players[client["pid"] - 1].update(
+                                dt, None, ball, move_override=tuple(client["move"]))
                     ball.update(dt, players[0], players[1])
                     if players[0].hp <= 0:
-                        winner = "2P WIN!"
+                        room["winner"] = "2P WIN!"
                     elif players[1].hp <= 0:
-                        winner = "1P WIN!"
+                        room["winner"] = "1P WIN!"
+                    if room["winner"] is not None:
+                        room["last_result"] = room["winner"]
+                        room["phase"] = "finished"
+                        room["finished_at"] = now
 
-                state = {"players": [player_state(p) for p in players],
-                         "ball": ball_state(ball), "winner": winner,
+                state = {"players": [player_state(player) for player in players],
+                         "ball": ball_state(ball), "winner": room["winner"],
                          "max_smash_stock": MAX_SMASH_STOCK, "mode": "fixed"}
-                disconnected = any(now - client["last_seen"] > 5.0 for client in clients.values())
-                for endpoint, client in clients.items():
-                    if disconnected:
-                        send(endpoint, {"type": "status", "pid": client["pid"],
-                                        "started": False, "message": "Opponent disconnected"})
-                    elif winner is not None and client["rematch"]:
-                        send(endpoint, {"type": "status", "pid": client["pid"],
-                                        "started": False, "message": "Waiting for opponent to rematch..."})
-                    else:
-                        send(endpoint, {"type": "snapshot", "pid": client["pid"],
-                                        "skill_ack": client["ack"], "input_ack": client["last_seq"],
-                                        "tick": tick_no, "state": state})
-            elif clients:
-                for endpoint, client in clients.items():
-                    send(endpoint, {"type": "status", "pid": client["pid"],
-                                    "started": False, "message": "Waiting for opponent..."})
+                for endpoint, client in room["clients"].items():
+                    role = "player" if client["pid"] in (1, 2) else "spectator"
+                    send(endpoint, {"type": "snapshot", "pid": client["pid"], "role": role,
+                                    "phase": room["phase"], "member_id": client["member_id"],
+                                    "room": room_code, "tick": room["tick"],
+                                    "skill_ack": client["ack"], "input_ack": client["last_seq"],
+                                    "roster": room_roster(room), "state": state})
     except KeyboardInterrupt:
         print("Server stopped")
     finally:

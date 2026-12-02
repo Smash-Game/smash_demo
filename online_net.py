@@ -6,7 +6,7 @@ import uuid
 
 
 class OnlineClient:
-    def __init__(self, address, team=None):
+    def __init__(self, address, team=None, room_code=None, create_room=False):
         host, sep, port = address.rpartition(":")
         if not sep or not host:
             raise ValueError("Server address must be host:port")
@@ -15,12 +15,21 @@ class OnlineClient:
             raise ValueError("Server port must be between 1 and 65535")
         self.server = (socket.gethostbyname(host), port)
         self.team = list(team) if team is not None else ["Power", "Rainbless", "Speed"]
+        self.room_code = room_code
+        self.create_room = create_room
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.client_id = uuid.uuid4().hex
         self.pid = None
         self.started = False
+        self.phase = "lobby"
+        self.role = "lobby"
+        self.member_id = None
+        self.is_owner = False
+        self.roster = []
+        self.last_result = ""
         self.last_join = 0.0
+        self.last_heartbeat = 0.0
         self.seq = 0
         self.event_seq = 0
         self.pending_events = []
@@ -29,26 +38,46 @@ class OnlineClient:
         self.last_tick = -1
         self.held_skills = set()
         self.latest = None
-        self.rematch_pending = False
         self.skill_ack = 0
         self.last_received = time.monotonic()
 
     def start(self):
-        self._send({"type": "join", "id": self.client_id, "team": self.team})
+        self._send(self._room_request())
         self.last_join = time.monotonic()
+
+    def _room_request(self):
+        request = {"type": "create_room" if self.create_room else "join",
+                   "id": self.client_id, "team": self.team}
+        if self.room_code is not None:
+            request["room"] = self.room_code
+        return request
 
     def _send(self, payload):
         self.sock.sendto(json.dumps(payload, separators=(",", ":")).encode("utf-8"), self.server)
 
+    def start_match(self, member_ids):
+        self._send({"type": "start_match", "id": self.client_id, "members": member_ids})
+
+    def _reset_match_inputs(self):
+        self.seq = 0
+        self.event_seq = 0
+        self.pending_events.clear()
+        self.pending_inputs.clear()
+        self.input_ack = -1
+        self.skill_ack = 0
+        self.held_skills.clear()
+
     def send_input(self, move, skill_indices, dt=0.0):
         now = time.monotonic()
-        if not self.started:
+        if self.phase == "lobby" or not self.started:
             if now - self.last_join > 0.5:
-                if self.rematch_pending:
-                    self._send({"type": "rematch", "id": self.client_id})
-                else:
-                    self._send({"type": "join", "id": self.client_id, "team": self.team})
+                self._send(self._room_request())
                 self.last_join = now
+            return
+        if self.phase != "playing" or self.role != "player":
+            if now - self.last_heartbeat > 0.5:
+                self._send({"type": "heartbeat", "id": self.client_id})
+                self.last_heartbeat = now
             return
         down = set(skill_indices)
         for idx in down - self.held_skills:
@@ -62,16 +91,6 @@ class OnlineClient:
         self._send({"type": "input", "id": self.client_id, "seq": self.seq,
                     "move": [float(move[0]), float(move[1])],
                     "events": self.pending_events[:8]})
-
-    def request_rematch(self):
-        self.started = False
-        self.rematch_pending = True
-        self.pending_inputs.clear()
-        self.pending_events.clear()
-        self.event_seq = self.skill_ack
-        self.held_skills.clear()
-        self.last_join = 0.0
-        self._send({"type": "rematch", "id": self.client_id})
 
     def poll(self):
         received = None
@@ -93,18 +112,37 @@ class OnlineClient:
                 continue
             self.last_received = time.monotonic()
             if packet.get("type") == "status":
+                phase = packet.get("phase", "playing" if packet.get("started") else "lobby")
+                if phase == "playing" and self.phase != "playing":
+                    self._reset_match_inputs()
                 self.pid = packet.get("pid", self.pid)
                 self.started = bool(packet.get("started"))
+                self.phase = phase
+                self.role = packet.get("role", "player" if self.started else "lobby")
+                self.member_id = packet.get("member_id", self.member_id)
+                self.is_owner = bool(packet.get("owner", self.is_owner))
+                roster = packet.get("roster")
+                if isinstance(roster, list):
+                    self.roster = roster
+                self.last_result = packet.get("last_result", self.last_result)
+                self.room_code = packet.get("room", self.room_code)
             elif packet.get("type") == "snapshot":
-                if self.rematch_pending and packet.get("state", {}).get("winner"):
-                    continue
                 tick_no = packet.get("tick", -1)
                 if tick_no <= self.last_tick:
                     continue
                 self.last_tick = tick_no
+                phase = packet.get("phase", "playing")
+                if phase == "playing" and self.phase != "playing":
+                    self._reset_match_inputs()
                 self.pid = packet.get("pid", self.pid)
+                self.phase = phase
+                self.role = packet.get("role", "player" if self.pid in (1, 2) else "spectator")
+                self.member_id = packet.get("member_id", self.member_id)
+                self.room_code = packet.get("room", self.room_code)
+                roster = packet.get("roster")
+                if isinstance(roster, list):
+                    self.roster = roster
                 self.started = True
-                self.rematch_pending = False
                 self.input_ack = packet.get("input_ack", self.input_ack)
                 self.pending_inputs = [item for item in self.pending_inputs if item[0] > self.input_ack]
                 ack = packet.get("skill_ack", 0)
