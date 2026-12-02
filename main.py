@@ -233,6 +233,9 @@ class Player:
 
     # CPU用思考タイマー
     self.cpu_skill_think_timer = 0.8
+    self.cpu_level = 4
+    self.cpu_move_timer = 0.0
+    self.cpu_move = (0.0, 0.0)
 
   @property
   def hp(self):
@@ -346,7 +349,14 @@ class Player:
                            STAMINA_REGEN_PER_SEC * regen_dt)
 
     if self.is_cpu:
-      dx, dy = self._cpu_get_move(ball)
+      self.cpu_move_timer -= dt
+      if self.cpu_move_timer <= 0:
+        self.cpu_move_timer = (0.30, 0.20, 0.10, 0.0)[self.cpu_level - 1]
+        dx, dy = self._cpu_get_move(ball)
+        if self.cpu_level < 4:
+          dy += random.uniform(-1, 1) * (45, 28, 12)[self.cpu_level - 1]
+        self.cpu_move = (dx, dy)
+      dx, dy = self.cpu_move
     elif move_override is not None:
       dx, dy = move_override
     else:
@@ -517,13 +527,7 @@ class Player:
       return
 
     if self.fixed_team:
-      self.cpu_skill_think_timer -= dt
-      if self.cpu_skill_think_timer <= 0 and not self.is_broken:
-        self.cpu_skill_think_timer = random.uniform(0.5, 1.0)
-        available = [i for i in range(3) if self.slot_cooldowns[i] <= 0
-                     and (i == 2 or self.has_basic_uses(i))]
-        if available:
-          self.use_skill(random.choice(available), ball)
+      self._doubles_cpu_skills(dt, ball)
       return
 
     if self.skill_cooldown > 0:
@@ -532,7 +536,7 @@ class Player:
     self.cpu_skill_think_timer -= dt
     if self.cpu_skill_think_timer > 0:
       return
-    self.cpu_skill_think_timer = random.uniform(0.35, 0.75)
+    self.cpu_skill_think_timer = random.uniform(0.35, 0.75) * (1.9, 1.5, 1.2, 1.0)[self.cpu_level - 1]
 
     if self.is_broken:
       for i, sk in enumerate(self.slots):
@@ -547,7 +551,11 @@ class Player:
           self.use_skill(i, ball)
           return
 
-    valid_indices = [i for i, sk in enumerate(self.slots[:3]) if sk is not None]
+    distance = math.hypot(ball.x - self.x, ball.y - self.y)
+    valid_indices = [i for i, sk in enumerate(self.slots[:3])
+                     if (sk == "heal" and self.hp <= MAX_HP - HEAL_AMOUNT)
+                     or (sk == "power" and distance < 190 and self.power_timer <= 0)
+                     or (sk == "speed" and self.stamina < MAX_STAMINA * 0.55)]
     if valid_indices:
       self.use_skill(random.choice(valid_indices), ball)
 
@@ -555,7 +563,9 @@ class Player:
     self.cpu_skill_think_timer -= dt
     if self.cpu_skill_think_timer > 0 or self.is_broken:
       return
-    self.cpu_skill_think_timer = random.uniform(0.45, 0.85)
+    self.cpu_skill_think_timer = random.uniform(0.45, 0.85) * (2.0, 1.55, 1.2, 1.0)[self.cpu_level - 1]
+    if random.random() < (0.30, 0.18, 0.08, 0.0)[self.cpu_level - 1]:
+      return
     distance = math.hypot(ball.x - self.x, ball.y - self.y)
     threat = distance < 190 * self.scale
     choices = []
@@ -579,7 +589,7 @@ class Player:
         priority = (6.0 + (1.0 - stamina_ratio) *
                     4.0) if index < 2 else (7.5 if danger else 4.0)
         choices.append((priority, index))
-      elif skill == "Power" and threat and self.formation_front:
+      elif skill == "Power" and threat and (not self.doubles or self.formation_front) and self.power_timer <= 0 and self.basic_power_timer <= 0:
         choices.append((5.0 + (1.0 if index == 2 else 0.0), index))
       elif skill == "Speed" and ((index == 2 and threat) or (index < 2 and threat and self.stamina > 25 and distance > 80 * self.scale)):
         choices.append(((6.5 if danger else 4.0) +
@@ -1456,6 +1466,10 @@ async def main():
   online_stock_limit = 1
   teams = [["Power", "Rainbless", "Speed"], ["Power", "Rainbless", "Giant"]]
   cpu_team = random.sample(CHARACTERS, 3)
+  cpu_level = 3
+  menu_stage = "mode"
+  menu_cursor = 0
+  cpu_custom_slot = 0
   setup_player = 0
   setup_slot = 0
   setup_slots = [0, 0]
@@ -1492,6 +1506,7 @@ async def main():
                         scale=DOUBLES_SCALE, health=left_health if side == 1 else right_health,
                         control_id=control, shields=left_shields if side == 1 else right_shields)
         player.doubles = True
+        player.cpu_level = cpu_level
         double_players.append(player)
       double_players[0].teammate, double_players[1].teammate = double_players[1], double_players[0]
       double_players[2].teammate, double_players[3].teammate = double_players[3], double_players[2]
@@ -1524,6 +1539,7 @@ async def main():
             cpu_team if p2_is_cpu and not online_mode else teams[1]) if fixed_mode or online_mode else None,
     )
     ball = Ball(ball_img, smash_ball_img)
+    p2.cpu_level = cpu_level
     return p1, p2, ball
 
   def start_online():
@@ -1602,9 +1618,77 @@ async def main():
       online_message = f"Skill selection failed: {exc}"
 
   def back_to_title():
-    nonlocal state
+    nonlocal state, menu_stage, menu_cursor
     leave_online()
     state = "title"
+    menu_stage, menu_cursor = "mode", 0
+
+  def menu_choices():
+    if menu_stage == "mode":
+      return ("固定スキルモード", "カードモード", "ダブルスモード") if use_jp else ("Fixed skills", "Card mode", "Doubles")
+    if menu_stage == "opponent":
+      return ("対人戦", "CPU戦", "オンライン対戦") if use_jp and fixed_mode and not doubles_mode else (("対人戦", "CPU戦") if use_jp else (("Human", "CPU", "Online") if fixed_mode and not doubles_mode else ("Human", "CPU")))
+    if menu_stage == "level":
+      return ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い") if use_jp else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
+    if menu_stage == "cpu_team":
+      return ("おすすめ構成", "CPUカスタム") if use_jp else ("Recommended team", "Customize CPU")
+    return tuple(f"{('基礎1', '基礎2', '特殊')[i] if use_jp else ('Basic 1', 'Basic 2', 'Special')[i]}:  < {skill} >" for i, skill in enumerate(cpu_team)) + (("決定" if use_jp else "Confirm"),)
+
+  def proceed_to_setup():
+    nonlocal state, setup_player, setup_slot, setup_slots, setup_ready, p1, p2, ball, winner, show_help_in_game, doubles_cpu_teams
+    if doubles_mode:
+      doubles_cpu_teams = [list(cpu_team) for _ in range(4)]
+    if fixed_mode or doubles_mode:
+      setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
+      setup_ready = [False, False]
+      state = "setup"
+    else:
+      p1, p2, ball = create_game()
+      winner, show_help_in_game, state = None, False, "playing"
+
+  def menu_confirm():
+    nonlocal menu_stage, menu_cursor, fixed_mode, doubles_mode, p2_is_cpu, online_mode, cpu_level, cpu_team, state, room_menu_selection, doubles_assignments
+    if menu_stage == "mode":
+      fixed_mode, doubles_mode = menu_cursor == 0, menu_cursor == 2
+      menu_stage = "opponent"
+    elif menu_stage == "opponent":
+      p2_is_cpu = menu_cursor == 1
+      online_mode = menu_cursor == 2
+      if online_mode:
+        room_menu_selection, state = 0, "room_menu"
+      elif p2_is_cpu:
+        if doubles_mode:
+          doubles_assignments = ["1P", "CPU", "CPU", "CPU"]
+        menu_stage = "level"
+      else:
+        if doubles_mode:
+          doubles_assignments = ["1P", "CPU", "2P", "CPU"]
+        proceed_to_setup()
+    elif menu_stage == "level":
+      cpu_level = menu_cursor + 1
+      if fixed_mode or doubles_mode:
+        menu_stage = "cpu_team"
+      else:
+        proceed_to_setup()
+    elif menu_stage == "cpu_team":
+      if menu_cursor == 0:
+        cpu_team = ["Power", "Rainbless", "Giant"]
+        proceed_to_setup()
+      else:
+        menu_stage = "cpu_custom"
+    elif menu_cursor < 3:
+      cpu_team[menu_cursor] = CHARACTERS[(CHARACTERS.index(cpu_team[menu_cursor]) + 1) % len(CHARACTERS)]
+      return
+    elif team_is_valid(cpu_team):
+      proceed_to_setup()
+    else:
+      return
+    menu_cursor = 0
+
+  def menu_back():
+    nonlocal menu_stage, menu_cursor
+    menu_stage = {"opponent": "mode", "level": "opponent", "cpu_team": "level", "cpu_custom": "cpu_team"}.get(menu_stage, "mode")
+    menu_cursor = 0
 
   def cycle_character(player_index, slot_index, direction):
     team = teams[player_index]
@@ -1658,40 +1742,17 @@ async def main():
             getattr(event, "instance_id", getattr(event, "which", None)))
       elif event.type == pygame.KEYDOWN:
         if state == "title":
-          if event.key == pygame.K_c:
-            p2_is_cpu = not p2_is_cpu
-            p2.is_cpu = p2_is_cpu
-          elif event.key == pygame.K_o:
-            online_mode = not online_mode
-            online_message = ""
-          elif event.key == pygame.K_m and not online_mode:
-            if not fixed_mode and not doubles_mode:
-              fixed_mode = True
-            elif fixed_mode:
-              fixed_mode, doubles_mode = False, True
-            else:
-              doubles_mode = False
+          if event.key in (pygame.K_UP, pygame.K_w):
+            menu_cursor = (menu_cursor - 1) % len(menu_choices())
+          elif event.key in (pygame.K_DOWN, pygame.K_s):
+            menu_cursor = (menu_cursor + 1) % len(menu_choices())
+          elif menu_stage == "cpu_custom" and menu_cursor < 3 and event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+            delta = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+            cpu_team[menu_cursor] = CHARACTERS[(CHARACTERS.index(cpu_team[menu_cursor]) + delta) % len(CHARACTERS)]
           elif event.key == pygame.K_ESCAPE:
-            options_return, options_selection, state = "title", 0, "options"
+            menu_back()
           elif event.key in (pygame.K_SPACE, pygame.K_RETURN):
-            if online_mode:
-              room_menu_selection = 0
-              state = "room_menu"
-            elif doubles_mode:
-              doubles_cursor = 0
-              state = "doubles_setup"
-            elif fixed_mode:
-              if p2_is_cpu:
-                cpu_team = random.sample(CHARACTERS, 3)
-              setup_player, setup_slot = 0, 0
-              setup_slots = [0, 0]
-              setup_ready = [False, False]
-              state = "setup"
-            else:
-              p1, p2, ball = create_game()
-              winner = None
-              show_help_in_game = False
-              state = "playing"
+            menu_confirm()
 
         elif state == "doubles_setup":
           if event.key in (pygame.K_UP, pygame.K_w):
@@ -1795,15 +1856,17 @@ async def main():
           if event.key in (pygame.K_UP, pygame.K_w):
             options_selection = max(0, options_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
-            options_selection = min(1, options_selection + 1)
+            options_selection = min(2, options_selection + 1)
           elif event.key == pygame.K_ESCAPE:
             state = options_return
           elif event.key == pygame.K_RETURN:
             if options_selection == 0:
               state = options_return
-            else:
+            elif options_selection == 1:
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
+            else:
+              back_to_title()
 
         elif state == "pairing":
           if event.key in (pygame.K_ESCAPE, pygame.K_RETURN):
@@ -1813,10 +1876,9 @@ async def main():
           if event.key == pygame.K_SPACE and online_client is None:
             show_help_in_game = not show_help_in_game
           elif event.key == pygame.K_ESCAPE:
-            leave_online()
             p1, p2, ball = create_game()
             show_help_in_game = False
-            state = "title"
+            back_to_title()
           elif not show_help_in_game and online_client is None:
             for player in (p1, p2, *extra_players):
               if not player.is_cpu:
@@ -1841,7 +1903,10 @@ async def main():
             elif pause_selection:
               p1, p2, ball = create_game()
               winner = None
-              state = "title" if pause_selection == 2 else "playing"
+              if pause_selection == 2:
+                back_to_title()
+              else:
+                state = "playing"
             else:
               state = "playing"
 
@@ -1850,14 +1915,20 @@ async def main():
             if event.key in (pygame.K_SPACE, pygame.K_ESCAPE):
               back_to_title()
           elif event.key in (pygame.K_UP, pygame.K_w):
-            gameover_selection = 0
+            gameover_selection = max(0, gameover_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
-            gameover_selection = 1
+            gameover_selection = min(2, gameover_selection + 1)
           elif event.key == pygame.K_RETURN:
-            leave_online()
-            p1, p2, ball = create_game()
-            winner = None
-            state = "playing" if gameover_selection == 0 else "title"
+            if gameover_selection == 0:
+              p1, p2, ball = create_game()
+              winner, state = None, "playing"
+            elif gameover_selection == 1:
+              if fixed_mode or doubles_mode:
+                proceed_to_setup()
+              else:
+                back_to_title()
+            else:
+              back_to_title()
           elif event.key == pygame.K_r:
             p1, p2, ball = create_game()
             winner = None
@@ -1896,37 +1967,36 @@ async def main():
             state = "playing"
           elif state == "options":
             state = options_return
-          elif state == "connecting":
-            leave_online()
-            state = "title"
-          elif state == "gameover" and online_client is not None:
-            back_to_title()
           else:
             options_return, options_selection, state = state, 0, "options"
         elif state == "options":
           if direction:
-            options_selection = max(0, min(1, options_selection + direction))
+            options_selection = max(0, min(2, options_selection + direction))
           if data["confirm_edge"]:
             if options_selection == 0:
               state = options_return
-            else:
+            elif options_selection == 1:
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
+            else:
+              back_to_title()
         elif state == "paused":
           if direction:
             pause_selection = max(
                 0, min(2 if online_client is not None else 3, pause_selection + direction))
           if data["confirm_edge"]:
             if online_client is not None and pause_selection == 1:
-              leave_online()
-              state = "title"
+              back_to_title()
             elif pause_selection == (2 if online_client is not None else 3):
               pairing_return, state = "paused", "pairing"
               controllers.begin_assignment()
             elif pause_selection:
               p1, p2, ball = create_game()
               winner = None
-              state = "title" if pause_selection == 2 else "playing"
+              if pause_selection == 2:
+                back_to_title()
+              else:
+                state = "playing"
             else:
               state = "playing"
         elif state == "gameover":
@@ -1934,11 +2004,18 @@ async def main():
             if data["options_edge"]:
               back_to_title()
           elif direction:
-            gameover_selection = 0 if direction < 0 else 1
+            gameover_selection = max(0, min(2, gameover_selection + direction))
           if data["confirm_edge"] and online_client is None:
-            p1, p2, ball = create_game()
-            winner = None
-            state = "playing" if gameover_selection == 0 else "title"
+            if gameover_selection == 0:
+              p1, p2, ball = create_game()
+              winner, state = None, "playing"
+            elif gameover_selection == 1:
+              if fixed_mode or doubles_mode:
+                proceed_to_setup()
+              else:
+                back_to_title()
+            else:
+              back_to_title()
         elif state == "doubles_setup":
           if direction:
             doubles_cursor = (doubles_cursor + direction) % 4
@@ -1996,36 +2073,14 @@ async def main():
               state = "playing"
           setup_slot = setup_slots[setup_player]
         elif state == "title":
+          if direction:
+            menu_cursor = (menu_cursor + direction) % len(menu_choices())
+          if menu_stage == "cpu_custom" and menu_cursor < 3 and horizontal:
+            cpu_team[menu_cursor] = CHARACTERS[(CHARACTERS.index(cpu_team[menu_cursor]) + horizontal) % len(CHARACTERS)]
           if data["skill_edges"][2]:
-            online_mode = not online_mode
-            online_message = ""
-          if data["skill_edges"][0] and not online_mode:
-            if not fixed_mode and not doubles_mode:
-              fixed_mode = True
-            elif fixed_mode:
-              fixed_mode, doubles_mode = False, True
-            else:
-              doubles_mode = False
-          if data["skill_edges"][1]:
-            p2_is_cpu = not p2_is_cpu
-          if data["confirm_edge"]:
-            if online_mode:
-              room_menu_selection = 0
-              state = "room_menu"
-            elif doubles_mode:
-              doubles_cursor = 0
-              state = "doubles_setup"
-            elif fixed_mode:
-              if p2_is_cpu:
-                cpu_team = random.sample(CHARACTERS, 3)
-              setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
-              setup_ready = [False, False]
-              state = "setup"
-            else:
-              p1, p2, ball = create_game()
-              winner = None
-              show_help_in_game = False
-              state = "playing"
+            menu_back()
+          elif data["confirm_edge"]:
+            menu_confirm()
         elif state == "playing" and not show_help_in_game and online_client is None:
           player = (next((p for p in (p1, p2, *extra_players) if p.control_id == player_index + 1), None)
                     if doubles_mode else (p1 if player_index == 0 else p2))
@@ -2515,53 +2570,25 @@ async def main():
     # ==========================================
     if state == "title":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-      overlay.fill((0, 0, 0, 195))
+      overlay.fill((0, 0, 0, 220))
       screen.blit(overlay, (0, 0))
-
-      title_txt = font_l.render("AIR HOCKEY SKILL BATTLE", True, WHITE)
-      if use_jp:
-        mode_str = (f"オンライン対戦: {server_address}" if online_mode else
-                    "2Pモード: [ CPU対戦 ] （Cキーで対人切替）" if p2_is_cpu else "2Pモード: [ 対人戦 (IJKL / 7890) ] （CキーでCPU切替）")
-        start_str = "▶ [SPACE]・[ENTER] または コントローラーの下ボタンで開始！"
-      else:
-        mode_str = (f"ONLINE: {server_address}" if online_mode else
-                    "2P Mode: [ CPU ]  (Press C to toggle)" if p2_is_cpu else "2P Mode: [ HUMAN (IJKL / 7890) ]  (Press C to toggle)")
-        start_str = "Press [SPACE], [ENTER] or the bottom controller button to START!"
-
-      mode_txt = font_m.render(mode_str, True, CYAN if p2_is_cpu else RED)
-      start_txt = font_m.render(start_str, True, YELLOW)
-
-      screen.blit(title_txt, (CENTER_X - title_txt.get_width() // 2, 55))
-      screen.blit(mode_txt, (CENTER_X - mode_txt.get_width() // 2, 125))
-      screen.blit(start_txt, (CENTER_X - start_txt.get_width() // 2, 175))
-
-      skill_mode = ("固定ダブルス" if doubles_mode else "固定スキル" if fixed_mode else "カード") if use_jp else (
-          "FIXED DOUBLES" if doubles_mode else "FIXED SKILLS" if fixed_mode else "CARDS")
-      mode_hint = ("ONLINE FIXED SKILLS  [O / B: LOCAL]" if online_mode else
-                   f"MODE: {skill_mode}   [M / X]  [Y] CPU / 2P   [O / B: ONLINE]")
-      mode_label = font_m.render(mode_hint, True, CYAN)
-      screen.blit(mode_label, mode_label.get_rect(center=(CENTER_X, 225)))
-
-      if online_mode:
-        online_lines = (["オンライン対戦は固定スキルモードで行います。",
-                         "ルームコードで参加。最大8人が同じルームで遊べます。",
-                         "作成者が対戦する2人を選択し、他の人は観戦します。",
-                         "接続先は --server または SMASH_SERVER で指定できます。",
-                         "1P・2Pのどちらも WASD / 1〜4 またはコントローラーで操作します。"] if use_jp else
-                        ["Online matches use fixed-skill mode.",
-                         "Up to 8 players can join a room by its code.",
-                         "The creator picks two players; others spectate.",
-                         "Set the server with --server or SMASH_SERVER.",
-                         "Both players use WASD / 1-4 or a controller on their own PC."])
-        for index, line in enumerate(online_lines):
-          label = font_m.render(line, True, WHITE)
-          screen.blit(label, label.get_rect(
-              center=(CENTER_X, 315 + index * 42)))
-      else:
-        draw_howto_panel(screen, font_s, font_m, use_jp)
-      if online_message:
-        message = font_s.render(online_message, True, RED)
-        screen.blit(message, message.get_rect(center=(CENTER_X, 670)))
+      titles = {"mode": ("モードを選択", "Choose a mode"), "opponent": ("対戦相手を選択", "Choose an opponent"), "level": ("CPUレベルを選択", "Choose CPU level"), "cpu_team": ("CPUのスキル構成", "CPU skill team"), "cpu_custom": ("CPUスキルをカスタム", "Customize CPU skills")}
+      heading = font_l.render(titles[menu_stage][0 if use_jp else 1], True, WHITE)
+      screen.blit(heading, heading.get_rect(center=(CENTER_X, 100)))
+      for index, label in enumerate(menu_choices()):
+        rect = pygame.Rect(CENTER_X - 280, 155 + index * 90, 560, 70)
+        selected = index == menu_cursor
+        invalid = menu_stage == "cpu_custom" and index == 3 and not team_is_valid(cpu_team)
+        pygame.draw.rect(screen, (65, 105, 130) if selected else PANEL_BG, rect, border_radius=10)
+        pygame.draw.rect(screen, RED if invalid else CYAN if selected else GRAY, rect, 3 if selected else 2, border_radius=10)
+        text = font_m.render(("▶  " if selected else "") + label, True, RED if invalid else WHITE)
+        screen.blit(text, text.get_rect(center=rect.center))
+      hint = ("上下: 選択 / 左右: 変更 / 下ボタン: 決定 / 右ボタン: 戻る" if use_jp else "Up/down: Select   Left/right: Change   A: Confirm   B: Back")
+      hint_text = font_s.render(hint, True, YELLOW)
+      screen.blit(hint_text, hint_text.get_rect(center=(CENTER_X, 565)))
+      if menu_stage == "cpu_custom" and not team_is_valid(cpu_team):
+        warning = font_s.render("スキルが重複しています" if use_jp else "Choose three different skills", True, RED)
+        screen.blit(warning, warning.get_rect(center=(CENTER_X, 605)))
 
     elif state == "room_menu":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -2777,13 +2804,12 @@ async def main():
         message_text = font_s.render(online_message, True, RED)
         screen.blit(message_text, message_text.get_rect(center=(CENTER_X, 590)))
       elif doubles_mode and not online_mode:
-        cpu_hint = (
-            "CPUは自動編成 / 1P: WASD・1 / 2P: IJKL・7" if use_jp else "CPU: auto / 1P: WASD, 1 / 2P: IJKL, 7")
+        cpu_hint = f"CPU Lv{cpu_level}: {' / '.join(cpu_team)}"
         cpu_label = font_s.render(cpu_hint, True, CYAN)
         screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
       elif p2_is_cpu and not online_mode:
         cpu_label = font_s.render(
-            f"CPU: {cpu_team[0]} / {cpu_team[1]} / {cpu_team[2]} (SPECIAL)", True, CYAN)
+            f"CPU Lv{cpu_level}: {cpu_team[0]} / {cpu_team[1]} / {cpu_team[2]} (SPECIAL)", True, CYAN)
         screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
       elif not online_mode:
         keyboard_hint = "キーボード: 1P WASD・1 / 2P IJKL・7　1台操作: 左ボタンで切替" if use_jp else "Keyboard: 1P WASD / 1, 2P IJKL / 7   One pad: X switches player"
@@ -2809,8 +2835,8 @@ async def main():
       screen.blit(overlay, (0, 0))
       title = font_l.render("OPTIONS", True, YELLOW)
       screen.blit(title, title.get_rect(center=(CENTER_X, HEIGHT // 2 - 130)))
-      choices = ("戻る", "コントローラー接続") if use_jp else (
-          "Back", "Controller connection")
+      choices = ("戻る", "コントローラー接続", "選択画面に戻る") if use_jp else (
+          "Back", "Controller connection", "Back to selection")
       for index, label in enumerate(choices):
         rect = pygame.Rect(CENTER_X - 180, HEIGHT //
                            2 - 65 + index * 65, 360, 50)
@@ -2894,11 +2920,11 @@ async def main():
         screen.blit(text, text.get_rect(center=(CENTER_X, HEIGHT // 2 - 20)))
         hint = "Esc: ルームを退出" if use_jp else "Esc: Leave room"
       else:
-        choices = ("再戦する", "選択画面に戻る") if use_jp else (
-            "Rematch", "Back to title")
+        choices = (("再戦する", "スキルを変更して再戦" if fixed_mode or doubles_mode else "モードを選んで再戦", "選択画面に戻る") if use_jp else
+                   ("Rematch", "Change skills and rematch" if fixed_mode or doubles_mode else "Choose mode and rematch", "Back to selection"))
         for index, label in enumerate(choices):
-          rect = pygame.Rect(CENTER_X - 150, HEIGHT //
-                             2 - 25 + index * 65, 300, 50)
+          rect = pygame.Rect(CENTER_X - 220, HEIGHT //
+                             2 - 25 + index * 65, 440, 50)
           selected = index == gameover_selection
           pygame.draw.rect(screen, (85, 105, 135)
                            if selected else PANEL_BG, rect, border_radius=8)
@@ -2910,7 +2936,7 @@ async def main():
         hint = "左スティック上下: 選択 / 下ボタン: 決定" if use_jp else "Left stick: Select / Bottom button: Confirm"
       hint_txt = font_s.render(hint, True, WHITE)
       screen.blit(hint_txt, hint_txt.get_rect(
-          center=(CENTER_X, HEIGHT // 2 + 125)))
+          center=(CENTER_X, HEIGHT // 2 + 190)))
 
     display = pygame.display.get_surface()
     display_width, display_height = display.get_size()
