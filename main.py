@@ -20,6 +20,10 @@ FPS = 60
 # フィールド設定
 FIELD_TOP = 110
 FIELD_BOTTOM = HEIGHT - 130
+BASE_HEIGHT = HEIGHT
+BASE_FIELD_BOTTOM = FIELD_BOTTOM
+DOUBLES_FIELD_BOTTOM = FIELD_TOP + round((BASE_FIELD_BOTTOM - FIELD_TOP) * 1.5)
+DOUBLES_HEIGHT = DOUBLES_FIELD_BOTTOM + (BASE_HEIGHT - BASE_FIELD_BOTTOM)
 FIELD_LEFT = 60
 FIELD_RIGHT = WIDTH - 60
 CENTER_X = WIDTH // 2
@@ -44,6 +48,7 @@ BREAK_SPEED_MULTIPLIER = 0.1   # Break中の移動速度倍率
 # 移動・ボール物理
 PLAYER_RADIUS = 26
 PLAYER_CORE_RADIUS = 15
+PLAYER_CASTLE_CORE_GAP = 12.0
 PLAYER_BASE_SPEED = 370.0
 BALL_RADIUS = 32
 CASTLE_DAMAGE_COOLDOWN = 0.2
@@ -76,8 +81,16 @@ POWER_DURATION = 4.0
 POWER_EXTRA_STAMINA_DMG = 5.0  # power状態中の相手がボールに触れたときの追加スタミナ減少
 SPEED_MULTIPLIER = 2.0         # speedスキル発動時の移動速度倍率
 SPEED_DURATION = 4.0
-DASH_DISTANCE = 110.0
-DASH_DURATION = 0.16
+DASH_DISTANCE = 135.0
+DASH_DURATION = 0.18
+DOUBLES_SCALE = 1.0  # Keep horizontal distances, object sizes and speeds at singles scale.
+DOUBLES_LEVEL_GROWTH = 1.2
+DOUBLES_STAMINA_MULTIPLIER = 1.5
+BASIC_SKILL_USES = 2
+BASIC_HEAL_AMOUNT = round(HEAL_AMOUNT / 2 * 2 / 3)
+DOUBLES_BASIC_STAMINA_RECOVERY = MAX_STAMINA / 4 * 2 / 3
+BASIC_HEAL_SHIELD_DURATION = 2.0
+DOUBLES_DAMAGE_MULTIPLIER = 1.25
 
 # 色定義
 WHITE = (255, 255, 255)
@@ -101,6 +114,14 @@ SKILL_COLORS = {
     "Speed": CYAN,
     "Giant": (190, 145, 240),
 }
+
+
+def set_match_geometry(doubles):
+    global HEIGHT, FIELD_BOTTOM
+    HEIGHT = DOUBLES_HEIGHT if doubles else BASE_HEIGHT
+    FIELD_BOTTOM = DOUBLES_FIELD_BOTTOM if doubles else BASE_FIELD_BOTTOM
+
+
 CHARACTERS = ("Power", "Rainbless", "Speed", "Giant")
 FIXED_COOLDOWNS = (8.0, 8.0, 14.0)
 
@@ -151,15 +172,25 @@ def setup_fonts():
 
 
 class Player:
-    def __init__(self, pid, x, y, color, key_map, skill_keys, img, is_cpu=False, fixed_team=None):
+    def __init__(self, pid, x, y, color, key_map, skill_keys, img, is_cpu=False, fixed_team=None,
+                 side=None, scale=1.0, health=None, control_id=None, shields=None):
         self.pid = pid
+        self.side = side if side is not None else pid
+        self.scale = scale
+        self.control_id = control_id
+        self.teammate = None
+        self.doubles = False
+        self.formation_front = False
+        self.formation_timer = 0.0
+        self.health = health if health is not None else [MAX_HP]
+        self.shields = shields if shields is not None else []
         self.x = float(x)
         self.y = float(y)
         self.vx = 0.0
         self.vy = 0.0
-        self.radius = PLAYER_RADIUS
-        self.core_radius = PLAYER_CORE_RADIUS
-        self.base_speed = PLAYER_BASE_SPEED
+        self.radius = max(1, round(PLAYER_RADIUS * scale))
+        self.core_radius = max(1, round(PLAYER_CORE_RADIUS * scale))
+        self.base_speed = PLAYER_BASE_SPEED * scale
         self.attack_growth = 0
         self.color = color
         self.key_map = key_map
@@ -168,6 +199,7 @@ class Player:
         self.is_cpu = is_cpu
         self.fixed_team = tuple(fixed_team) if fixed_team else None
         self.slot_cooldowns = [0.0, 0.0, 0.0]
+        self.basic_uses = [BASIC_SKILL_USES, BASIC_SKILL_USES]
         self.move_input = (0.0, 0.0)
         self.dash_timer = 0.0
         self.dash_direction = (0.0, 0.0)
@@ -197,6 +229,46 @@ class Player:
         self.cpu_skill_think_timer = 0.8
 
     @property
+    def hp(self):
+        return self.health[0]
+
+    @hp.setter
+    def hp(self, value):
+        self.health[0] = value
+
+    @property
+    def shield_amount(self):
+        return sum(shield["amount"] for shield in self.shields)
+
+    def update_shields(self, dt):
+        for shield in self.shields:
+            shield["remaining"] -= dt
+        self.shields[:] = [shield for shield in self.shields
+                           if shield["remaining"] > 0 and shield["amount"] > 0]
+
+    def absorb_damage(self, damage):
+        for shield in self.shields:
+            absorbed = min(damage, shield["amount"])
+            shield["amount"] -= absorbed
+            damage -= absorbed
+            if damage <= 0:
+                break
+        self.shields[:] = [shield for shield in self.shields if shield["amount"] > 0]
+        return damage
+
+    def restore_hp(self, amount):
+        self.hp = min(MAX_HP, self.hp + max(0.0, amount))
+        overflow = max(0.0, self.hp + self.shield_amount - MAX_HP)
+        if overflow:
+            self.absorb_damage(overflow)
+
+    def add_shield(self, amount, duration):
+        capacity = max(0.0, MAX_HP - self.hp - self.shield_amount)
+        amount = min(max(0.0, amount), capacity)
+        if amount > 0:
+            self.shields.append({"amount": amount, "remaining": duration})
+
+    @property
     def is_broken(self):
         return self.break_timer > 0
 
@@ -218,8 +290,16 @@ class Player:
             spd *= SPEED_MULTIPLIER
         return spd
 
+    def has_basic_uses(self, slot_idx):
+        return self.slots[slot_idx] == "Speed" or self.basic_uses[slot_idx] > 0
+
+    def basic_uses_label(self, slot_idx):
+        return "∞" if self.slots[slot_idx] == "Speed" else str(self.basic_uses[slot_idx])
+
     def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
         old_x, old_y = self.x, self.y
+        if not self.doubles:
+            self.update_shields(dt)
         if self.hit_cooldown_timer > 0:
             self.hit_cooldown_timer = max(0.0, self.hit_cooldown_timer - dt)
         if self.power_timer > 0:
@@ -228,10 +308,10 @@ class Player:
             self.speed_timer = max(0.0, self.speed_timer - dt)
         self.basic_power_timer = max(0.0, self.basic_power_timer - dt)
         self.giant_timer = max(0.0, self.giant_timer - dt)
-        self.radius = PLAYER_RADIUS * (3 if self.giant_timer > 0 else 1)
+        self.radius = max(1, round(PLAYER_RADIUS * self.scale * (3 if self.giant_timer > 0 else 1)))
         if self.heal_timer > 0:
             heal_dt = min(dt, self.heal_timer)
-            self.hp = min(MAX_HP, self.hp + HEAL_AMOUNT * heal_dt / 5.0)
+            self.restore_hp(HEAL_AMOUNT * heal_dt / 5.0)
             self.heal_timer = max(0.0, self.heal_timer - dt)
         self.slot_cooldowns = [max(0.0, cd - dt) for cd in self.slot_cooldowns]
         if self.skill_cooldown > 0:
@@ -240,6 +320,8 @@ class Player:
             self.sp_flash_timer = max(0.0, self.sp_flash_timer - dt)
 
         if self.is_cpu:
+            if self.doubles:
+                self._update_doubles_formation(dt, ball)
             self._cpu_update_skills(dt, ball)
 
         regen_dt = dt if self.giant_timer > 0 else max(0.0, dt - self.stamina_regen_delay)
@@ -276,8 +358,8 @@ class Player:
             self.dash_timer = 0.0
         dash_dt = min(dt, self.dash_timer)
         if dash_dt > 0:
-            self.x += self.dash_direction[0] * DASH_DISTANCE / DASH_DURATION * dash_dt
-            self.y += self.dash_direction[1] * DASH_DISTANCE / DASH_DURATION * dash_dt
+            self.x += self.dash_direction[0] * DASH_DISTANCE * self.scale / DASH_DURATION * dash_dt
+            self.y += self.dash_direction[1] * DASH_DISTANCE * self.scale / DASH_DURATION * dash_dt
             self.dash_timer = max(0.0, self.dash_timer - dash_dt)
 
         if dash_dt == 0 and (dx != 0 or dy != 0):
@@ -288,16 +370,19 @@ class Player:
             self.x += dx * self.current_speed * dt
             self.y += dy * self.current_speed * dt
 
-        self.y = max(FIELD_TOP + PLAYER_RADIUS, min(FIELD_BOTTOM - PLAYER_RADIUS, self.y))
-        if self.pid == 1:
-            self.x = max(FIELD_LEFT + PLAYER_RADIUS + 30, min(LEFT_MOVE_LIMIT - self.core_radius, self.x))
+        base_radius = PLAYER_RADIUS * self.scale
+        self.y = max(FIELD_TOP + base_radius, min(FIELD_BOTTOM - base_radius, self.y))
+        if self.side == 1:
+            self.x = max(FIELD_LEFT + self.core_radius + PLAYER_CASTLE_CORE_GAP * self.scale, min(LEFT_MOVE_LIMIT - self.core_radius, self.x))
         else:
-            self.x = max(RIGHT_MOVE_LIMIT + self.core_radius, min(FIELD_RIGHT - PLAYER_RADIUS - 30, self.x))
+            self.x = max(RIGHT_MOVE_LIMIT + self.core_radius, min(FIELD_RIGHT - self.core_radius - PLAYER_CASTLE_CORE_GAP * self.scale, self.x))
         self.vx = (self.x - old_x) / dt if dt else 0.0
         self.vy = (self.y - old_y) / dt if dt else 0.0
 
     def _cpu_get_move(self, ball):
-        right_limit = FIELD_RIGHT - self.radius - 30
+        if self.doubles:
+            return self._doubles_cpu_move(ball)
+        right_limit = FIELD_RIGHT - self.core_radius - PLAYER_CASTLE_CORE_GAP * self.scale
         home_x = FIELD_RIGHT - 90
         center_y = (FIELD_TOP + FIELD_BOTTOM) / 2
 
@@ -329,7 +414,77 @@ class Player:
             dy = 0.0
         return dx, dy
 
+    def _formation_score(self, ball):
+        stamina = self.stamina / MAX_STAMINA
+        score = stamina * 1.5 - (3.0 if self.is_broken else 0.0)
+        score += 0.25 if self.sp >= MAX_SP else 0.0
+        score += sum(cd <= 0 and (index == 2 or self.has_basic_uses(index))
+                     for index, cd in enumerate(self.slot_cooldowns)) / 3 * 0.25
+        if self.fixed_team:
+            preferences = {"Power": 0.2, "Speed": 0.16, "Giant": 0.2, "Rainbless": -0.15}
+            for index, skill in enumerate(self.fixed_team):
+                readiness = (0.0 if index < 2 and not self.has_basic_uses(index) else
+                             1.0 if self.slot_cooldowns[index] <= 0 else 0.3)
+                score += preferences.get(skill, 0) * readiness * (1.0 if index == 2 else 0.4)
+            if self.hp < MAX_HP * 0.5 and "Rainbless" in self.fixed_team:
+                score -= 0.15
+        own_front = self.x if self.side == 1 else WIDTH - self.x
+        score += (own_front - FIELD_LEFT) / (CENTER_X - FIELD_LEFT) * 0.3
+        score -= abs(self.y - ball.y) / (FIELD_BOTTOM - FIELD_TOP) * 0.2
+        if self.hp < MAX_HP * 0.3:
+            score -= 0.1 * (1.0 - stamina)
+        return score
+
+    def _update_doubles_formation(self, dt, ball):
+        self.formation_timer -= dt
+        if self.formation_timer > 0 or self.teammate is None:
+            return
+        self.formation_timer = 0.8
+        own_score = self._formation_score(ball)
+        teammate_score = self.teammate._formation_score(ball)
+        self.formation_front = (own_score, -self.pid) > (teammate_score, -self.teammate.pid)
+        if not self.teammate.is_cpu and not self.teammate.is_broken:
+            teammate_depth = self.teammate.x - FIELD_LEFT if self.side == 1 else FIELD_RIGHT - self.teammate.x
+            half_width = (LEFT_MOVE_LIMIT - FIELD_LEFT) if self.side == 1 else (FIELD_RIGHT - RIGHT_MOVE_LIMIT)
+            if teammate_depth > half_width * 0.6:
+                self.formation_front = False
+            elif teammate_depth < half_width * 0.3 and self.stamina > MAX_STAMINA * 0.3:
+                self.formation_front = True
+
+    def _doubles_cpu_move(self, ball):
+        teammate = self.teammate
+        toward_own_side = ball.vx < 0 if self.side == 1 else ball.vx > 0
+        target_x = (LEFT_MOVE_LIMIT - 65 if self.formation_front else FIELD_LEFT + 95) if self.side == 1 else (RIGHT_MOVE_LIMIT + 65 if self.formation_front else FIELD_RIGHT - 95)
+        if teammate is not None:
+            teammate_is_front = teammate.x > self.x if self.side == 1 else teammate.x < self.x
+            if not self.formation_front and not teammate_is_front:
+                target_x = FIELD_LEFT + 85 if self.side == 1 else FIELD_RIGHT - 85
+        own_depth = ball.x - FIELD_LEFT if self.side == 1 else FIELD_RIGHT - ball.x
+        own_width = LEFT_MOVE_LIMIT - FIELD_LEFT if self.side == 1 else FIELD_RIGHT - RIGHT_MOVE_LIMIT
+        if toward_own_side and own_depth < own_width * 0.55 and not self.is_broken:
+            my_distance = math.hypot(ball.x - self.x, ball.y - self.y)
+            teammate_distance = math.hypot(ball.x - teammate.x, ball.y - teammate.y) if teammate else float("inf")
+            if my_distance <= teammate_distance or (teammate and teammate.is_broken):
+                clearance = self.radius + ball.radius + 8
+                target_x = ball.x - clearance if self.side == 1 else ball.x + clearance
+                target_x = max(FIELD_LEFT + 60, min(LEFT_MOVE_LIMIT - self.core_radius, target_x)) if self.side == 1 else max(RIGHT_MOVE_LIMIT + self.core_radius, min(FIELD_RIGHT - 60, target_x))
+        if toward_own_side and abs(ball.vx) > 1:
+            travel = max(0.0, min(1.2, (target_x - ball.x) / ball.vx))
+            height = FIELD_BOTTOM - FIELD_TOP
+            projected = (ball.y - FIELD_TOP + ball.vy * travel) % (2 * height)
+            target_y = FIELD_TOP + (projected if projected <= height else 2 * height - projected)
+        else:
+            target_y = (FIELD_TOP + FIELD_BOTTOM) / 2 + (ball.y - (FIELD_TOP + FIELD_BOTTOM) / 2) * (0.65 if self.formation_front else 0.35)
+        if teammate is not None and abs(target_y - teammate.y) < 55:
+            target_y += 45 if teammate.y < (FIELD_TOP + FIELD_BOTTOM) / 2 else -45
+        target_y = max(FIELD_TOP + 35, min(FIELD_BOTTOM - 35, target_y))
+        dx, dy = target_x - self.x, target_y - self.y
+        return (0.0 if abs(dx) < 10 else dx, 0.0 if abs(dy) < 10 else dy)
+
     def _cpu_update_skills(self, dt, ball):
+        if self.doubles:
+            self._doubles_cpu_skills(dt, ball)
+            return
         if not self.is_broken and self.sp >= MAX_SP and self.sp_flash_timer <= 0 and not ball.is_smashed:
             self.use_skill(3, ball)
             return
@@ -338,7 +493,8 @@ class Player:
             self.cpu_skill_think_timer -= dt
             if self.cpu_skill_think_timer <= 0 and not self.is_broken:
                 self.cpu_skill_think_timer = random.uniform(0.5, 1.0)
-                available = [i for i in range(3) if self.slot_cooldowns[i] <= 0]
+                available = [i for i in range(3) if self.slot_cooldowns[i] <= 0
+                             and (i == 2 or self.has_basic_uses(i))]
                 if available:
                     self.use_skill(random.choice(available), ball)
             return
@@ -368,6 +524,40 @@ class Player:
         if valid_indices:
             self.use_skill(random.choice(valid_indices), ball)
 
+    def _doubles_cpu_skills(self, dt, ball):
+        self.cpu_skill_think_timer -= dt
+        if self.cpu_skill_think_timer > 0 or self.is_broken:
+            return
+        self.cpu_skill_think_timer = random.uniform(0.45, 0.85)
+        distance = math.hypot(ball.x - self.x, ball.y - self.y)
+        threat = distance < 190 * self.scale
+        choices = []
+        hp_missing = MAX_HP - self.hp
+        stamina_ratio = self.stamina / MAX_STAMINA
+        own_half = ball.x < CENTER_X if self.side == 1 else ball.x > CENTER_X
+        toward_castle = ball.vx < 0 if self.side == 1 else ball.vx > 0
+        danger = threat and own_half and toward_castle
+        if self.sp >= MAX_SP and not ball.is_smashed and threat:
+            choices.append((8.0 if danger else 5.5, 3))
+        for index, skill in enumerate(self.slots[:3]):
+            if self.slot_cooldowns[index] > 0 or (index < 2 and not self.has_basic_uses(index)):
+                continue
+            if skill == "Rainbless" and self.hp <= MAX_HP - (BASIC_HEAL_AMOUNT if index < 2 else 25):
+                priority = 5.0 + hp_missing / MAX_HP * 5.0 + (0.5 if index == 2 else 0.0)
+                if index == 2 and self.heal_timer > 0:
+                    continue
+                choices.append((priority, index))
+            elif skill == "Giant" and ((index < 2 and self.stamina < MAX_STAMINA * 0.55) or (index == 2 and threat)):
+                priority = (6.0 + (1.0 - stamina_ratio) * 4.0) if index < 2 else (7.5 if danger else 4.0)
+                choices.append((priority, index))
+            elif skill == "Power" and threat and self.formation_front:
+                choices.append((5.0 + (1.0 if index == 2 else 0.0), index))
+            elif skill == "Speed" and ((index == 2 and threat) or (index < 2 and threat and self.stamina > 25 and distance > 80 * self.scale)):
+                choices.append(((6.5 if danger else 4.0) + (0.5 if index == 2 else 0.0), index))
+        if choices:
+            _, best = max((priority + random.uniform(-0.35, 0.35), index) for priority, index in choices)
+            self.use_skill(best, ball)
+
     def on_ball_hit(self, extra_stamina_cost=0.0):
         if self.hit_cooldown_timer > 0 or self.is_broken:
             return False
@@ -375,10 +565,15 @@ class Player:
         self.consume_stamina(STAMINA_COST_ON_HIT + extra_stamina_cost)
         return True
 
-    def consume_stamina(self, amount):
+    def stamina_cost(self, amount):
+        if self.doubles:
+            amount *= DOUBLES_STAMINA_MULTIPLIER
         if self.giant_timer > 0:
             amount *= 0.75
-        spent = min(self.stamina, max(0.0, amount))
+        return max(0.0, amount)
+
+    def consume_stamina(self, amount):
+        spent = min(self.stamina, self.stamina_cost(amount))
         self.stamina -= spent
         old_sp = self.sp
         self.sp = min(MAX_SP * MAX_SMASH_STOCK, self.sp + spent)
@@ -405,6 +600,8 @@ class Player:
         if self.fixed_team and slot_idx < 3:
             if self.is_broken or self.slot_cooldowns[slot_idx] > 0:
                 return
+            if slot_idx < 2 and not self.has_basic_uses(slot_idx):
+                return
             special = slot_idx == 2
             if skill == "Power":
                 if special:
@@ -415,14 +612,15 @@ class Player:
                 if special:
                     self.heal_timer = 5.0
                 else:
-                    self.hp = min(MAX_HP, self.hp + HEAL_AMOUNT / 2)
+                    self.restore_hp(BASIC_HEAL_AMOUNT)
+                    self.add_shield(BASIC_HEAL_AMOUNT, BASIC_HEAL_SHIELD_DURATION)
             elif skill == "Speed":
                 if special:
                     self.speed_timer = SPEED_DURATION
                 else:
                     dx, dy = self.move_input
                     length = math.hypot(dx, dy)
-                    if length < 0.1 or self.stamina <= 10:
+                    if length < 0.1 or self.stamina <= self.stamina_cost(10):
                         return
                     self.dash_direction = (dx / length, dy / length)
                     self.dash_timer = DASH_DURATION
@@ -431,10 +629,13 @@ class Player:
                 if special:
                     self.giant_timer = 4.0
                 else:
-                    self.stamina = min(MAX_STAMINA, self.stamina + MAX_STAMINA / 4)
+                    amount = DOUBLES_BASIC_STAMINA_RECOVERY if self.doubles else MAX_STAMINA / 4
+                    self.stamina = min(MAX_STAMINA, self.stamina + amount)
             if special:
                 self.slot_cooldowns[2] = FIXED_COOLDOWNS[2]
             else:
+                if skill != "Speed":
+                    self.basic_uses[slot_idx] -= 1
                 self.slot_cooldowns[0] = self.slot_cooldowns[1] = FIXED_COOLDOWNS[slot_idx]
             return
 
@@ -448,7 +649,7 @@ class Player:
             return
 
         if skill == "heal":
-            self.hp = min(MAX_HP, self.hp + HEAL_AMOUNT)
+            self.restore_hp(HEAL_AMOUNT)
             self.deck.extend(["heal", "power"])
             cd = SKILL_COOLDOWN
 
@@ -479,10 +680,12 @@ class Player:
 
 
 class Ball:
-    def __init__(self, img, smash_img=None):
+    def __init__(self, img, smash_img=None, scale=1.0, level_growth=1.0):
         self.img = img
         self.smash_img = smash_img
-        self.radius = BALL_RADIUS
+        self.scale = scale
+        self.level_growth = level_growth
+        self.radius = max(1, round(BALL_RADIUS * scale))
         self.elapsed = 0.0
         self.hit_count = 0
         self.speed_hit_credit = 0.0
@@ -497,7 +700,8 @@ class Ball:
 
     @property
     def normal_speed(self):
-        return min(MAX_BALL_SPEED, BALL_BASE_SPEED + self.elapsed * BALL_SPEED_PER_SECOND + self.speed_hit_credit * BALL_SPEED_PER_HIT)
+        growth = (self.elapsed * BALL_SPEED_PER_SECOND + self.speed_hit_credit * BALL_SPEED_PER_HIT) * self.level_growth
+        return min(MAX_BALL_SPEED, BALL_BASE_SPEED + growth) * self.scale
 
     def reset(self):
         self.x = float(CENTER_X)
@@ -527,13 +731,19 @@ class Ball:
                 self.vy = (self.vy / speed) * self.normal_speed
             self.smash_owner = None
 
-    def update(self, dt, p1, p2):
+    def update(self, dt, p1, p2, extra_players=()):
         self.elapsed += dt
+        players = (p1, p2, *extra_players)
+        for player in players:
+            self.aura_timers.setdefault(player.pid, 0.0)
+            self.aura_locked.setdefault(player.pid, False)
+            self.in_aura.setdefault(player.pid, False)
+            self.rubbing.setdefault(player.pid, 0.0)
         normal_speed = self.normal_speed
-        for player in (p1, p2):
+        for player in players:
             player.base_speed = (BALL_BASE_SPEED + PLAYER_SPEED_MARGIN
-                                 + (normal_speed - BALL_BASE_SPEED) * PLAYER_SPEED_GROWTH_RATIO)
-            player.attack_growth = int(self.elapsed / ATTACK_GROWTH_INTERVAL) * ATTACK_GROWTH_AMOUNT
+                                 + (normal_speed / self.scale - BALL_BASE_SPEED) * PLAYER_SPEED_GROWTH_RATIO) * player.scale
+            player.attack_growth = int(self.elapsed * self.level_growth / ATTACK_GROWTH_INTERVAL) * ATTACK_GROWTH_AMOUNT
 
         speed = math.hypot(self.vx, self.vy)
         target_speed = normal_speed * (2.0 if self.is_smashed else 1.0)
@@ -542,8 +752,8 @@ class Ball:
             self.vy *= target_speed / speed
 
         # Substep both motions so even a moving core cannot cross the ball.
-        relative_speed = target_speed + max(math.hypot(p.vx, p.vy) for p in (p1, p2))
-        steps = max(1, math.ceil(relative_speed * dt / (BALL_RADIUS / 2)))
+        relative_speed = target_speed + max(math.hypot(p.vx, p.vy) for p in players)
+        steps = max(1, math.ceil(relative_speed * dt / (self.radius / 2)))
         step_dt = dt / steps
         for step in range(steps):
             for pid in self.castle_damage_cooldowns:
@@ -554,7 +764,7 @@ class Ball:
                 active_dt = max(0.0, self.spin_elapsed - max(start_time, SPIN_DELAY))
                 start_strength = min(1.0, max(0.0, (start_time - SPIN_DELAY) / SPIN_RAMP_DURATION))
                 end_strength = min(1.0, max(0.0, (self.spin_elapsed - SPIN_DELAY) / SPIN_RAMP_DURATION))
-                max_turn_rate = math.hypot(self.vx, self.vy) / MIN_SPIN_TURN_RADIUS
+                max_turn_rate = math.hypot(self.vx, self.vy) / (MIN_SPIN_TURN_RADIUS * self.scale)
                 turn_rate = max(-max_turn_rate, min(max_turn_rate, self.curve_rate))
                 angle = turn_rate * (start_strength + end_strength) * 0.5 * active_dt
                 cosine, sine = math.cos(angle), math.sin(angle)
@@ -570,7 +780,8 @@ class Ball:
                 self.y = FIELD_BOTTOM - self.radius
                 self.vy = -abs(self.vy)
 
-            for p, opponent in ((p1, p2), (p2, p1)):
+            for p in players:
+                opponents = [other for other in players if other.side != p.side]
                 remaining = dt - (step + 1) * step_dt
                 px, py = p.x - p.vx * remaining, p.y - p.vy * remaining
                 dx, dy = self.x - px, self.y - py
@@ -588,7 +799,7 @@ class Ball:
                     self.aura_locked[p.pid] = False
                     continue
 
-                p.stamina_regen_delay = STAMINA_REGEN_DELAY
+                p.stamina_regen_delay = STAMINA_REGEN_DELAY * (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0)
                 if not self.in_aura[p.pid]:
                     self.in_aura[p.pid] = True
                     self.rubbing[p.pid] = 0.0
@@ -599,12 +810,12 @@ class Ball:
 
                 core_dist = self.radius + p.core_radius
                 core_contact = dist <= core_dist
-                nx, ny = (dx / dist, dy / dist) if dist else (1.0 if p.pid == 1 else -1.0, 0.0)
+                nx, ny = (dx / dist, dy / dist) if dist else (1.0 if p.side == 1 else -1.0, 0.0)
                 if not p.is_broken:
                     depth = min(1.0, max(0.0, (self.radius + p.radius - dist)
                                          / (p.radius - p.core_radius)))
                     tangent_speed = -p.vx * ny + p.vy * nx
-                    self.rubbing[p.pid] += tangent_speed * depth * CURVE_FROM_RUBBING * step_dt
+                    self.rubbing[p.pid] += tangent_speed / self.scale * depth * CURVE_FROM_RUBBING * step_dt
                 # Only a player moving toward the ball faster than the ball's
                 # speed can press into the aura before it responds.
                 pressing = p.vx * nx + p.vy * ny > math.hypot(self.vx, self.vy)
@@ -615,8 +826,9 @@ class Ball:
                 if not core_contact and not ready:
                     continue
 
-                extra_cost = POWER_EXTRA_STAMINA_DMG if opponent.power_timer > 0 else 0.0
-                if self.is_smashed and self.smash_owner != p.pid:
+                extra_cost = POWER_EXTRA_STAMINA_DMG if any(opponent.power_timer > 0 for opponent in opponents) else 0.0
+                smash_player = next((other for other in players if other.pid == self.smash_owner), None)
+                if self.is_smashed and smash_player is not None and smash_player.side != p.side:
                     extra_cost += SMASH_EXTRA_STAMINA_COST
                 hit = not self.aura_locked[p.pid] and p.on_ball_hit(extra_cost)
                 if hit:
@@ -649,17 +861,19 @@ class Ball:
             if self.x - self.radius <= FIELD_LEFT:
                 self.x = FIELD_LEFT + self.radius
                 self.vx = abs(self.vx)
-                self._damage_castle(target_player=p1, attacker=p2)
+                attacker = next((p for p in players if p.pid == self.last_touch_pid and p.side == 2), p2)
+                self._damage_castle(target_player=p1, attacker=attacker)
                 self.clear_smash()
                 self.curve_rate = 0.0
-                self.rubbing = {1: 0.0, 2: 0.0}
+                self.rubbing = {p.pid: 0.0 for p in players}
             elif self.x + self.radius >= FIELD_RIGHT:
                 self.x = FIELD_RIGHT - self.radius
                 self.vx = -abs(self.vx)
-                self._damage_castle(target_player=p2, attacker=p1)
+                attacker = next((p for p in players if p.pid == self.last_touch_pid and p.side == 1), p1)
+                self._damage_castle(target_player=p2, attacker=attacker)
                 self.clear_smash()
                 self.curve_rate = 0.0
-                self.rubbing = {1: 0.0, 2: 0.0}
+                self.rubbing = {p.pid: 0.0 for p in players}
 
     def _damage_castle(self, target_player, attacker):
         if self.castle_damage_cooldowns[target_player.pid] > 0:
@@ -667,6 +881,9 @@ class Ball:
         dmg = attacker.current_atk
         if self.smash_owner == attacker.pid:
             dmg *= 2
+        if target_player.doubles:
+            dmg = math.ceil(dmg * DOUBLES_DAMAGE_MULTIPLIER)
+        dmg = target_player.absorb_damage(dmg)
         target_player.hp = max(0, target_player.hp - dmg)
         self.castle_damage_cooldowns[target_player.pid] = CASTLE_DAMAGE_COOLDOWN
 
@@ -757,12 +974,28 @@ def team_is_valid(team):
     return len(set(team)) == len(team)
 
 
+def cycle_doubles_roles(assignments, index, direction):
+    roles = ("CPU", "1P", "2P")
+    old = assignments[index]
+    choice = roles.index(old)
+    for _ in roles:
+        choice = (choice + direction) % len(roles)
+        new = roles[choice]
+        if old == "1P" and (new == "CPU" or new not in assignments):
+            continue
+        if new in ("1P", "2P") and new in assignments:
+            other = assignments.index(new)
+            assignments[other] = old
+        assignments[index] = new
+        return
+
+
 def apply_online_snapshot(players, ball, state):
     player_fields = ("x", "y", "hp", "stamina", "break_timer", "hit_cooldown_timer",
                      "power_timer", "speed_timer", "skill_cooldown", "slots", "deck",
                      "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
                      "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
-                     "giant_timer", "radius", "dash_timer", "dash_direction")
+                     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields")
     ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
                    "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit")
     for player, data in zip(players, state.get("players", [])):
@@ -785,16 +1018,73 @@ def predict_online_player(player, move, dt):
         dx, dy = dx / length, dy / length
     player.x += dx * player.current_speed * dt
     player.y += dy * player.current_speed * dt
-    player.y = max(FIELD_TOP + player.radius, min(FIELD_BOTTOM - player.radius, player.y))
-    if player.pid == 1:
-        player.x = max(FIELD_LEFT + player.radius + 30, min(LEFT_MOVE_LIMIT - player.core_radius, player.x))
+    base_radius = PLAYER_RADIUS * player.scale
+    player.y = max(FIELD_TOP + base_radius, min(FIELD_BOTTOM - base_radius, player.y))
+    if player.side == 1:
+        player.x = max(FIELD_LEFT + player.core_radius + PLAYER_CASTLE_CORE_GAP * player.scale, min(LEFT_MOVE_LIMIT - player.core_radius, player.x))
     else:
-        player.x = max(RIGHT_MOVE_LIMIT + player.core_radius, min(FIELD_RIGHT - player.radius - 30, player.x))
+        player.x = max(RIGHT_MOVE_LIMIT + player.core_radius, min(FIELD_RIGHT - player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale, player.x))
 
 
 def controller_skill_edges(data):
     return [pressed or (index == 3 and data["confirm_edge"])
             for index, pressed in enumerate(data["skill_edges"])]
+
+
+def doubles_player_label(player):
+    return f"{player.control_id}P" if player.control_id else f"CPU{1 if player.pid in (1, 2) else 2}"
+
+
+def draw_health_bar(screen, player, x, y, width, height):
+    hp = max(0.0, min(MAX_HP, player.hp))
+    total = min(MAX_HP, hp + player.shield_amount)
+    hp_width = round(width * hp / MAX_HP)
+    total_width = round(width * total / MAX_HP)
+    pygame.draw.rect(screen, DARK_GRAY, (x, y, width, height))
+    pygame.draw.rect(screen, GREEN if hp / MAX_HP > 0.3 else RED, (x, y, hp_width, height))
+    if total_width > hp_width:
+        pygame.draw.rect(screen, CYAN, (x + hp_width, y, total_width - hp_width, height))
+    return total
+
+
+def draw_doubles_stamina(screen, player):
+    if player.stamina >= MAX_STAMINA:
+        return
+    width, height = 6, 38
+    x = max(0, min(WIDTH - width, round(player.x + player.radius + 5)))
+    y = max(FIELD_TOP + 2, round(player.y - player.radius - 5))
+    rect = pygame.Rect(x, y, width, height)
+    pygame.draw.rect(screen, BLACK, rect, border_radius=2)
+    fill = max(0, min(height - 2, round((height - 2) * player.stamina / MAX_STAMINA)))
+    pygame.draw.rect(screen, RED if player.is_broken else CYAN, (x + 1, y + height - 1 - fill, width - 2, fill))
+    pygame.draw.rect(screen, WHITE, rect, 1, border_radius=2)
+
+
+def draw_doubles_sp_gauge(screen, player, x, font):
+    width, y = 122, 47
+    rect = pygame.Rect(x, y, width, 17)
+    pygame.draw.rect(screen, DARK_GRAY, rect, border_radius=3)
+    progress = (player.sp % MAX_SP) / MAX_SP
+    pygame.draw.rect(screen, (165, 105, 235), (x + 1, y + 1, round((width - 2) * progress), 15), border_radius=2)
+    pygame.draw.rect(screen, (185, 150, 225), rect, 1, border_radius=3)
+    text = font.render(f"{doubles_player_label(player)} SP", True, WHITE)
+    screen.blit(text, (x + 5, y + 1))
+    stocks = min(MAX_SMASH_STOCK, int(player.sp // MAX_SP))
+    for index in range(stocks):
+        center_x, center_y = x + 8 + index * 19, 76
+        flash = player.sp_flash_timer / SP_READY_FLASH_DURATION if index == stocks - 1 else 0.0
+        if flash > 0:
+            glow = pygame.Surface((25, 25), pygame.SRCALPHA)
+            pygame.draw.circle(glow, (205, 145, 255, int(100 * flash)), (12, 12), 10)
+            screen.blit(glow, (center_x - 12, center_y - 12))
+        outer, inner = 7, 2
+        points = [(center_x, center_y - outer), (center_x + inner, center_y - inner),
+                  (center_x + outer, center_y), (center_x + inner, center_y + inner),
+                  (center_x, center_y + outer), (center_x - inner, center_y + inner),
+                  (center_x - outer, center_y), (center_x - inner, center_y - inner)]
+        color = (round(175 + 80 * flash), round(105 + 145 * flash), 255)
+        pygame.draw.polygon(screen, color, points)
+        pygame.draw.polygon(screen, (235, 215, 255), points, 1)
 
 
 def draw_power_ball_effect(screen, ball, players, elapsed):
@@ -938,6 +1228,13 @@ async def main():
     controllers = ControllerManager()
     display = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
     screen = pygame.Surface((WIDTH, HEIGHT))
+
+    def set_game_canvas(doubles):
+        nonlocal screen
+        set_match_geometry(doubles)
+        if screen.get_size() != (WIDTH, HEIGHT):
+            screen = pygame.Surface((WIDTH, HEIGHT))
+
     pygame.display.set_caption("Air Hockey Skill Battle")
     window = None
     if sys.platform != "emscripten":
@@ -964,6 +1261,11 @@ async def main():
 
     p2_is_cpu = True
     fixed_mode = False
+    doubles_mode = False
+    doubles_assignments = ["1P", "CPU", "2P", "CPU"]
+    doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
+    doubles_cursor = 0
+    extra_players = []
     online_mode = "--online" in sys.argv
     server_address = os.environ.get("SMASH_SERVER", "127.0.0.1:8765")
     if "--server" in sys.argv:
@@ -983,8 +1285,44 @@ async def main():
     match_elapsed = 0.0
 
     def create_game():
-        nonlocal match_elapsed
+        nonlocal match_elapsed, extra_players
+        set_game_canvas(doubles_mode and not online_mode)
         match_elapsed = 0.0
+        extra_players = []
+        if doubles_mode and not online_mode:
+            left_health, right_health = [MAX_HP], [MAX_HP]
+            left_shields, right_shields = [], []
+            seat_info = ((1, 1, 0.34), (3, 1, 0.66), (2, 2, 0.34), (4, 2, 0.66))
+            double_players = []
+            for seat, (pid, side, y_ratio) in enumerate(seat_info):
+                role = doubles_assignments[seat]
+                control = 1 if role == "1P" else 2 if role == "2P" else None
+                key_map = ({"up": pygame.K_w, "down": pygame.K_s, "left": pygame.K_a, "right": pygame.K_d}
+                           if control != 2 else {"up": pygame.K_i, "down": pygame.K_k, "left": pygame.K_j, "right": pygame.K_l})
+                skill_keys = ([pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4] if control != 2
+                              else [pygame.K_7, pygame.K_8, pygame.K_9, pygame.K_0])
+                team = teams[control - 1] if control else doubles_cpu_teams[seat]
+                img = p1_img if side == 1 else p2_img
+                if img:
+                    diameter = max(2, round(PLAYER_CORE_RADIUS * 2 * DOUBLES_SCALE))
+                    img = pygame.transform.smoothscale(img, (diameter, diameter))
+                player = Player(pid, FIELD_LEFT + 130 if side == 1 else FIELD_RIGHT - 130,
+                                FIELD_TOP + (FIELD_BOTTOM - FIELD_TOP) * y_ratio,
+                                BLUE if side == 1 else RED, key_map, skill_keys, img,
+                                is_cpu=control is None, fixed_team=team, side=side,
+                                scale=DOUBLES_SCALE, health=left_health if side == 1 else right_health,
+                                control_id=control, shields=left_shields if side == 1 else right_shields)
+                player.doubles = True
+                double_players.append(player)
+            double_players[0].teammate, double_players[1].teammate = double_players[1], double_players[0]
+            double_players[2].teammate, double_players[3].teammate = double_players[3], double_players[2]
+            p1, p2 = double_players[0], double_players[2]
+            extra_players = [double_players[1], double_players[3]]
+            diameter = max(2, round(BALL_RADIUS * 2 * DOUBLES_SCALE))
+            scaled_ball = pygame.transform.smoothscale(ball_img, (diameter, diameter)) if ball_img else None
+            scaled_smash = pygame.transform.smoothscale(smash_ball_img, (diameter, diameter)) if smash_ball_img else None
+            return p1, p2, Ball(scaled_ball, scaled_smash, scale=DOUBLES_SCALE,
+                                 level_growth=DOUBLES_LEVEL_GROWTH)
         p1 = Player(
             1, FIELD_LEFT + 140, (FIELD_TOP + FIELD_BOTTOM) // 2, BLUE,
             {"up": pygame.K_w, "down": pygame.K_s, "left": pygame.K_a, "right": pygame.K_d},
@@ -1045,6 +1383,9 @@ async def main():
         index = CHARACTERS.index(team[slot_index])
         team[slot_index] = CHARACTERS[(index + direction) % len(CHARACTERS)]
 
+    def cycle_doubles_assignment(index, direction):
+        cycle_doubles_roles(doubles_assignments, index, direction)
+
     p1, p2, ball = create_game()
     state = "title"
     winner = None
@@ -1075,7 +1416,12 @@ async def main():
                         online_mode = not online_mode
                         online_message = ""
                     elif event.key == pygame.K_m and not online_mode:
-                        fixed_mode = not fixed_mode
+                        if not fixed_mode and not doubles_mode:
+                            fixed_mode = True
+                        elif fixed_mode:
+                            fixed_mode, doubles_mode = False, True
+                        else:
+                            doubles_mode = False
                     elif event.key == pygame.K_ESCAPE:
                         options_return, options_selection, state = "title", 0, "options"
                     elif event.key in (pygame.K_SPACE, pygame.K_RETURN):
@@ -1083,6 +1429,9 @@ async def main():
                             setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
                             setup_ready = [False, False]
                             state = "setup"
+                        elif doubles_mode:
+                            doubles_cursor = 0
+                            state = "doubles_setup"
                         elif fixed_mode:
                             if p2_is_cpu:
                                 cpu_team = random.sample(CHARACTERS, 3)
@@ -1095,6 +1444,24 @@ async def main():
                             winner = None
                             show_help_in_game = False
                             state = "playing"
+
+                elif state == "doubles_setup":
+                    if event.key in (pygame.K_UP, pygame.K_w):
+                        doubles_cursor = (doubles_cursor - 1) % 4
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        doubles_cursor = (doubles_cursor + 1) % 4
+                    elif event.key in (pygame.K_LEFT, pygame.K_a):
+                        cycle_doubles_assignment(doubles_cursor, -1)
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                        cycle_doubles_assignment(doubles_cursor, 1)
+                    elif event.key == pygame.K_ESCAPE:
+                        state = "title"
+                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        p2_is_cpu = "2P" not in doubles_assignments
+                        doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
+                        setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
+                        setup_ready = [False, False]
+                        state = "setup"
 
                 elif state == "connecting":
                     if event.key == pygame.K_ESCAPE:
@@ -1162,13 +1529,11 @@ async def main():
                         show_help_in_game = False
                         state = "title"
                     elif not show_help_in_game and online_client is None:
-                        for idx, k in enumerate(p1.skill_keys):
-                            if event.key == k:
-                                p1.use_skill(idx, ball)
-                        if not p2.is_cpu:
-                            for idx, k in enumerate(p2.skill_keys):
-                                if event.key == k:
-                                    p2.use_skill(idx, ball)
+                        for player in (p1, p2, *extra_players):
+                            if not player.is_cpu:
+                                for idx, k in enumerate(player.skill_keys):
+                                    if event.key == k:
+                                        player.use_skill(idx, ball)
 
                 elif state == "paused":
                     if event.key in (pygame.K_UP, pygame.K_w):
@@ -1238,7 +1603,7 @@ async def main():
                 direction = data["vertical_edge"]
                 horizontal = data["horizontal_edge"]
                 original_state = state
-                if data["options_edge"] and state in ("playing", "paused", "title", "setup", "gameover", "options", "connecting"):
+                if data["options_edge"] and state in ("playing", "paused", "title", "setup", "doubles_setup", "gameover", "options", "connecting"):
                     if state == "playing":
                         show_help_in_game = False
                         pause_selection, state = 0, "paused"
@@ -1287,6 +1652,17 @@ async def main():
                             p1, p2, ball = create_game()
                             winner = None
                             state = "playing" if gameover_selection == 0 else "title"
+                elif state == "doubles_setup":
+                    if direction:
+                        doubles_cursor = (doubles_cursor + direction) % 4
+                    if horizontal:
+                        cycle_doubles_assignment(doubles_cursor, horizontal)
+                    if data["confirm_edge"]:
+                        p2_is_cpu = "2P" not in doubles_assignments
+                        doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
+                        setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
+                        setup_ready = [False, False]
+                        state = "setup"
                 elif state == "setup":
                     if player_index == 1 and (online_mode or p2_is_cpu):
                         continue
@@ -1315,7 +1691,12 @@ async def main():
                         online_mode = not online_mode
                         online_message = ""
                     if data["skill_edges"][0] and not online_mode:
-                        fixed_mode = not fixed_mode
+                        if not fixed_mode and not doubles_mode:
+                            fixed_mode = True
+                        elif fixed_mode:
+                            fixed_mode, doubles_mode = False, True
+                        else:
+                            doubles_mode = False
                     if data["skill_edges"][1]:
                         p2_is_cpu = not p2_is_cpu
                     if data["confirm_edge"]:
@@ -1323,6 +1704,9 @@ async def main():
                             setup_player, setup_slot, setup_slots = 0, 0, [0, 0]
                             setup_ready = [False, False]
                             state = "setup"
+                        elif doubles_mode:
+                            doubles_cursor = 0
+                            state = "doubles_setup"
                         elif fixed_mode:
                             if p2_is_cpu:
                                 cpu_team = random.sample(CHARACTERS, 3)
@@ -1335,13 +1719,19 @@ async def main():
                             show_help_in_game = False
                             state = "playing"
                 elif state == "playing" and not show_help_in_game and online_client is None:
-                    player = p1 if player_index == 0 else p2
-                    if not player.is_cpu:
+                    player = (next((p for p in (p1, p2, *extra_players) if p.control_id == player_index + 1), None)
+                              if doubles_mode else (p1 if player_index == 0 else p2))
+                    if player is not None and not player.is_cpu:
                         for idx, pressed in enumerate(controller_skill_edges(data)):
                             if pressed:
                                 player.use_skill(idx, ball)
                 if state != original_state:
                     break
+
+        if state in ("title", "setup", "doubles_setup", "connecting"):
+            set_game_canvas(False)
+        elif state in ("playing", "paused", "gameover"):
+            set_game_canvas(doubles_mode and online_client is None and len(extra_players) == 2)
 
         if online_client is not None:
             try:
@@ -1416,16 +1806,23 @@ async def main():
         if state == "playing" and not show_help_in_game and online_client is None:
             match_elapsed += dt
             keys = pygame.key.get_pressed()
-            p1.update(dt, keys, ball, sticks[0])
-            p2.update(dt, keys, ball, sticks[1])
-            ball.update(dt, p1, p2)
+            if doubles_mode:
+                p1.update_shields(dt)
+                p2.update_shields(dt)
+                for player in (p1, p2, *extra_players):
+                    player_stick = sticks[player.control_id - 1] if player.control_id else (0.0, 0.0)
+                    player.update(dt, keys, ball, player_stick)
+            else:
+                p1.update(dt, keys, ball, sticks[0])
+                p2.update(dt, keys, ball, sticks[1])
+            ball.update(dt, p1, p2, extra_players)
 
             if p1.hp <= 0:
-                winner = "2P (CPU) WIN!" if p2.is_cpu else "2P WIN!"
+                winner = "RED TEAM WIN!" if doubles_mode else "2P (CPU) WIN!" if p2.is_cpu else "2P WIN!"
                 gameover_selection = 0
                 state = "gameover"
             elif p2.hp <= 0:
-                winner = "1P WIN!"
+                winner = "BLUE TEAM WIN!" if doubles_mode else "1P WIN!"
                 gameover_selection = 0
                 state = "gameover"
 
@@ -1442,7 +1839,7 @@ async def main():
         pygame.draw.rect(screen, BLUE, (FIELD_LEFT - 18, FIELD_TOP, 18, FIELD_BOTTOM - FIELD_TOP))
         pygame.draw.rect(screen, RED, (FIELD_RIGHT, FIELD_TOP, 18, FIELD_BOTTOM - FIELD_TOP))
 
-        for p in (p1, p2):
+        for p in (p1, p2, *extra_players):
             pos = (int(p.x), int(p.y))
             draw_special_effect(screen, p, match_elapsed)
             if p.dash_timer > 0:
@@ -1466,6 +1863,12 @@ async def main():
                 pygame.draw.circle(screen, draw_col, pos, p.core_radius)
                 pygame.draw.circle(screen, WHITE, pos, p.core_radius, 2)
 
+            if doubles_mode and not online_mode:
+                role = doubles_player_label(p)
+                label = font_s.render(role, True, WHITE)
+                screen.blit(label, label.get_rect(center=(pos[0], pos[1] - p.radius - 14)))
+                draw_doubles_stamina(screen, p)
+
             if p.is_broken:
                 txt = font_s.render(f"BREAK {p.break_timer:.1f}s", True, YELLOW)
                 screen.blit(txt, (pos[0] - txt.get_width() // 2, pos[1] - 45))
@@ -1476,7 +1879,7 @@ async def main():
                     pygame.draw.circle(screen, CYAN, pos, p.radius + 9, 2)
 
         b_pos = (int(ball.x), int(ball.y))
-        draw_power_ball_effect(screen, ball, (p1, p2), match_elapsed)
+        draw_power_ball_effect(screen, ball, (p1, p2, *extra_players), match_elapsed)
         if ball.curve_rate:
             # Two rotating streaks and arrowheads show spin without recoloring the ball.
             direction = 1 if ball.curve_rate > 0 else -1
@@ -1525,14 +1928,24 @@ async def main():
 
         # 上部UI
         def draw_player_hud(p, base_x, align_right=False):
-            hp_ratio = p.hp / MAX_HP
             bar_w = 260
             bx = base_x - bar_w if align_right else base_x
-            pygame.draw.rect(screen, DARK_GRAY, (bx, 18, bar_w, 22))
-            pygame.draw.rect(screen, GREEN if hp_ratio > 0.3 else RED, (bx, 18, int(bar_w * hp_ratio), 22))
-            label = f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
-            hp_txt = font_s.render(f"{label} HP: {math.ceil(p.hp)}/{MAX_HP}  ATK: {p.current_atk}", True, WHITE)
+            total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22)
+            is_doubles_hud = doubles_mode and online_client is None and len(extra_players) == 2
+            label = ("BLUE" if p.side == 1 else "RED") if is_doubles_hud else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
+            stat = f"{label} HP: {math.ceil(total_hp)}/{MAX_HP}"
+            if p.shield_amount > 0:
+                stat += f" (+{math.ceil(p.shield_amount)})"
+            if not is_doubles_hud:
+                stat += f"  ATK: {p.current_atk}"
+            hp_txt = font_s.render(stat, True, WHITE)
             screen.blit(hp_txt, (bx, 19))
+
+            if is_doubles_hud:
+                teammate = extra_players[0] if p.side == 1 else extra_players[1]
+                draw_doubles_sp_gauge(screen, p, bx, font_s)
+                draw_doubles_sp_gauge(screen, teammate, bx + 138, font_s)
+                return
 
             st_ratio = p.stamina / MAX_STAMINA
             pygame.draw.rect(screen, DARK_GRAY, (bx, 46, bar_w, 16))
@@ -1609,7 +2022,7 @@ async def main():
                 screen.blit(n_txt, (x + 8, y + 32))
 
                 if p.fixed_team and i < 3:
-                    role = font_s.render("SPECIAL" if i == 2 else "BASIC", True, BLACK)
+                    role = font_s.render("SPECIAL" if i == 2 else f"BASIC {p.basic_uses_label(i)}", True, BLACK)
                     screen.blit(role, (x + 8, y + 59))
                 if sk == "Smash Ball":
                     for stock in range(online_stock_limit if online_client is not None else MAX_SMASH_STOCK):
@@ -1619,15 +2032,46 @@ async def main():
                         pygame.draw.polygon(screen, YELLOW if p.sp >= (stock + 1) * MAX_SP else GRAY, points)
                         pygame.draw.polygon(screen, WHITE, points, 1)
 
-                if cd > 0 and sk != "Smash Ball":
+                exhausted = p.fixed_team and i < 2 and not p.has_basic_uses(i)
+                if (cd > 0 and sk != "Smash Ball") or exhausted:
                     overlay = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
                     overlay.fill((0, 0, 0, 170))
                     screen.blit(overlay, (x, y))
-                    cd_txt = font_m.render(f"{cd:.1f}s", True, WHITE)
+                    cd_txt = font_m.render("OUT" if exhausted else f"{cd:.1f}s", True, WHITE)
                     screen.blit(cd_txt, (x + card_w // 2 - cd_txt.get_width() // 2, y + 28))
 
-        draw_slots(p1, FIELD_LEFT, key_labels_1p)
-        draw_slots(p2, FIELD_RIGHT - (110 * 4 + 12 * 3), key_labels_2p)
+        if doubles_mode and online_client is None and len(extra_players) == 2:
+            def draw_doubles_slots(player, x, y):
+                role = doubles_player_label(player)
+                label = font_s.render(role, True, WHITE)
+                screen.blit(label, (x, y + 3))
+                keys = key_labels_1p if player.control_id == 1 else key_labels_2p
+                for index, skill in enumerate(player.slots[:3]):
+                    rect = pygame.Rect(x + 52 + index * 95, y, 90, 48)
+                    pygame.draw.rect(screen, SKILL_COLORS.get(skill, GRAY), rect, border_radius=5)
+                    pygame.draw.rect(screen, WHITE, rect, 2, border_radius=5)
+                    text_color = BLACK
+                    role_text = "SPECIAL" if index == 2 else f"BASIC {player.basic_uses_label(index)}"
+                    top = (f"[{keys[index]}] " if player.control_id else "") + role_text
+                    key = font_s.render(top, True, text_color)
+                    screen.blit(key, (rect.x + 4, rect.y + 2))
+                    text = font_s.render(skill, True, text_color)
+                    screen.blit(text, (rect.x + 4, rect.y + 24))
+                    cooldown = player.slot_cooldowns[index]
+                    exhausted = index < 2 and not player.has_basic_uses(index)
+                    if cooldown > 0 or exhausted:
+                        shade = pygame.Surface(rect.size, pygame.SRCALPHA)
+                        shade.fill((0, 0, 0, 170))
+                        screen.blit(shade, rect.topleft)
+                        cd_text = font_m.render("OUT" if exhausted else f"{cooldown:.1f}s", True, WHITE)
+                        screen.blit(cd_text, cd_text.get_rect(center=rect.center))
+            draw_doubles_slots(p1, FIELD_LEFT, FIELD_BOTTOM + 5)
+            draw_doubles_slots(extra_players[0], FIELD_LEFT, FIELD_BOTTOM + 60)
+            draw_doubles_slots(p2, 665, FIELD_BOTTOM + 5)
+            draw_doubles_slots(extra_players[1], 665, FIELD_BOTTOM + 60)
+        else:
+            draw_slots(p1, FIELD_LEFT, key_labels_1p)
+            draw_slots(p2, FIELD_RIGHT - (110 * 4 + 12 * 3), key_labels_2p)
 
         # ==========================================
         # オーバーレイ（タイトル / 試合中ポーズ / 決着）
@@ -1654,7 +2098,7 @@ async def main():
             screen.blit(mode_txt, (CENTER_X - mode_txt.get_width() // 2, 125))
             screen.blit(start_txt, (CENTER_X - start_txt.get_width() // 2, 175))
 
-            skill_mode = ("固定スキル" if fixed_mode else "カード") if use_jp else ("FIXED SKILLS" if fixed_mode else "CARDS")
+            skill_mode = ("固定ダブルス" if doubles_mode else "固定スキル" if fixed_mode else "カード") if use_jp else ("FIXED DOUBLES" if doubles_mode else "FIXED SKILLS" if fixed_mode else "CARDS")
             mode_hint = ("ONLINE FIXED SKILLS  [O / B: LOCAL]" if online_mode else
                          f"MODE: {skill_mode}   [M / X]  [Y] CPU / 2P   [O / B: ONLINE]")
             mode_label = font_m.render(mode_hint, True, CYAN)
@@ -1678,6 +2122,30 @@ async def main():
                 message = font_s.render(online_message, True, RED)
                 screen.blit(message, message.get_rect(center=(CENTER_X, 670)))
 
+        elif state == "doubles_setup":
+            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 225))
+            screen.blit(overlay, (0, 0))
+            heading = font_l.render("DOUBLES TEAM SETUP", True, WHITE)
+            screen.blit(heading, heading.get_rect(center=(CENTER_X, 95)))
+            for side, label in ((0, "BLUE TEAM"), (1, "RED TEAM")):
+                text = font_m.render(label, True, BLUE if side == 0 else RED)
+                screen.blit(text, text.get_rect(center=(330 + side * 540, 155)))
+            for index, role in enumerate(doubles_assignments):
+                side, row = divmod(index, 2)
+                rect = pygame.Rect(100 + side * 540, 195 + row * 105, 460, 80)
+                selected = index == doubles_cursor
+                pygame.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=8)
+                pygame.draw.rect(screen, CYAN if selected else GRAY, rect, 2, border_radius=8)
+                text = font_m.render(f"{row + 1}  < {role} >", True, WHITE)
+                screen.blit(text, text.get_rect(center=rect.center))
+            hint = "上下: 枠  左右: 1P・2P・CPU  下ボタン: スキル編成へ" if use_jp else "Up/down: seat  Left/right: 1P, 2P or CPU  Bottom: skills"
+            text = font_m.render(hint, True, YELLOW)
+            screen.blit(text, text.get_rect(center=(CENTER_X, 465)))
+            hint = "1Pは必須。2Pは0人または1人。" if use_jp else "1P is required; 2P is optional."
+            text = font_s.render(hint, True, WHITE)
+            screen.blit(text, text.get_rect(center=(CENTER_X, 510)))
+
         elif state == "connecting":
             overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             overlay.fill((0, 0, 0, 220))
@@ -1699,16 +2167,16 @@ async def main():
             roles = ("基礎1 / 左ボタン", "基礎2 / 上ボタン", "特殊 / 右ボタン") if use_jp else ("BASIC 1 / LEFT", "BASIC 2 / TOP", "SPECIAL / RIGHT")
             descriptions = {
                 "Power": ("ATK +10 / 4s", "ATK +20 & enemy ST drain / 4s"),
-                "Rainbless": ("HP +20", "HP +40 over 5s"),
-                "Speed": ("Dash / ST -10", "Speed x2 / 4s"),
-                "Giant": ("ST +12.5", "Aura x3, ST cost -25%, instant regen / 4s"),
+                "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
+                "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
+                "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
             }
             if use_jp:
                 descriptions = {
                     "Power": ("攻撃力+10 / 4秒", "攻撃力+20・相手ST消費増 / 4秒"),
-                    "Rainbless": ("HPを20回復", "5秒かけてHPを合計40回復"),
-                    "Speed": ("入力方向へダッシュ / ST-10", "速度2倍 / 4秒（Break解除なし）"),
-                    "Giant": ("STを12.5回復", "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
+                    "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
+                    "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
+                    "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
                 }
             single_setup = online_mode or p2_is_cpu
             for player_index in range(1 if single_setup else 2):
@@ -1744,6 +2212,10 @@ async def main():
             if online_mode and online_message:
                 message_text = font_s.render(online_message, True, RED)
                 screen.blit(message_text, message_text.get_rect(center=(CENTER_X, 590)))
+            elif doubles_mode and not online_mode:
+                cpu_hint = ("CPUは自動編成 / 1P: WASD・1 / 2P: IJKL・7" if use_jp else "CPU: auto / 1P: WASD, 1 / 2P: IJKL, 7")
+                cpu_label = font_s.render(cpu_hint, True, CYAN)
+                screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
             elif p2_is_cpu and not online_mode:
                 cpu_label = font_s.render(f"CPU: {cpu_team[0]} / {cpu_team[1]} / {cpu_team[2]} (SPECIAL)", True, CYAN)
                 screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
@@ -1853,6 +2325,7 @@ async def main():
         await asyncio.sleep(0)
 
     leave_online()
+    set_match_geometry(False)
     pygame.quit()
 
 

@@ -36,7 +36,8 @@ def player_state(p):
             "vx": p.vx, "vy": p.vy, "fixed_team": p.fixed_team,
             "slot_cooldowns": p.slot_cooldowns, "basic_power_timer": p.basic_power_timer,
             "heal_timer": p.heal_timer, "giant_timer": p.giant_timer, "radius": p.radius,
-            "dash_timer": p.dash_timer, "dash_direction": p.dash_direction}
+            "dash_timer": p.dash_timer, "dash_direction": p.dash_direction,
+            "basic_uses": p.basic_uses, "shields": p.shields}
 
 
 def ball_state(b):
