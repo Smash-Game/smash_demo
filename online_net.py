@@ -23,6 +23,7 @@ class OnlineClient:
         self.pid = None
         self.started = False
         self.phase = "lobby"
+        self.phase_changed_from = None
         self.role = "lobby"
         self.member_id = None
         self.is_owner = False
@@ -39,6 +40,9 @@ class OnlineClient:
         self.held_skills = set()
         self.latest = None
         self.skill_ack = 0
+        self.team_submitted = False
+        self.team_acknowledged = False
+        self.last_team_submit = 0.0
         self.last_received = time.monotonic()
 
     def start(self):
@@ -55,8 +59,26 @@ class OnlineClient:
     def _send(self, payload):
         self.sock.sendto(json.dumps(payload, separators=(",", ":")).encode("utf-8"), self.server)
 
-    def start_match(self, member_ids):
-        self._send({"type": "start_match", "id": self.client_id, "members": member_ids})
+    def select_players(self, member_ids):
+        self._send({"type": "select_players", "id": self.client_id, "members": member_ids})
+
+    def set_member_role(self, member_id, role):
+        self._send({"type": "set_role", "id": self.client_id,
+                    "member": member_id, "role": role})
+        for member in self.roster:
+            if member.get("id") == member_id or (
+                    role in ("1P", "2P") and member.get("room_role") == role):
+                member["room_role"] = "spectator"
+        for member in self.roster:
+            if member.get("id") == member_id:
+                member["room_role"] = role
+
+    def submit_team(self, team):
+        self.team = list(team)
+        self.team_submitted = True
+        self.team_acknowledged = False
+        self.last_team_submit = time.monotonic()
+        self._send({"type": "team_ready", "id": self.client_id, "team": self.team})
 
     def _reset_match_inputs(self):
         self.seq = 0
@@ -69,10 +91,16 @@ class OnlineClient:
 
     def send_input(self, move, skill_indices, dt=0.0):
         now = time.monotonic()
-        if self.phase == "lobby" or not self.started:
+        if self.phase == "lobby":
             if now - self.last_join > 0.5:
                 self._send(self._room_request())
                 self.last_join = now
+            return
+        if (self.phase == "team_select" and self.role == "team_select"
+                and self.team_submitted and not self.team_acknowledged
+                and now - self.last_team_submit > 0.5):
+            self.last_team_submit = now
+            self._send({"type": "team_ready", "id": self.client_id, "team": self.team})
             return
         if self.phase != "playing" or self.role != "player":
             if now - self.last_heartbeat > 0.5:
@@ -113,6 +141,8 @@ class OnlineClient:
             self.last_received = time.monotonic()
             if packet.get("type") == "status":
                 phase = packet.get("phase", "playing" if packet.get("started") else "lobby")
+                if phase != self.phase:
+                    self.phase_changed_from = self.phase
                 if phase == "playing" and self.phase != "playing":
                     self._reset_match_inputs()
                 self.pid = packet.get("pid", self.pid)
@@ -124,14 +154,24 @@ class OnlineClient:
                 roster = packet.get("roster")
                 if isinstance(roster, list):
                     self.roster = roster
+                    self_member = next(
+                        (member for member in roster
+                         if member.get("id") == self.member_id), None)
+                    if self_member is not None:
+                        self.team_acknowledged = bool(self_member.get("ready"))
                 self.last_result = packet.get("last_result", self.last_result)
                 self.room_code = packet.get("room", self.room_code)
+                if self.phase == "lobby":
+                    self.team_submitted = False
+                    self.team_acknowledged = False
             elif packet.get("type") == "snapshot":
                 tick_no = packet.get("tick", -1)
                 if tick_no <= self.last_tick:
                     continue
                 self.last_tick = tick_no
                 phase = packet.get("phase", "playing")
+                if phase != self.phase:
+                    self.phase_changed_from = self.phase
                 if phase == "playing" and self.phase != "playing":
                     self._reset_match_inputs()
                 self.pid = packet.get("pid", self.pid)

@@ -84,7 +84,10 @@ def main():
     def room_roster(room):
         return [{"id": client["member_id"], "name": f"Player {client['member_id']}",
                  "owner": endpoint == room["owner"],
-                 "in_match": client["pid"] in (1, 2)}
+                 "in_match": client["pid"] in (1, 2),
+                 "match_pid": client["pid"],
+                 "room_role": client["room_role"],
+                 "ready": client["ready"]}
                 for endpoint, client in sorted(
                     room["clients"].items(), key=lambda item: item[1]["member_id"])]
 
@@ -100,8 +103,12 @@ def main():
 
     def broadcast_status(room, message):
         for endpoint, client in list(room["clients"].items()):
-            client["role"] = ("player" if client["pid"] in (1, 2)
-                              else "spectator") if room["phase"] in ("playing", "finished") else "lobby"
+            if room["phase"] in ("playing", "finished"):
+                client["role"] = "player" if client["pid"] in (1, 2) else "spectator"
+            elif room["phase"] == "team_select":
+                client["role"] = "team_select" if client["pid"] in (1, 2) else "spectator"
+            else:
+                client["role"] = "lobby"
             send_status(endpoint, room, client, message)
 
     def remove_member(room_code, endpoint, message):
@@ -117,6 +124,12 @@ def main():
             room["last_result"] = room["winner"]
             room["phase"] = "finished"
             room["finished_at"] = time.monotonic()
+        elif room["phase"] == "team_select" and client["pid"] in (1, 2):
+            room["phase"] = "lobby"
+            room["active_members"] = []
+            for remaining in room["clients"].values():
+                remaining["pid"] = None
+                remaining["ready"] = False
         if room["owner"] == endpoint and room["clients"]:
             room["owner"] = min(room["clients"], key=lambda member: room["clients"][member]["member_id"])
         if not room["clients"]:
@@ -155,8 +168,12 @@ def main():
                             if msg.get("id") != client["id"]:
                                 continue
                             client["last_seen"] = time.monotonic()
-                            message = ("Select two participants to start the next match."
-                                       if room["phase"] == "lobby" else "Watching the current match.")
+                            message = {
+                                "lobby": "Select two participants to start the next match.",
+                                "team_select": "The selected players are choosing their skills.",
+                                "playing": "Watching the current match.",
+                                "finished": "The match has finished.",
+                            }.get(room["phase"], "Connected to the room.")
                             send_status(endpoint, room, client, message)
                             continue
                         team = msg.get("team")
@@ -190,16 +207,46 @@ def main():
                         client = {"id": msg.get("id"), "member_id": member_id,
                                   "pid": None, "role": "lobby", "team": list(team),
                                   "move": [0.0, 0.0], "last_seen": time.monotonic(),
-                                  "last_seq": -1, "ack": 0, "events": set()}
+                                  "last_seq": -1, "ack": 0, "events": set(),
+                                  "ready": False, "room_role": "spectator"}
                         room["clients"][endpoint] = client
                         endpoint_rooms[endpoint] = room_code
                         print(f"Player {member_id} joined room {room_code} from {endpoint[0]}:{endpoint[1]}")
-                        if room["phase"] == "lobby":
-                            message = "Select two participants to start the next match."
-                        else:
-                            message = "Watching the current match."
+                        message = {
+                            "lobby": "Select two participants to start the next match.",
+                            "team_select": "The selected players are choosing their skills.",
+                            "playing": "Watching the current match.",
+                            "finished": "The match has finished.",
+                        }.get(room["phase"], "Connected to the room.")
                         broadcast_status(room, message)
-                    elif kind == "start_match" and client:
+                    elif kind == "set_role" and client:
+                        if msg.get("id") != client["id"]:
+                            continue
+                        client["last_seen"] = time.monotonic()
+                        if endpoint != room["owner"]:
+                            send(endpoint, {"type": "error", "message": "Only the room creator can assign roles."})
+                            continue
+                        if room["phase"] != "lobby":
+                            send(endpoint, {"type": "error", "message": "Roles can only be changed in the lobby."})
+                            continue
+                        member_id = msg.get("member")
+                        role = msg.get("role")
+                        if type(member_id) is not int or role not in ("1P", "2P", "spectator"):
+                            send(endpoint, {"type": "error", "message": "Choose a valid participant and role."})
+                            continue
+                        target = next(
+                            (member for member in room["clients"].values()
+                             if member["member_id"] == member_id), None)
+                        if target is None:
+                            send(endpoint, {"type": "error", "message": "That participant is no longer in the room."})
+                            continue
+                        if role in ("1P", "2P"):
+                            for member in room["clients"].values():
+                                if member is not target and member["room_role"] == role:
+                                    member["room_role"] = "spectator"
+                        target["room_role"] = role
+                        broadcast_status(room, "Participant roles updated.")
+                    elif kind == "select_players" and client:
                         if msg.get("id") != client["id"]:
                             continue
                         client["last_seen"] = time.monotonic()
@@ -220,23 +267,57 @@ def main():
                         if any(member_id not in selected for member_id in members):
                             send(endpoint, {"type": "error", "message": "A selected participant is no longer in the room."})
                             continue
+                        if (selected[members[0]]["room_role"] != "1P"
+                                or selected[members[1]]["room_role"] != "2P"):
+                            send(endpoint, {"type": "error", "message": "Assign one participant to 1P and one to 2P."})
+                            continue
                         room["active_members"] = list(members)
+                        room["phase"] = "team_select"
+                        room["last_waiting_status"] = time.monotonic()
                         for member in room["clients"].values():
                             member["pid"] = None
                             member["move"] = [0.0, 0.0]
-                            member["last_seq"] = -1
-                            member["ack"] = 0
-                            member["events"].clear()
+                            member["ready"] = False
                         selected[members[0]]["pid"] = 1
                         selected[members[1]]["pid"] = 2
-                        room["players"], room["ball"] = make_match(
-                            [selected[member_id]["team"] for member_id in members])
-                        room["phase"] = "playing"
-                        room["winner"] = None
-                        room["last_result"] = ""
-                        room["finished_at"] = None
-                        broadcast_status(room, "Match started. Other participants are spectating.")
-                        print(f"Match started in room {room_code}: Player {members[0]} vs Player {members[1]}")
+                        broadcast_status(room, "Selected players: choose your three characters.")
+                    elif kind == "team_ready" and client:
+                        if msg.get("id") != client["id"]:
+                            continue
+                        client["last_seen"] = time.monotonic()
+                        if room["phase"] != "team_select" or client["pid"] not in (1, 2):
+                            send(endpoint, {"type": "error", "message": "You are not selected for this match."})
+                            continue
+                        team = msg.get("team")
+                        if (not isinstance(team, list) or len(team) != 3
+                                or any(not isinstance(name, str) or name not in CHARACTERS for name in team)
+                                or len(set(team)) != 3):
+                            send(endpoint, {"type": "error", "message": "Select three different fixed-skill characters."})
+                            continue
+                        client["team"] = list(team)
+                        client["ready"] = True
+                        selected_members = sorted(
+                            (member for member in room["clients"].values()
+                             if member["pid"] in (1, 2)),
+                            key=lambda member: member["pid"])
+                        if all(member["ready"] for member in selected_members):
+                            room["players"], room["ball"] = make_match(
+                                [member["team"] for member in selected_members])
+                            for member in room["clients"].values():
+                                member["last_seq"] = -1
+                                member["ack"] = 0
+                                member["events"].clear()
+                            room["phase"] = "playing"
+                            room["winner"] = None
+                            room["last_result"] = ""
+                            room["finished_at"] = None
+                            broadcast_status(room, "Both players are ready. Match started.")
+                            print(f"Match started in room {room_code}: Player "
+                                  f"{selected_members[0]['member_id']} vs "
+                                  f"Player {selected_members[1]['member_id']}")
+                        else:
+                            broadcast_status(
+                                room, f"Player {client['member_id']} is ready. Waiting for the other player.")
                     elif kind == "heartbeat" and client:
                         if msg.get("id") == client["id"]:
                             client["last_seen"] = time.monotonic()
@@ -299,6 +380,11 @@ def main():
                         broadcast_status(room, "Select two participants to start the next match.")
                         room["last_waiting_status"] = now
                     continue
+                if room["phase"] == "team_select":
+                    if now - room["last_waiting_status"] >= 0.5:
+                        broadcast_status(room, "Selected players: choose your three characters.")
+                        room["last_waiting_status"] = now
+                    continue
                 if room["phase"] == "finished" and now - room["finished_at"] >= MATCH_END_DELAY:
                     room["phase"] = "lobby"
                     room["winner"] = None
@@ -306,6 +392,7 @@ def main():
                     for client in room["clients"].values():
                         client["pid"] = None
                         client["move"] = [0.0, 0.0]
+                        client["ready"] = False
                     broadcast_status(room, f"Match finished ({room['last_result']}). Select the next players.")
                     continue
 
