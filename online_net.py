@@ -3,6 +3,9 @@ import json
 import socket
 import time
 import uuid
+from collections import deque
+
+SNAPSHOT_TICK_RATE = 60.0
 
 
 class OnlineClient:
@@ -35,10 +38,19 @@ class OnlineClient:
         self.event_seq = 0
         self.pending_events = []
         self.pending_inputs = []
+        self.last_ping = 0.0
+        self.ping_seq = 0
+        self.pending_pings = {}
+        self.rtt_ms = None
+        self.jitter_ms = None
+        self.last_rtt_sample_ms = None
+        self.snapshot_jitter_ms = 0.0
+        self.interpolation_delay_ticks = 1.0
         self.input_ack = 0
         self.last_tick = -1
         self.held_skills = set()
         self.latest = None
+        self.snapshot_history = deque(maxlen=4)
         self.skill_ack = 0
         self.team_submitted = False
         self.team_acknowledged = False
@@ -89,8 +101,46 @@ class OnlineClient:
         self.skill_ack = 0
         self.held_skills.clear()
 
+    def _reset_snapshot_history(self):
+        self.snapshot_history.clear()
+        self.snapshot_jitter_ms = 0.0
+        self.interpolation_delay_ticks = 1.0
+
+    def _record_snapshot(self, packet, received_at):
+        tick = packet.get("tick")
+        if self.snapshot_history and type(tick) is int:
+            previous_received, previous_packet = self.snapshot_history[-1]
+            previous_tick = previous_packet.get("tick")
+            if type(previous_tick) is int and tick > previous_tick:
+                expected_interval = (tick - previous_tick) / SNAPSHOT_TICK_RATE
+                actual_interval = received_at - previous_received
+                sample_jitter = abs(actual_interval - expected_interval) * 1000.0
+                self.snapshot_jitter_ms += (
+                    sample_jitter - self.snapshot_jitter_ms) / 16.0
+        self.snapshot_history.append((received_at, packet))
+
+    def update_interpolation_delay(self, dt):
+        jitter_ms = max(self.jitter_ms or 0.0, self.snapshot_jitter_ms)
+        tick_ms = 1000.0 / SNAPSHOT_TICK_RATE
+        target_ticks = min(4.0, max(1.0, 1.0 + 2.0 * jitter_ms / tick_ms))
+        adjustment = min(1.0, max(0.0, dt) * 3.0)
+        self.interpolation_delay_ticks += (
+            target_ticks - self.interpolation_delay_ticks) * adjustment
+
+    def _send_ping(self, now):
+        if now - self.last_ping < 1.0:
+            return
+        for seq, sent_at in list(self.pending_pings.items()):
+            if now - sent_at > 5.0:
+                self.pending_pings.pop(seq, None)
+        self.ping_seq += 1
+        self.pending_pings[self.ping_seq] = now
+        self.last_ping = now
+        self._send({"type": "ping", "id": self.client_id, "seq": self.ping_seq})
+
     def send_input(self, move, skill_indices, dt=0.0):
         now = time.monotonic()
+        self._send_ping(now)
         if self.phase == "lobby":
             if now - self.last_join > 0.5:
                 self._send(self._room_request())
@@ -145,6 +195,7 @@ class OnlineClient:
                     self.phase_changed_from = self.phase
                 if phase == "playing" and self.phase != "playing":
                     self._reset_match_inputs()
+                    self._reset_snapshot_history()
                 self.pid = packet.get("pid", self.pid)
                 self.started = bool(packet.get("started"))
                 self.phase = phase
@@ -174,6 +225,7 @@ class OnlineClient:
                     self.phase_changed_from = self.phase
                 if phase == "playing" and self.phase != "playing":
                     self._reset_match_inputs()
+                    self._reset_snapshot_history()
                 self.pid = packet.get("pid", self.pid)
                 self.phase = phase
                 self.role = packet.get("role", "player" if self.pid in (1, 2) else "spectator")
@@ -188,6 +240,26 @@ class OnlineClient:
                 ack = packet.get("skill_ack", 0)
                 self.skill_ack = max(self.skill_ack, ack)
                 self.pending_events = [event for event in self.pending_events if event["n"] > ack]
+                self._record_snapshot(packet, time.monotonic())
+            elif packet.get("type") == "pong":
+                if packet.get("id") != self.client_id:
+                    continue
+                seq = packet.get("seq")
+                if type(seq) is not int:
+                    continue
+                sent_at = self.pending_pings.pop(seq, None)
+                if sent_at is None:
+                    continue
+                sample_ms = max(0.0, time.monotonic() - sent_at) * 1000.0
+                if self.rtt_ms is None:
+                    self.rtt_ms = sample_ms
+                    self.jitter_ms = 0.0
+                else:
+                    variation = abs(sample_ms - self.last_rtt_sample_ms)
+                    self.jitter_ms += (variation - self.jitter_ms) / 16.0
+                    self.rtt_ms += (sample_ms - self.rtt_ms) / 8.0
+                self.last_rtt_sample_ms = sample_ms
+                continue
             received = packet
         return received
 

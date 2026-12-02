@@ -9,7 +9,8 @@ import time
 
 import pygame
 from main import (Ball, CHARACTERS, FIELD_BOTTOM, FIELD_LEFT, FIELD_RIGHT, FIELD_TOP,
-                  MAX_SMASH_STOCK, MOUSE_MAX_SPEED_MULTIPLIER, Player)
+                  MAX_SMASH_STOCK, MOUSE_MAX_SPEED_MULTIPLIER,
+                  ONLINE_PLAYER_STATE_FIELDS, Player)
 
 TICK_RATE = 60
 MAX_PACKET = 4096
@@ -33,17 +34,7 @@ def make_match(teams=None):
 
 
 def player_state(p):
-    return {"x": p.x, "y": p.y, "hp": p.hp, "stamina": p.stamina,
-            "break_timer": p.break_timer, "hit_cooldown_timer": p.hit_cooldown_timer,
-            "power_timer": p.power_timer, "speed_timer": p.speed_timer,
-            "skill_cooldown": p.skill_cooldown, "slots": p.slots,
-            "deck": p.deck, "sp": p.sp, "sp_flash_timer": p.sp_flash_timer,
-            "base_speed": p.base_speed, "attack_growth": p.attack_growth,
-            "vx": p.vx, "vy": p.vy, "fixed_team": p.fixed_team,
-            "slot_cooldowns": p.slot_cooldowns, "basic_power_timer": p.basic_power_timer,
-            "heal_timer": p.heal_timer, "giant_timer": p.giant_timer, "radius": p.radius,
-            "dash_timer": p.dash_timer, "dash_direction": p.dash_direction,
-            "basic_uses": p.basic_uses, "shields": p.shields}
+    return [getattr(p, field) for field in ONLINE_PLAYER_STATE_FIELDS]
 
 
 def ball_state(b):
@@ -58,7 +49,13 @@ def main():
     parser = argparse.ArgumentParser(description="Air Hockey Skill Battle online server")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--stats", action="store_true",
+                        help="Print network and tick statistics periodically")
+    parser.add_argument("--stats-interval", type=float, default=10.0,
+                        help="Seconds between statistics reports (default: 10)")
     args = parser.parse_args()
+    if not math.isfinite(args.stats_interval) or args.stats_interval <= 0:
+        parser.error("--stats-interval must be a finite number greater than zero")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((args.host, args.port))
     sock.setblocking(False)
@@ -67,13 +64,23 @@ def main():
     rooms = {}
     endpoint_rooms = {}
     next_tick = time.monotonic()
+    stats = {"sent_packets": 0, "sent_bytes": 0, "send_errors": 0,
+             "received_packets": 0, "received_bytes": 0, "ticks": 0,
+             "tick_work_ms": 0.0, "max_tick_work_ms": 0.0,
+             "late_ticks": 0, "max_tick_lag_ms": 0.0}
+    stats_started = time.monotonic()
 
     def send(endpoint, payload):
         try:
             payload.setdefault("mode", "fixed")
-            sock.sendto(json.dumps(payload, separators=(",", ":")).encode("utf-8"), endpoint)
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            sock.sendto(data, endpoint)
+            if args.stats:
+                stats["sent_packets"] += 1
+                stats["sent_bytes"] += len(data)
         except OSError:
-            pass
+            if args.stats:
+                stats["send_errors"] += 1
 
     def create_room_code():
         while True:
@@ -124,6 +131,8 @@ def main():
             room["last_result"] = room["winner"]
             room["phase"] = "finished"
             room["finished_at"] = time.monotonic()
+            room["finished_snapshot_sent"] = False
+            room["last_finished_status"] = room["finished_at"]
         elif room["phase"] == "team_select" and client["pid"] in (1, 2):
             room["phase"] = "lobby"
             room["active_members"] = []
@@ -150,6 +159,9 @@ def main():
                         break
                     except ConnectionResetError:
                         continue
+                    if args.stats:
+                        stats["received_packets"] += 1
+                        stats["received_bytes"] += len(raw)
                     try:
                         msg = json.loads(raw.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -187,6 +199,7 @@ def main():
                             room = {"code": room_code, "owner": endpoint, "next_member_id": 1,
                                     "clients": {}, "phase": "lobby", "players": None, "ball": None,
                                     "winner": None, "last_result": "", "finished_at": None,
+                                    "finished_snapshot_sent": False, "last_finished_status": None,
                                     "active_members": [], "tick": 0, "last_waiting_status": 0.0}
                             rooms[room_code] = room
                         else:
@@ -311,6 +324,8 @@ def main():
                             room["winner"] = None
                             room["last_result"] = ""
                             room["finished_at"] = None
+                            room["finished_snapshot_sent"] = False
+                            room["last_finished_status"] = None
                             broadcast_status(room, "Both players are ready. Match started.")
                             print(f"Match started in room {room_code}: Player "
                                   f"{selected_members[0]['member_id']} vs "
@@ -321,6 +336,14 @@ def main():
                     elif kind == "heartbeat" and client:
                         if msg.get("id") == client["id"]:
                             client["last_seen"] = time.monotonic()
+                    elif kind == "ping" and client:
+                        if msg.get("id") != client["id"]:
+                            continue
+                        seq = msg.get("seq")
+                        if type(seq) is not int:
+                            continue
+                        client["last_seen"] = time.monotonic()
+                        send(endpoint, {"type": "pong", "id": client["id"], "seq": seq})
                     elif kind == "input" and client:
                         if msg.get("id") != client["id"]:
                             continue
@@ -360,6 +383,8 @@ def main():
             now = time.monotonic()
             if now < next_tick:
                 continue
+            scheduled_tick = next_tick
+            tick_started = time.perf_counter()
             dt = 1.0 / TICK_RATE
             next_tick += 1.0 / TICK_RATE
             if now - next_tick > 0.25:
@@ -388,6 +413,9 @@ def main():
                 if room["phase"] == "finished" and now - room["finished_at"] >= MATCH_END_DELAY:
                     room["phase"] = "lobby"
                     room["winner"] = None
+                    room["finished_at"] = None
+                    room["finished_snapshot_sent"] = False
+                    room["last_finished_status"] = None
                     room["active_members"] = []
                     for client in room["clients"].values():
                         client["pid"] = None
@@ -395,6 +423,14 @@ def main():
                         client["ready"] = False
                     broadcast_status(room, f"Match finished ({room['last_result']}). Select the next players.")
                     continue
+                if room["phase"] == "finished":
+                    if (room["last_finished_status"] is None
+                            or now - room["last_finished_status"] >= 0.5):
+                        broadcast_status(
+                            room, f"Match finished ({room['last_result']}).")
+                        room["last_finished_status"] = now
+                    if room["finished_snapshot_sent"]:
+                        continue
 
                 players, ball = room["players"], room["ball"]
                 if room["phase"] == "playing":
@@ -411,6 +447,8 @@ def main():
                         room["last_result"] = room["winner"]
                         room["phase"] = "finished"
                         room["finished_at"] = now
+                        room["finished_snapshot_sent"] = False
+                        room["last_finished_status"] = now
 
                 state = {"players": [player_state(player) for player in players],
                          "ball": ball_state(ball), "winner": room["winner"],
@@ -421,7 +459,42 @@ def main():
                                     "phase": room["phase"], "member_id": client["member_id"],
                                     "room": room_code, "tick": room["tick"],
                                     "skill_ack": client["ack"], "input_ack": client["last_seq"],
-                                    "roster": room_roster(room), "state": state})
+                                    "state": state})
+                if room["phase"] == "finished":
+                    room["finished_snapshot_sent"] = True
+
+            if args.stats:
+                tick_work_ms = (time.perf_counter() - tick_started) * 1000.0
+                tick_lag_ms = max(0.0, now - scheduled_tick) * 1000.0
+                stats["ticks"] += 1
+                stats["tick_work_ms"] += tick_work_ms
+                stats["max_tick_work_ms"] = max(
+                    stats["max_tick_work_ms"], tick_work_ms)
+                stats["late_ticks"] += tick_work_ms > 1000.0 / TICK_RATE
+                stats["max_tick_lag_ms"] = max(
+                    stats["max_tick_lag_ms"], tick_lag_ms)
+                stats_elapsed = time.monotonic() - stats_started
+                if stats_elapsed >= args.stats_interval:
+                    ticks = stats["ticks"]
+                    average_tick_ms = stats["tick_work_ms"] / ticks if ticks else 0.0
+                    active_rooms = sum(
+                        room["phase"] == "playing" for room in rooms.values())
+                    print(
+                        f"[stats] {stats_elapsed:.1f}s "
+                        f"recv={stats['received_packets'] / stats_elapsed:.1f}pps/"
+                        f"{stats['received_bytes'] / stats_elapsed / 1024:.1f}KiB/s "
+                        f"send={stats['sent_packets'] / stats_elapsed:.1f}pps/"
+                        f"{stats['sent_bytes'] / stats_elapsed / 1024:.1f}KiB/s "
+                        f"send_errors={stats['send_errors']} "
+                        f"tick_avg={average_tick_ms:.3f}ms "
+                        f"tick_max={stats['max_tick_work_ms']:.3f}ms "
+                        f"late_ticks={stats['late_ticks']}/{ticks} "
+                        f"max_lag={stats['max_tick_lag_ms']:.3f}ms "
+                        f"active_rooms={active_rooms}",
+                        flush=True)
+                    for key in stats:
+                        stats[key] = 0
+                    stats_started = time.monotonic()
     except KeyboardInterrupt:
         print("Server stopped")
     finally:

@@ -5,7 +5,7 @@ import random
 import math
 import time
 import pygame
-from online_net import OnlineClient
+from online_net import OnlineClient, SNAPSHOT_TICK_RATE
 try:
   from pygame._sdl2 import controller as game_controller
 except ImportError:
@@ -1039,16 +1039,23 @@ def cycle_doubles_roles(assignments, index, direction):
     return
 
 
+ONLINE_PLAYER_STATE_FIELDS = (
+    "x", "y", "hp", "stamina", "break_timer", "hit_cooldown_timer",
+    "power_timer", "speed_timer", "skill_cooldown", "slots", "deck",
+    "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
+    "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
+    "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields")
 def apply_online_snapshot(players, ball, state):
-  player_fields = ("x", "y", "hp", "stamina", "break_timer", "hit_cooldown_timer",
-                   "power_timer", "speed_timer", "skill_cooldown", "slots", "deck",
-                   "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
-                   "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
-                   "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields")
   ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
                  "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit")
   for player, data in zip(players, state.get("players", [])):
-    for field in player_fields:
+    if isinstance(data, list):
+      if len(data) != len(ONLINE_PLAYER_STATE_FIELDS):
+        continue
+      data = dict(zip(ONLINE_PLAYER_STATE_FIELDS, data))
+    if not isinstance(data, dict):
+      continue
+    for field in ONLINE_PLAYER_STATE_FIELDS:
       if field in data:
         setattr(player, field, data[field])
     player.is_cpu = False
@@ -1056,6 +1063,74 @@ def apply_online_snapshot(players, ball, state):
   for field in ball_fields:
     if field in data:
       setattr(ball, field, data[field])
+
+
+def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_ticks):
+  if not snapshots:
+    return
+
+  latest_received, latest_packet = snapshots[-1]
+  latest_tick = latest_packet.get("tick")
+  if type(latest_tick) is not int:
+    return
+  target_tick = min(
+      float(latest_tick),
+      latest_tick - delay_ticks
+      + max(0.0, now - latest_received) * SNAPSHOT_TICK_RATE)
+  player_samples = [[], []]
+  ball_samples = []
+  for _, packet in snapshots:
+    tick = packet.get("tick")
+    state = packet.get("state")
+    if type(tick) is not int or not isinstance(state, dict):
+      continue
+    player_states = state.get("players")
+    if isinstance(player_states, list) and len(player_states) == 2:
+      for pid, data in enumerate(player_states, start=1):
+        if isinstance(data, list) and len(data) > 1:
+          position = data[0], data[1]
+        elif isinstance(data, dict):
+          position = data.get("x"), data.get("y")
+        else:
+          continue
+        try:
+          x, y = float(position[0]), float(position[1])
+        except (TypeError, ValueError, OverflowError):
+          continue
+        if math.isfinite(x) and math.isfinite(y):
+          player_samples[pid - 1].append((tick, x, y))
+    ball_state = state.get("ball")
+    if isinstance(ball_state, dict):
+      try:
+        x, y = float(ball_state["x"]), float(ball_state["y"])
+      except (KeyError, TypeError, ValueError, OverflowError):
+        continue
+      if math.isfinite(x) and math.isfinite(y):
+        ball_samples.append((tick, x, y))
+
+  def position_at(samples):
+    if not samples:
+      return None
+    if target_tick <= samples[0][0]:
+      return samples[0][1], samples[0][2]
+    for before, after in zip(samples, samples[1:]):
+      if target_tick <= after[0]:
+        span = after[0] - before[0]
+        if span <= 0:
+          return after[1], after[2]
+        amount = (target_tick - before[0]) / span
+        return (before[1] + (after[1] - before[1]) * amount,
+                before[2] + (after[2] - before[2]) * amount)
+    return samples[-1][1], samples[-1][2]
+
+  for pid, player in enumerate(players, start=1):
+    if pid != local_pid:
+      position = position_at(player_samples[pid - 1])
+      if position is not None:
+        player.x, player.y = position
+  ball_position = position_at(ball_samples)
+  if ball_position is not None:
+    ball.x, ball.y = ball_position
 
 
 def predict_online_player(player, move, dt):
@@ -1973,6 +2048,10 @@ async def main():
           elif online_client.phase == "playing" and state in ("connecting", "room_lobby", "setup"):
             state = "playing"
             winner = None
+          elif online_client.phase == "finished":
+            winner = online_client.last_result or "Match finished"
+            gameover_selection = 0
+            state = "gameover"
         elif packet and packet.get("type") == "error":
           online_message = packet.get("message", "Online error")
           if state not in ("room_lobby", "setup"):
@@ -2041,6 +2120,13 @@ async def main():
               online_client.send_input((0, 0), [], dt)
           elif state != "gameover" or winner in ("1P WIN!", "2P WIN!"):
             online_client.send_input((0, 0), [], dt)
+        if (online_client.phase == "playing"
+                and state in ("playing", "paused")):
+          local_pid = online_client.pid if online_client.role == "player" else None
+          online_client.update_interpolation_delay(dt)
+          interpolate_online_state(
+              (p1, p2), ball, online_client.snapshot_history, local_pid,
+              time.monotonic(), online_client.interpolation_delay_ticks)
       except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         online_message = f"Connection error: {exc}"
         leave_online()
@@ -2230,9 +2316,20 @@ async def main():
     draw_player_hud(p1, FIELD_LEFT, align_right=False)
     draw_player_hud(p2, FIELD_RIGHT, align_right=True)
 
-    if online_client is not None and online_client.pid in (1, 2):
+    if online_client is not None and state in ("playing", "paused", "gameover"):
+      role_label = (f"YOU: {online_client.pid}P" if online_client.pid in (1, 2)
+                    else "SPECTATING")
+      jitter_ms = max(online_client.jitter_ms or 0.0,
+                      online_client.snapshot_jitter_ms)
+      buffer_ms = (online_client.interpolation_delay_ticks
+                   * 1000.0 / SNAPSHOT_TICK_RATE)
+      if online_client.rtt_ms is None:
+        network_label = f"RTT -- / JIT {jitter_ms:.0f}ms"
+      else:
+        network_label = f"RTT {online_client.rtt_ms:.0f}ms / JIT {jitter_ms:.0f}ms"
+      network_label += f" / BUF {buffer_ms:.0f}ms"
       online_label = font_s.render(
-          f"ONLINE  /  YOU: {online_client.pid}P", True, CYAN)
+          f"ONLINE / {role_label} / {network_label}", True, CYAN)
       screen.blit(online_label, online_label.get_rect(center=(CENTER_X, 86)))
 
     if state in ("playing", "paused", "gameover"):
