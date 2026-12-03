@@ -2047,7 +2047,7 @@ async def main():
       roles = ("基礎1 / 左ボタン", "基礎2 / 上ボタン", "特殊 / 右ボタン") if use_jp else (
           "BASIC 1 / LEFT", "BASIC 2 / TOP", "SPECIAL / RIGHT")
       descriptions = {
-          "Power": (f"ATK +{POWER_BASIC_ATK_BONUS} / 4s", f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s"),
+          "Power": (f"ATK +{POWER_ATK_BONUS} / 4s", f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s"),
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
           "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
