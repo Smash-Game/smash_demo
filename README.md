@@ -12,7 +12,7 @@
 
 ### 1. Python をインストールする
 
-Python 3 がインストールされていない場合は、[Python の公式サイト](https://www.python.org/downloads/)からインストールしてください。インストール後、PowerShell を開いて次のコマンドを実行し、Python が使えることを確認します。
+Python 3.11 以上がインストールされていない場合は、[Python の公式サイト](https://www.python.org/downloads/)からインストールしてください。インストール後、PowerShell を開いて次のコマンドを実行し、Python が使えることを確認します。
 
 ```powershell
 py --version
@@ -51,20 +51,20 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ### 4. 必要なライブラリをインストールする
 
-ゲームクライアントを実行する場合は、仮想環境を有効にして次を実行します。
+プロジェクトは `pyproject.toml` を使用して依存関係を管理しています。開発環境をセットアップするには、仮想環境を有効にして次を実行します。
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install pygame msgpack
+python -m pip install -e ".[client]"
 ```
 
-サーバーだけを実行する環境ではpygameは不要です。代わりにサーバー用依存関係をインストールします。
+これにより、ゲームクライアントを実行するのに必要なすべてのライブラリ（pygame, msgpack）がインストールされます。
+
+サーバーだけを実行する環境では、次のようにしてサーバー用依存関係をインストールします。
 
 ```powershell
-python -m pip install -r requirements-server.txt
+python -m pip install -e .
 ```
-
-`requirements-server.txt`には通信プロトコルで使用するMessagePackが含まれます。
 
 ### 5. ゲームを起動する
 
@@ -73,6 +73,26 @@ python main.py
 ```
 
 ゲームを終了するには、ウィンドウを閉じてください。次回以降は、PowerShell でプロジェクトフォルダーへ移動して仮想環境を有効化してから起動してください。
+
+### 開発者向け
+
+このプロジェクトはモジュール化された構造を持ち、以下のディレクトリレイアウトとなっています：
+
+```
+smash_demo/
+├── src/smash_demo/       # ソースコード（クライアント・サーバー・共有）
+├── tests/               # テストファイル（unit/integration/load/server）
+├── docs/                # 設計文書
+├── main.py              # クライアント起動スクリプト
+├── server.py            # サーバー起動スクリプト
+└── pyproject.toml       # 依存関係定義
+```
+
+テストを実行するには：
+
+```powershell
+python -m unittest discover tests/
+```
 
 ## ゲームモードと操作
 
@@ -112,7 +132,7 @@ Hasteをオンラインで使う場合は、サーバーと参加者全員の `m
 サーバー専用環境ではpygameは不要です。プロジェクトフォルダーで仮想環境を有効にし、サーバー用依存関係をインストールしてから起動します。
 
 ```powershell
-python -m pip install -r requirements-server.txt
+python -m pip install -e .
 python server.py --host 0.0.0.0 --port 8765
 ```
 
