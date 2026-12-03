@@ -22,6 +22,11 @@ RIGHT_MOVE_LIMIT = FIELD_RIGHT - (FIELD_RIGHT - FIELD_LEFT) * 2 // 5
 
 # ステータス初期値
 MAX_HP = 120
+CORROSION_HOLD_SECONDS = 6.0
+CORROSION_COUNTDOWN_SECONDS = 1.8
+CORROSION_INITIAL = 20.0
+CORROSION_PER_SECOND = CORROSION_INITIAL * 2 / 5
+CORROSION_FLASH_DURATION = 0.45
 BASE_ATK = 30
 MAX_STAMINA = 50.0
 MAX_SP = 50.0
@@ -42,6 +47,7 @@ PLAYER_CASTLE_CORE_GAP = 12.0
 PLAYER_BASE_SPEED = 370.0
 BALL_RADIUS = 32
 CASTLE_DAMAGE_COOLDOWN = 0.2
+DAMAGE_POPUP_DURATION = 1.0
 BALL_BASE_SPEED = 290.0
 BALL_SPEED_PER_SECOND = 0.4
 BALL_SPEED_PER_HIT = 3.0
@@ -68,21 +74,22 @@ SMASH_COOLDOWN = 1.0
 HEAL_AMOUNT = 40
 POWER_ATK_BONUS = 20
 POWER_DURATION = 4.0
-HASTE_MAG_BONUS = 24
+HASTE_MAG_BONUS = 19.2
 HASTE_BASIC_DURATION = 4.0
 HASTE_RIFT_DELAY = 3.0
 HASTE_WARP_TRAIL_DURATION = 0.22
 HASTE_SPECIAL_COOLDOWN = 8.0
 HASTE_SLASH_SPEED = 960.0
-HASTE_SLASH_LIFETIME = 0.625
-HASTE_SLASH_HALF_HEIGHT = 85.0
-HASTE_SLASH_CURVE = 30.0
+HASTE_SLASH_LIFETIME = 0.625 / 6.0
+HASTE_SLASH_HALF_HEIGHT = 106.25
+HASTE_SLASH_CURVE = 37.5
+HASTE_SLASH_CENTER_PEAK = 0.2
 HASTE_SLASH_INITIAL_SIZE = 0.3
-HASTE_SLASH_GROWTH_TIME = 0.4
+HASTE_SLASH_GROWTH_TIME = 0.4 / 6.0
 HASTE_SLASH_END_STRENGTH = 2.0 / 3.0
-HASTE_SLASH_STEER = 0.95
-HASTE_SPEED_BONUS = 1.7
-HASTE_DAMAGE_BONUS = 0.7
+HASTE_SLASH_ANGLE_RATIO = 0.25
+HASTE_SPEED_BONUS = 6.8
+HASTE_DAMAGE_BONUS = 2.24
 HASTE_BOOST_DISTANCE = 650.0
 POWER_EXTRA_STAMINA_DMG = 5.0  # power状態中の相手がボールに触れたときの追加スタミナ減少
 SPEED_MULTIPLIER = 2.0         # speedスキル発動時の移動速度倍率
@@ -123,13 +130,12 @@ def haste_steer_velocity(vx, vy, direction, strength):
   speed = math.hypot(vx, vy)
   if speed == 0:
     return vx, vy
-  amount = HASTE_SLASH_STEER * max(0.0, min(1.0, strength))
-  target_x = (1.0 - amount) * vx / speed + amount * direction
-  target_y = (1.0 - amount) * vy / speed
-  length = math.hypot(target_x, target_y)
-  if length < 1e-9:
-    return direction * speed, 0.0
-  return target_x * speed / length, target_y * speed / length
+  amount = max(0.0, min(1.0, strength))
+  if amount == 0:
+    return vx, vy
+  angle = math.atan2(vy, abs(vx))
+  angle *= 1.0 - (1.0 - HASTE_SLASH_ANGLE_RATIO) * amount
+  return direction * speed * math.cos(angle), speed * math.sin(angle)
 
 
 def haste_reflect_velocity(vx, vy, ball_y, slash_y, direction, scale=1.0):
@@ -155,14 +161,18 @@ def haste_slash_contact(ball_x, ball_y, ball_radius, start_x, end_x, slash_y, di
   curve = direction * HASTE_SLASH_CURVE * scale * (1.0 - fraction * fraction)
   left, right = sorted((start_x + curve, end_x + curve))
   if left - ball_radius <= ball_x <= right + ball_radius:
-    return 0.25 + 0.75 * (1.0 - fraction)
+    falloff = max(
+        0.0, (fraction - HASTE_SLASH_CENTER_PEAK) /
+        (1.0 - HASTE_SLASH_CENTER_PEAK))
+    return 1.0 - 0.75 * falloff
   return 0.0
 
 
 
 class Player:
   def __init__(self, pid, x, y, color, key_map, skill_keys, img, is_cpu=False, fixed_team=None,
-               side=None, scale=1.0, health=None, control_id=None, shields=None):
+               side=None, scale=1.0, health=None, control_id=None, shields=None,
+               health_limit=None):
     self.pid = pid
     self.side = side if side is not None else pid
     self.scale = scale
@@ -172,6 +182,8 @@ class Player:
     self.formation_front = False
     self.formation_timer = 0.0
     self.health = health if health is not None else [MAX_HP]
+    self.health_limit = health_limit if health_limit is not None else [MAX_HP]
+    self.corrosion_flash = 0.0
     self.shields = shields if shields is not None else []
     self.x = float(x)
     self.y = float(y)
@@ -234,6 +246,25 @@ class Player:
     self.health[0] = value
 
   @property
+  def max_hp(self):
+    return self.health_limit[0]
+
+  @max_hp.setter
+  def max_hp(self, value):
+    self.health_limit[0] = max(0.0, min(MAX_HP, value))
+
+  def apply_corrosion(self, amount, flash=False):
+    if amount <= 0 or self.max_hp <= 0:
+      return
+    self.max_hp = self.max_hp - amount
+    self.hp = min(self.hp, self.max_hp)
+    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
+    if overflow:
+      self.absorb_damage(overflow)
+    if flash:
+      self.corrosion_flash = CORROSION_FLASH_DURATION
+
+  @property
   def shield_amount(self):
     return sum(shield["amount"] for shield in self.shields)
 
@@ -255,13 +286,13 @@ class Player:
     return damage
 
   def restore_hp(self, amount):
-    self.hp = min(MAX_HP, self.hp + max(0.0, amount))
-    overflow = max(0.0, self.hp + self.shield_amount - MAX_HP)
+    self.hp = min(self.max_hp, self.hp + max(0.0, amount))
+    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
     if overflow:
       self.absorb_damage(overflow)
 
   def add_shield(self, amount, duration):
-    capacity = max(0.0, MAX_HP - self.hp - self.shield_amount)
+    capacity = max(0.0, self.max_hp - self.hp - self.shield_amount)
     amount = min(max(0.0, amount), capacity)
     if amount > 0:
       self.shields.append({"amount": amount, "remaining": duration})
@@ -300,6 +331,7 @@ class Player:
 
   def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
     old_x, old_y = self.x, self.y
+    self.corrosion_flash = max(0.0, self.corrosion_flash - dt)
     if not self.doubles:
       self.update_shields(dt)
     if self.hit_cooldown_timer > 0:
@@ -757,6 +789,8 @@ class Ball:
     self.castle_damage_cooldowns = {1: 0.0, 2: 0.0}
     self.curve_rate = 0.0
     self.spin_elapsed = 0.0
+    self.damage_popups = []
+    self.zone_hold_time = [0.0, 0.0]
     self.reset()
 
   @property
@@ -807,7 +841,50 @@ class Ball:
     self.haste_distance = 0.0
     self.last_touch_pid = owner_pid
 
+  def clear_haste_boost(self):
+    if self.haste_boost <= 0:
+      return
+    self.haste_boost = 0.0
+    self.haste_distance = 0.0
+    speed = math.hypot(self.vx, self.vy)
+    if speed:
+      target = self.normal_speed * (2.0 if self.is_smashed else 1.0)
+      self.vx *= target / speed
+      self.vy *= target / speed
+
+  def advance_damage_popups(self, dt):
+    for popup in self.damage_popups:
+      popup[3] += dt
+    self.damage_popups = [
+        popup for popup in self.damage_popups
+        if popup[3] < DAMAGE_POPUP_DURATION
+    ]
+
+  def advance_zone_corrosion(self, dt, p1, p2):
+    in_zone = (
+        FIELD_LEFT <= self.x <= LEFT_MOVE_LIMIT,
+        RIGHT_MOVE_LIMIT <= self.x <= FIELD_RIGHT,
+    )
+    for index, player in enumerate((p1, p2)):
+      if not in_zone[index]:
+        self.zone_hold_time[index] = 0.0
+        continue
+      previous = self.zone_hold_time[index]
+      current = previous + dt
+      self.zone_hold_time[index] = current
+      crossed = previous < CORROSION_HOLD_SECONDS <= current
+      before = max(0.0, previous - CORROSION_HOLD_SECONDS)
+      after = max(0.0, current - CORROSION_HOLD_SECONDS)
+      amount = (
+          (CORROSION_INITIAL if crossed else 0.0)
+          + (after - before) * CORROSION_PER_SECOND
+      )
+      pulse = crossed or math.floor(after + 1e-9) > math.floor(before + 1e-9)
+      if amount > 0:
+        player.apply_corrosion(amount, flash=pulse)
+
   def update(self, dt, p1, p2, extra_players=()):
+    self.advance_damage_popups(dt)
     self.elapsed += dt
     players = (p1, p2, *extra_players)
     for player in players:
@@ -881,6 +958,7 @@ class Ball:
           if self.vx * direction <= 0:
             self.vx, self.vy = haste_reflect_velocity(self.vx, self.vy, self.y, slash_y, direction, slash_scale)
           self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, strength)
+          self.spin_elapsed = 0.0
           adjust_haste_speed = True
           already_hit = True
         remaining -= active_dt
@@ -919,6 +997,7 @@ class Ball:
 
         p.stamina_regen_delay = STAMINA_REGEN_DELAY * \
             (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0)
+        self.clear_haste_boost()
         if not self.in_aura[p.pid]:
           self.in_aura[p.pid] = True
           self.rubbing[p.pid] = 0.0
@@ -987,6 +1066,7 @@ class Ball:
         attacker = next((p for p in players if p.pid ==
                         self.last_touch_pid and p.side == 2), p2)
         self._damage_castle(target_player=p1, attacker=attacker)
+        self.clear_haste_boost()
         self.clear_smash()
         self.curve_rate = 0.0
         self.rubbing = {p.pid: 0.0 for p in players}
@@ -996,9 +1076,12 @@ class Ball:
         attacker = next((p for p in players if p.pid ==
                         self.last_touch_pid and p.side == 1), p1)
         self._damage_castle(target_player=p2, attacker=attacker)
+        self.clear_haste_boost()
         self.clear_smash()
         self.curve_rate = 0.0
         self.rubbing = {p.pid: 0.0 for p in players}
+
+      self.advance_zone_corrosion(step_dt, p1, p2)
 
   def _damage_castle(self, target_player, attacker):
     if self.castle_damage_cooldowns[target_player.pid] > 0:
@@ -1012,8 +1095,28 @@ class Ball:
     if target_player.doubles:
       dmg = math.ceil(dmg * DOUBLES_DAMAGE_MULTIPLIER)
     dmg = target_player.absorb_damage(dmg)
+    if dmg > 0 and target_player.hp > 0:
+      popup_x = FIELD_LEFT + 80 if target_player.side == 1 else FIELD_RIGHT - 80
+      self.damage_popups.append([popup_x, self.y, dmg, 0.0])
     target_player.hp = max(0, target_player.hp - dmg)
     self.castle_damage_cooldowns[target_player.pid] = CASTLE_DAMAGE_COOLDOWN
+
+
+def damage_popup_style(damage):
+  size = (0.78 + min(max(damage, 0.0), 150.0) / 150.0) * 0.5
+  color = ((255, 95, 175) if damage >= 100 else
+           (255, 145, 65) if damage >= 60 else
+           (255, 225, 105) if damage >= 35 else (245, 250, 255))
+  return size, color
+
+
+def corrosion_countdown(hold_time):
+  remaining = CORROSION_HOLD_SECONDS - hold_time
+  if remaining <= 0 or remaining > CORROSION_COUNTDOWN_SECONDS + 1e-9:
+    return None
+  return max(
+      1, min(3, math.ceil(
+          remaining / (CORROSION_COUNTDOWN_SECONDS / 3) - 1e-9)))
 
 
 def determine_winner(p1, p2):
@@ -1030,7 +1133,8 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields",
-    "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail")
+    "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail",
+    "max_hp", "corrosion_flash")
 
 __all__ = [
     name for name, value in globals().items()
@@ -1038,5 +1142,6 @@ __all__ = [
         "Ball", "Player", "set_match_geometry", "haste_slash_size",
         "haste_slash_effect_factor", "haste_steer_velocity",
         "haste_reflect_velocity", "haste_slash_contact", "determine_winner",
+        "damage_popup_style", "corrosion_countdown",
     }
 ]

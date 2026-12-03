@@ -57,7 +57,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。初期値は`1.0`（`0x0100`）。ROOM_STATUSの`self_member_id`追加後は`1.1`（`0x0101`）を使用する。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。初期値は`1.0`（`0x0100`）。ROOM_STATUSの`self_member_id`追加後は`1.1`（`0x0101`）。Snapshotの固定順序配列に腐食状態・ダメージ表示を追加する変更は互換性を壊すため、`2.0`（`0x0200`）を使用する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -233,6 +233,8 @@ Player状態フィールド（すべて必須。wire上の配列順序はプロ�
 | `side` | enum | left/right |
 | `x`, `y`, `vx`, `vy` | float32 | 有限値。速度はゲーム単位/秒 |
 | `hp` | float32 | 0～最大HP。継続回復で小数値を保持 |
+| `max_hp` | float32 | 0～120。腐食で減少した回復上限 |
+| `corrosion_flash` | float32 | 0以上。腐食警告表示の残り時間 |
 | `shields` | array of `{amount: float32, remaining: float32}` | amountは非負、remainingは正 |
 | `stamina` | float32 | 0～最大値 |
 | `break_timer`, `hit_cooldown_timer` | float32 | 0以上 |
@@ -267,6 +269,8 @@ Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`�
 | `speed_hit_credit` | float32 | 0以上 |
 | `smash_mag_bonus` | float32 | 0以上 |
 | `haste_boost`, `haste_distance` | float32 | 0以上 |
+| `zone_hold_time` | float32[2] | 各側の自陣保持時間 |
+| `damage_popups` | float32[4][] | 最大4件。x/y/実ダメージ/経過時間。表示専用 |
 
 ### 4.6 ping/pongとエラー
 
@@ -334,8 +338,8 @@ clock同期を行わず、往復時間のみを測定する。
 
 共通ヘッダーと通常payloadは文字列キーのMessagePack mapとする。Snapshot内の`players`と`ball`だけは、下記の固定順序の配列で符号化する。配列要素の対応は、Player状態表の列挙順およびBall状態表の列挙順で固定し、欠落値や余分な要素は不正メッセージとして拒否する。
 
-- Player: `player_id, side, x, y, vx, vy, hp, shields, stamina, break_timer, hit_cooldown_timer, sp, sp_flash_timer, fixed_team, slots, deck, slot_cooldowns, basic_uses, skill_cooldown, attack_growth, base_speed, radius, power_timer, speed_timer, basic_power_timer, heal_timer, giant_timer, haste_mag_timer, dash_timer, dash_direction, haste_rift, haste_slash, haste_warp_trail`
-- Ball: `x, y, vx, vy, elapsed, hit_count, smash_owner, last_touch_pid, curve_rate, spin_elapsed, speed_hit_credit, smash_mag_bonus, haste_boost, haste_distance`
+- Player: `player_id, side, x, y, vx, vy, hp, shields, stamina, break_timer, hit_cooldown_timer, sp, sp_flash_timer, fixed_team, slots, deck, slot_cooldowns, basic_uses, skill_cooldown, attack_growth, base_speed, radius, power_timer, speed_timer, basic_power_timer, heal_timer, giant_timer, haste_mag_timer, dash_timer, dash_direction, haste_rift, haste_slash, haste_warp_trail, max_hp, corrosion_flash`
+- Ball: `x, y, vx, vy, elapsed, hit_count, smash_owner, last_touch_pid, curve_rate, spin_elapsed, speed_hit_credit, smash_mag_bonus, haste_boost, haste_distance, zone_hold_time, damage_popups`
 
 このSnapshot配列の順序変更や要素追加は互換性を壊すためmajor versionを上げる。Unity/C#側はこの言語非依存の順序をスキーマとして実装する。
 

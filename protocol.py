@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 import msgpack
 
-PROTOCOL_VERSION = 0x0101
+PROTOCOL_VERSION = 0x0200
 PROTOCOL_MAJOR = PROTOCOL_VERSION >> 8
 MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1
@@ -73,7 +73,7 @@ PLAYER_STATE_FIELDS = frozenset((
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses",
     "shields", "haste_mag_timer", "haste_rift", "haste_slash",
-    "haste_warp_trail",
+    "haste_warp_trail", "max_hp", "corrosion_flash",
 ))
 PLAYER_STATE_ORDER = (
     "player_id", "side", "x", "y", "vx", "vy", "hp", "shields", "stamina",
@@ -82,23 +82,25 @@ PLAYER_STATE_ORDER = (
     "attack_growth", "base_speed", "radius", "power_timer", "speed_timer",
     "basic_power_timer", "heal_timer", "giant_timer", "haste_mag_timer",
     "dash_timer", "dash_direction", "haste_rift", "haste_slash",
-    "haste_warp_trail",
+    "haste_warp_trail", "max_hp", "corrosion_flash",
 )
 BALL_STATE_FIELDS = frozenset((
     "x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
     "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
-    "smash_mag_bonus", "haste_boost", "haste_distance",
+    "smash_mag_bonus", "haste_boost", "haste_distance", "zone_hold_time",
+    "damage_popups",
 ))
 BALL_STATE_ORDER = (
     "x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
     "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
-    "smash_mag_bonus", "haste_boost", "haste_distance",
+    "smash_mag_bonus", "haste_boost", "haste_distance", "zone_hold_time",
+    "damage_popups",
 )
 PLAYER_NONNEGATIVE_FIELDS = frozenset((
     "hp", "stamina", "break_timer", "hit_cooldown_timer", "power_timer",
     "speed_timer", "skill_cooldown", "sp", "sp_flash_timer", "base_speed",
     "basic_power_timer", "heal_timer", "giant_timer",
-    "radius", "dash_timer", "haste_mag_timer",
+    "radius", "dash_timer", "haste_mag_timer", "max_hp", "corrosion_flash",
 ))
 PLAYER_TIMERS = frozenset((
     "break_timer", "hit_cooldown_timer", "power_timer", "speed_timer",
@@ -165,9 +167,10 @@ def _validate_player_state(value: Any) -> None:
       _finite_number(player[field], f"player.{field}")
   for field in PLAYER_NONNEGATIVE_FIELDS:
     _nonnegative_number(player[field], f"player.{field}")
+  _nonnegative_number(player["corrosion_flash"], "player.corrosion_flash")
   for field in PLAYER_TIMERS:
     _nonnegative_number(player[field], f"player.{field}")
-  if player["hp"] > 120:
+  if player["hp"] > player["max_hp"] or player["max_hp"] > 120:
     raise ProtocolError("player.hp must not exceed 120")
   if (type(player["attack_growth"]) is not int
       or not 0 <= player["attack_growth"] <= 0xFFFF):
@@ -232,6 +235,14 @@ def _validate_ball_state(value: Any) -> None:
     _finite_number(ball[field], f"ball.{field}")
   for field in BALL_NONNEGATIVE_FIELDS:
     _nonnegative_number(ball[field], f"ball.{field}")
+  _validate_number_array(ball["zone_hold_time"], 2, "ball.zone_hold_time")
+  popups = ball["damage_popups"]
+  if not isinstance(popups, (list, tuple)) or len(popups) > 4:
+    raise ProtocolError("ball.damage_popups must contain at most 4 entries")
+  for index, popup in enumerate(popups):
+    _validate_number_array(popup, 4, f"ball.damage_popups[{index}]")
+    if popup[2] < 0 or popup[3] < 0:
+      raise ProtocolError("damage popup amount and age must be non-negative")
   if type(ball["hit_count"]) is not int or not 0 <= ball["hit_count"] <= UINT32_MAX:
     raise ProtocolError("ball.hit_count must be a uint32")
   for field in ("smash_owner", "last_touch_pid"):

@@ -22,12 +22,12 @@ class HasteTests(unittest.TestCase):
     self.assertAlmostEqual(main.haste_slash_effect_factor(0), 2 / 3)
     self.assertAlmostEqual(main.haste_slash_effect_factor(-1), 2 / 3)
     observed = []
-    for remaining in (lifetime, lifetime / 2, 0.01):
+    for remaining in (lifetime, lifetime / 2, lifetime * 0.01):
       attacker = player(1, ["Power", "Rainbless", "Haste"])
       defender = player(2, ["Power", "Rainbless", "Giant"])
       attacker.haste_slash = [500, 250, remaining, False]
       ball = main.Ball(None)
-      ball.x, ball.y, ball.vx, ball.vy = 500, 250, 0, 0
+      ball.x, ball.y, ball.vx, ball.vy = 520, 250, 0, 0
       ball.update(0.001, attacker, defender)
       observed.append(ball.haste_boost)
     self.assertGreater(observed[0], observed[1])
@@ -42,7 +42,7 @@ class HasteTests(unittest.TestCase):
     self.assertEqual(attacker.current_mag, main.HASTE_MAG_BONUS)
     ball.activate_smash(attacker.pid, attacker.current_mag)
     ball._damage_castle(defender, attacker)
-    self.assertEqual(defender.hp, main.MAX_HP - main.BASE_ATK * 2 - main.HASTE_MAG_BONUS)
+    self.assertEqual(defender.hp, main.MAX_HP - math.ceil(main.BASE_ATK * 2 + main.HASTE_MAG_BONUS))
     for _ in range(81):
       attacker.update(0.05, None, ball, move_override=(0, 0))
     self.assertEqual(attacker.current_mag, 0)
@@ -69,17 +69,25 @@ class HasteTests(unittest.TestCase):
     self.assertIsNone(attacker.haste_warp_trail)
 
   def test_slash_contact_strength_and_distance_decay(self):
-    center = main.haste_slash_contact(230, 250, 1, 200, 200, 250, 1)
-    edge = main.haste_slash_contact(200, 335, 1, 200, 200, 250, 1)
+    center = main.haste_slash_contact(200 + main.HASTE_SLASH_CURVE, 250, 1, 200, 200, 250, 1)
+    edge = main.haste_slash_contact(200, 250 + main.HASTE_SLASH_HALF_HEIGHT, 1, 200, 200, 250, 1)
     self.assertEqual(center, 1)
     self.assertGreater(edge, 0)
     self.assertLess(edge, center)
+    for fraction in (-0.2, -0.1, 0, 0.1, 0.2):
+      x = 200 + main.HASTE_SLASH_CURVE * (1 - fraction ** 2)
+      y = 250 + main.HASTE_SLASH_HALF_HEIGHT * fraction
+      self.assertAlmostEqual(main.haste_slash_contact(x, y, 0.01, 200, 200, 250, 1), 1.0)
+    fraction = 0.4
+    x = 200 + main.HASTE_SLASH_CURVE * (1 - fraction ** 2)
+    y = 250 + main.HASTE_SLASH_HALF_HEIGHT * fraction
+    self.assertLess(main.haste_slash_contact(x, y, 0.01, 200, 200, 250, 1), 1.0)
     self.assertEqual(main.haste_slash_contact(200, 400, 1, 200, 200, 250, 1), 0)
     attacker = player(1, ["Power", "Rainbless", "Haste"])
     defender = player(2, ["Power", "Rainbless", "Giant"])
     attacker.haste_slash = [200, 250, main.HASTE_SLASH_LIFETIME]
     ball = main.Ball(None)
-    ball.x, ball.y, ball.vx, ball.vy = 420, 250, -290, 0
+    ball.x, ball.y, ball.vx, ball.vy = 270, 250, -290, 0
     for _ in range(40):
       ball.update(1 / 60, attacker, defender)
       if attacker.haste_slash is not None and len(attacker.haste_slash) > 3 and attacker.haste_slash[3]:
@@ -117,18 +125,68 @@ class HasteTests(unittest.TestCase):
   def test_slash_remains_visible_after_immediate_hit(self):
     attacker = player(1, ["Power", "Rainbless", "Haste"])
     defender = player(2, ["Power", "Rainbless", "Giant"])
-    attacker.haste_slash = [200, 250, main.HASTE_SLASH_LIFETIME, False]
+    attacker.haste_slash = [500, 250, main.HASTE_SLASH_LIFETIME, False]
     ball = main.Ball(None)
-    ball.x, ball.y, ball.vx, ball.vy = 230, 250, 290, 0
+    ball.x, ball.y, ball.vx, ball.vy = 530, 250, 290, 0
     ball.update(1 / 60, attacker, defender)
     self.assertIsNotNone(attacker.haste_slash)
     self.assertTrue(attacker.haste_slash[3])
     self.assertGreater(ball.haste_boost, 0)
 
+  def test_slash_restarts_straight_flight_before_spin_curves(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    attacker.haste_slash = [100, 350, main.HASTE_SLASH_LIFETIME, False]
+    ball = main.Ball(None)
+    ball.x, ball.y, ball.vx, ball.vy = 100, 350, 290, 0
+    ball.curve_rate, ball.spin_elapsed = 0.6, 2.0
+    ball.update(0.001, attacker, defender)
+    self.assertTrue(attacker.haste_slash[3])
+    self.assertAlmostEqual(ball.curve_rate, 0.6)
+    self.assertAlmostEqual(ball.spin_elapsed, 0.0)
+    start_angle = math.atan2(ball.vy, ball.vx)
+    for _ in range(30):
+      ball.update(0.01, attacker, defender)
+    self.assertAlmostEqual(math.atan2(ball.vy, ball.vx), start_angle, places=8)
+    for _ in range(12):
+      ball.update(0.01, attacker, defender)
+    self.assertGreater(math.atan2(ball.vy, ball.vx), start_angle)
+
+  def test_haste_boost_survives_wall_but_ends_on_player_contact(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    ball.x, ball.y, ball.vx, ball.vy = 600, main.FIELD_TOP + ball.radius + 1, 0, -290
+    ball.activate_smash(attacker.pid)
+    ball.apply_haste_slash(1.0, attacker.pid)
+    ball.update(0.01, attacker, defender)
+    self.assertGreater(ball.haste_boost, 0)
+    self.assertTrue(ball.is_smashed)
+    self.assertGreater(ball.vy, 0)
+    self.assertAlmostEqual(math.hypot(ball.vx, ball.vy),
+                           ball.normal_speed * 2 * (1 + main.HASTE_SPEED_BONUS * ball.haste_strength()))
+
+    ball = main.Ball(None)
+    ball.x, ball.y, ball.vx, ball.vy = 265, 250, -290, 0
+    ball.apply_haste_slash(1.0, attacker.pid)
+    ball.update(0.01, attacker, defender)
+    self.assertEqual(ball.haste_boost, 0)
+
+  def test_castle_takes_boosted_damage_before_haste_is_cleared(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    ball.x, ball.y, ball.vx, ball.vy = main.FIELD_RIGHT - ball.radius - 1, 450, 290, 0
+    ball.apply_haste_slash(0.2, attacker.pid)
+    ball.update(0.01, attacker, defender)
+    self.assertLess(defender.hp, main.MAX_HP - main.BASE_ATK)
+    self.assertEqual(ball.haste_boost, 0)
+
   def test_slash_grows_and_pushes_toward_opponent(self):
     self.assertAlmostEqual(main.haste_slash_size(main.HASTE_SLASH_LIFETIME), 0.3)
-    self.assertAlmostEqual(main.haste_slash_size(main.HASTE_SLASH_LIFETIME - 0.2), 0.65)
-    self.assertEqual(main.haste_slash_size(main.HASTE_SLASH_LIFETIME - 0.4), 1.0)
+    self.assertAlmostEqual(main.haste_slash_size(main.HASTE_SLASH_LIFETIME - main.HASTE_SLASH_GROWTH_TIME / 2), 0.65)
+    self.assertAlmostEqual(main.haste_slash_size(main.HASTE_SLASH_LIFETIME - main.HASTE_SLASH_GROWTH_TIME), 1.0)
+    self.assertAlmostEqual(main.HASTE_SLASH_SPEED * main.HASTE_SLASH_LIFETIME, 100.0)
     for pid, ball_x, slash_x, incoming in ((1, 500, 500, -290), (2, 700, 700, 290)):
       attacker = player(pid, ["Power", "Rainbless", "Haste"])
       defender = player(3 - pid, ["Power", "Rainbless", "Giant"])
@@ -165,6 +223,17 @@ class HasteTests(unittest.TestCase):
         self.assertGreater(result_x * direction, 0)
         self.assertAlmostEqual(math.hypot(result_x, result_y), math.hypot(incoming_x, incoming_y))
 
+  def test_center_compresses_180_degree_spread_to_45_degrees(self):
+    for direction in (-1, 1):
+      for angle in (-90, -45, 0, 45, 90):
+        radians = math.radians(angle)
+        vx = direction * 290 * math.cos(radians)
+        vy = 290 * math.sin(radians)
+        out_x, out_y = main.haste_steer_velocity(vx, vy, direction, 1.0)
+        result_angle = math.degrees(math.atan2(out_y, out_x * direction))
+        self.assertAlmostEqual(result_angle, angle / 4)
+        self.assertAlmostEqual(math.hypot(out_x, out_y), 290)
+
   def test_reflection_follows_curved_surface_before_steering(self):
     center_vx, center_vy = main.haste_reflect_velocity(200, 80, 250, 250, 1)
     self.assertAlmostEqual(center_vx, -200)
@@ -178,9 +247,9 @@ class HasteTests(unittest.TestCase):
 
     attacker = player(1, ["Power", "Rainbless", "Haste"])
     defender = player(2, ["Power", "Rainbless", "Giant"])
-    attacker.haste_slash = [500, 250, 0.15, False]
+    attacker.haste_slash = [500, 250, main.HASTE_SLASH_LIFETIME * 0.2, False]
     ball = main.Ball(None)
-    ball.x, ball.y, ball.vx, ball.vy = 500, 275, -120, 200
+    ball.x, ball.y, ball.vx, ball.vy = 520, 275, -120, 200
     with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
          mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
       ball.update(0.001, attacker, defender)
@@ -194,9 +263,9 @@ class HasteTests(unittest.TestCase):
     for pid, direction, x in ((1, 1, 500), (2, -1, 700)):
       attacker = player(pid, ["Power", "Rainbless", "Haste"])
       defender = player(3 - pid, ["Power", "Rainbless", "Giant"])
-      attacker.haste_slash = [x, 250, 0.15, False]
+      attacker.haste_slash = [x, 250, main.HASTE_SLASH_LIFETIME * 0.2, False]
       ball = main.Ball(None)
-      ball.x, ball.y, ball.vx, ball.vy = x, 275, direction * 120, 200
+      ball.x, ball.y, ball.vx, ball.vy = x + direction * 20, 275, direction * 120, 200
       with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
            mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
         ball.update(0.001, attacker, defender)
@@ -211,9 +280,9 @@ class HasteTests(unittest.TestCase):
     ball = main.Ball(None)
     ball.apply_haste_slash(1.0, attacker.pid)
     ball._damage_castle(defender, attacker)
-    self.assertEqual(defender.hp, main.MAX_HP - 51)
+    self.assertEqual(defender.hp, main.MAX_HP - math.ceil(main.BASE_ATK * (1 + main.HASTE_DAMAGE_BONUS)))
     ball.update(0.01, attacker, defender)
-    self.assertEqual(main.HASTE_SPEED_BONUS, 1.7)
+    self.assertEqual(main.HASTE_SPEED_BONUS, 6.8)
     expected = ball.normal_speed * (1 + main.HASTE_SPEED_BONUS * ball.haste_strength())
     self.assertAlmostEqual(math.hypot(ball.vx, ball.vy), expected)
 

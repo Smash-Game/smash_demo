@@ -15,6 +15,8 @@ import game_logic as _game_logic
 # Client frame and input settings.
 FPS = 60
 CONTROLLER_DEADZONE = 0.2
+MENU_STICK_REPEAT_DELAY = 0.4
+MENU_STICK_REPEAT_INTERVAL = 0.13
 MOUSE_CONTROL_DISTANCE = 180.0
 
 # 色定義
@@ -116,7 +118,7 @@ def draw_howto_panel(screen, font_s, font_m, use_jp):
     right_lines = [
         ("■ スキルカード（使用後に山札へ新カード追加）", YELLOW),
         ("  [heal]  HPを40回復（山札に heal, power 追加）", GREEN),
-        ("  [power] 4秒間 ATK+20＆相手のST削り+5", RED),
+        (f"  [power] 4秒間 ATK+{POWER_ATK_BONUS}＆相手のST削り+5", RED),
         ("          （山札に power, speed 追加）", WHITE),
         ("  [speed] Break即解除＋ST全快＋4秒間 速度2倍", CYAN),
         ("          （山札に heal, speed 追加）", WHITE),
@@ -148,7 +150,7 @@ def draw_howto_panel(screen, font_s, font_m, use_jp):
     right_lines = [
         ("SKILLS (Adds new cards to deck on use)", YELLOW),
         ("  [heal]  Restore 40 HP (+heal, +power)", GREEN),
-        ("  [power] +20 ATK & +5 enemy ST drain for 4s", RED),
+        (f"  [power] +{POWER_ATK_BONUS} ATK & +5 enemy ST drain for 4s", RED),
         ("          (+power, +speed)", WHITE),
         ("  [speed] Cure BREAK, full ST, 2x speed for 4s", CYAN),
         ("          (+heal, +speed)", WHITE),
@@ -196,10 +198,10 @@ def cycle_doubles_roles(assignments, index, direction):
 def apply_online_snapshot(players, ball, state):
   ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
                  "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
-                 "smash_mag_bonus", "haste_boost", "haste_distance")
+                 "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups", "zone_hold_time")
   for player, data in zip(players, state.get("players", [])):
     if isinstance(data, list):
-      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 4:
+      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 6:
         continue
       data = dict(zip(ONLINE_PLAYER_STATE_FIELDS, data))
     if not isinstance(data, dict):
@@ -324,17 +326,72 @@ def doubles_player_label(player):
 
 
 def draw_health_bar(screen, player, x, y, width, height):
-  hp = max(0.0, min(MAX_HP, player.hp))
-  total = min(MAX_HP, hp + player.shield_amount)
+  hp = max(0.0, min(player.max_hp, player.hp))
+  total = min(player.max_hp, hp + player.shield_amount)
   hp_width = round(width * hp / MAX_HP)
   total_width = round(width * total / MAX_HP)
+  cap_width = round(width * player.max_hp / MAX_HP)
   pygame.draw.rect(screen, DARK_GRAY, (x, y, width, height))
+  if cap_width < width:
+    pygame.draw.rect(screen, (155, 35, 48), (x + cap_width, y, width - cap_width, height))
   pygame.draw.rect(screen, GREEN if hp / MAX_HP >
                    0.3 else RED, (x, y, hp_width, height))
   if total_width > hp_width:
     pygame.draw.rect(screen, CYAN, (x + hp_width, y,
                      total_width - hp_width, height))
   return total
+
+
+def draw_damage_popups(screen, ball, font):
+  for x, y, damage, age in ball.damage_popups:
+    progress = min(1.0, max(0.0, age / DAMAGE_POPUP_DURATION))
+    opacity = min(1.0, (1.0 - progress) / 0.3)
+    size, color = damage_popup_style(damage)
+    size *= 1.0 + 0.25 * max(0.0, 1.0 - age / 0.14)
+    label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
+    text = font.render(label, True, color)
+    shadow = font.render(label, True, (40, 12, 36))
+    dimensions = (
+        max(1, round(text.get_width() * size)),
+        max(1, round(text.get_height() * size)),
+    )
+    text = pygame.transform.smoothscale(text, dimensions)
+    shadow = pygame.transform.smoothscale(shadow, dimensions)
+    padding = 12
+    layer = pygame.Surface(
+        (dimensions[0] + padding * 2, dimensions[1] + padding * 2),
+        pygame.SRCALPHA,
+    )
+    center = (layer.get_width() // 2, layer.get_height() // 2)
+    if damage >= 60:
+      for direction in (-1, 1):
+        pygame.draw.line(
+            layer, (*color, 210),
+            (center[0] + direction * (dimensions[0] // 2 + 3),
+             center[1] - 6),
+            (center[0] + direction * (dimensions[0] // 2 + 10),
+             center[1] - 11),
+            2,
+        )
+    for dx, dy in (
+        (-2, -2), (0, -2), (2, -2), (-2, 0), (2, 0),
+        (-2, 2), (0, 2), (2, 2),
+    ):
+      layer.blit(shadow, (padding + dx, padding + dy))
+    layer.blit(text, (padding, padding))
+    layer.set_alpha(round(255 * opacity))
+    center_x = max(
+        layer.get_width() // 2 + 5,
+        min(WIDTH - layer.get_width() // 2 - 5, x),
+    )
+    center_y = max(
+        FIELD_TOP + layer.get_height() // 2,
+        y - 20 - 55 * progress,
+    )
+    screen.blit(
+        layer,
+        layer.get_rect(center=(round(center_x), round(center_y))),
+    )
 
 
 def summarize_frame_times(samples):
@@ -467,6 +524,26 @@ def draw_special_effect(screen, player, elapsed):
   screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
 
 
+def menu_stick_repeat(direction, previous, now):
+  """Return a menu movement, whether it is a hold repeat, and its deadline."""
+  if direction != previous.get("vertical", 0):
+    return direction, False, now + MENU_STICK_REPEAT_DELAY if direction else None
+  if not direction:
+    return 0, False, None
+  deadline = previous.get("vertical_repeat_at")
+  if deadline is not None and now >= deadline:
+    return direction, True, now + MENU_STICK_REPEAT_INTERVAL
+  return 0, False, deadline
+
+
+def move_menu_cursor(index, count, direction, repeated=False):
+  if not direction or count <= 0:
+    return index
+  if repeated:
+    return max(0, min(count - 1, index + direction))
+  return (index + direction) % count
+
+
 class ControllerManager:
   def __init__(self):
     self.devices = {}
@@ -532,6 +609,8 @@ class ControllerManager:
       for name in ("vertical", "horizontal"):
         current[name +
                 "_edge"] = current[name] if current[name] != previous.get(name, 0) else 0
+      (current["vertical_edge"], current["vertical_repeated"],
+       current["vertical_repeat_at"]) = menu_stick_repeat(current["vertical"], previous, time.monotonic())
       inputs[device_id] = current
       self.previous[device_id] = current
     return inputs
@@ -635,6 +714,7 @@ async def main():
     extra_players = []
     if doubles_mode and not online_mode:
       left_health, right_health = [MAX_HP], [MAX_HP]
+      left_limit, right_limit = [MAX_HP], [MAX_HP]
       left_shields, right_shields = [], []
       seat_info = ((1, 1, 0.34), (3, 1, 0.66), (2, 2, 0.34), (4, 2, 0.66))
       double_players = []
@@ -655,7 +735,8 @@ async def main():
                         BLUE if side == 1 else RED, key_map, skill_keys, img,
                         is_cpu=control is None, fixed_team=team, side=side,
                         scale=DOUBLES_SCALE, health=left_health if side == 1 else right_health,
-                        control_id=control, shields=left_shields if side == 1 else right_shields)
+                        control_id=control, shields=left_shields if side == 1 else right_shields,
+                        health_limit=left_limit if side == 1 else right_limit)
         player.doubles = True
         player.cpu_level = cpu_level
         double_players.append(player)
@@ -1142,6 +1223,7 @@ async def main():
         data = inputs[device_id]
         sticks[player_index] = data["stick"]
         direction = data["vertical_edge"]
+        repeated = data["vertical_repeated"]
         horizontal = data["horizontal_edge"]
         original_state = state
         if data["skill_edges"][2] and state != "playing":
@@ -1161,7 +1243,7 @@ async def main():
             options_return, options_selection, state = state, 0, "options"
         elif state == "options":
           if direction:
-            options_selection = max(0, min(2, options_selection + direction))
+            options_selection = move_menu_cursor(options_selection, 3, direction, repeated)
           if data["confirm_edge"]:
             if options_selection == 0:
               pairing_return, state = "options", "pairing"
@@ -1172,8 +1254,7 @@ async def main():
               back_to_title()
         elif state == "paused":
           if direction:
-            pause_selection = max(
-                0, min(3 if online_client is not None else 4, pause_selection + direction))
+            pause_selection = move_menu_cursor(pause_selection, 4 if online_client is not None else 5, direction, repeated)
           if data["confirm_edge"]:
             activate_pause_choice()
         elif state == "gameover":
@@ -1181,12 +1262,12 @@ async def main():
             if data["options_edge"]:
               back_to_title()
           elif direction:
-            gameover_selection = max(0, min(3, gameover_selection + direction))
+            gameover_selection = move_menu_cursor(gameover_selection, 4, direction, repeated)
           if data["confirm_edge"] and online_client is None:
             activate_gameover_choice()
         elif state == "doubles_setup":
           if direction:
-            doubles_cursor = (doubles_cursor + direction) % 4
+            doubles_cursor = move_menu_cursor(doubles_cursor, 4, direction, repeated)
           if horizontal:
             cycle_doubles_assignment(doubles_cursor, horizontal)
           if data["confirm_edge"]:
@@ -1197,7 +1278,7 @@ async def main():
             state = "setup"
         elif state == "room_menu":
           if direction:
-            room_menu_selection = (room_menu_selection + direction) % 2
+            room_menu_selection = move_menu_cursor(room_menu_selection, 2, direction, repeated)
           if data["confirm_edge"]:
             room_action = "create" if room_menu_selection == 0 else "join"
             if room_action == "create":
@@ -1207,8 +1288,7 @@ async def main():
               state = "room_code"
         elif state == "room_lobby":
           if online_client and online_client.phase == "lobby" and online_client.roster and direction:
-            lobby_cursor = (
-                lobby_cursor + direction) % len(online_client.roster)
+            lobby_cursor = move_menu_cursor(lobby_cursor, len(online_client.roster), direction, repeated)
           elif online_client and online_client.phase == "lobby" and data["confirm_edge"]:
             cycle_lobby_role()
           elif online_client and online_client.phase == "lobby" and data["skill_edges"][0]:
@@ -1221,9 +1301,10 @@ async def main():
           edit_player = (setup_player if player_index == 0 and not online_mode and not p2_is_cpu
                          and controllers.assignments[1] is None else player_index)
           if direction or horizontal:
-            setup_ready[edit_player] = False
-            setup_slots[edit_player] = max(
-                0, min(2, setup_slots[edit_player] + direction))
+            next_slot = move_menu_cursor(setup_slots[edit_player], 3, direction, repeated)
+            if next_slot != setup_slots[edit_player] or horizontal:
+              setup_ready[edit_player] = False
+            setup_slots[edit_player] = next_slot
             if horizontal:
               cycle_character(edit_player, setup_slots[edit_player], horizontal)
           if data["skill_edges"][0] and not online_mode and not p2_is_cpu and controllers.assignments[1] is None:
@@ -1240,7 +1321,7 @@ async def main():
           setup_slot = setup_slots[setup_player]
         elif state == "title":
           if direction:
-            menu_cursor = (menu_cursor + direction) % len(menu_choices())
+            menu_cursor = move_menu_cursor(menu_cursor, len(menu_choices()), direction, repeated)
           if menu_stage == "cpu_custom" and menu_cursor < 3 and horizontal:
             cpu_team[menu_cursor] = CHARACTERS[(CHARACTERS.index(cpu_team[menu_cursor]) + horizontal) % len(CHARACTERS)]
           if data["confirm_edge"]:
@@ -1418,6 +1499,9 @@ async def main():
         gameover_selection = 0
         state = "gameover"
 
+    if online_client is not None or state != "playing":
+      ball.advance_damage_popups(dt)
+
     # ==========================================
     # 描画処理
     # ==========================================
@@ -1582,12 +1666,21 @@ async def main():
       panel = pygame.Rect(bx - 12, 10, bar_w + 24, 82)
       pygame.draw.rect(screen, PANEL_BG, panel, border_radius=9)
       pygame.draw.rect(screen, accent, panel, 1, border_radius=9)
+      countdown = corrosion_countdown(ball.zone_hold_time[p.side - 1])
+      if countdown is not None and p.corrosion_flash <= 0:
+        warning = font_m.render(f"CORROSION IN {countdown}", True, (255, 195, 80))
+        screen.blit(warning, warning.get_rect(center=(bx + bar_w // 2, 105)))
+      if p.corrosion_flash > 0:
+        pygame.draw.rect(screen, (255, 65, 75), panel.inflate(6, 6), 3, border_radius=10)
+        alert = font_m.render("CORROSION!", True, (255, 105, 115))
+        alert_x = bx + bar_w // 2
+        screen.blit(alert, alert.get_rect(center=(alert_x, 105)))
       total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22)
       is_doubles_hud = doubles_mode and online_client is None and len(
           extra_players) == 2
       label = ("BLUE" if p.side ==
                1 else "RED") if is_doubles_hud else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
-      stat = f"{label} HP: {math.ceil(total_hp)}/{MAX_HP}"
+      stat = f"{label} HP: {math.ceil(total_hp)}/{math.ceil(p.max_hp)}"
       if p.shield_amount > 0:
         stat += f" (+{math.ceil(p.shield_amount)})"
       if not is_doubles_hud:
@@ -1954,7 +2047,7 @@ async def main():
       roles = ("基礎1 / 左ボタン", "基礎2 / 上ボタン", "特殊 / 右ボタン") if use_jp else (
           "BASIC 1 / LEFT", "BASIC 2 / TOP", "SPECIAL / RIGHT")
       descriptions = {
-          "Power": ("ATK +10 / 4s", "ATK +20 & enemy ST drain / 4s"),
+          "Power": (f"ATK +{POWER_BASIC_ATK_BONUS} / 4s", f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s"),
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
           "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
@@ -1962,7 +2055,7 @@ async def main():
       }
       if use_jp:
         descriptions = {
-            "Power": ("攻撃力+10 / 4秒", "攻撃力+20・相手ST消費増 / 4秒"),
+            "Power": (f"攻撃力+{POWER_BASIC_ATK_BONUS} / 4秒", f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒"),
             "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
             "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
@@ -2153,6 +2246,9 @@ async def main():
       hint_txt = font_s.render(hint, True, WHITE)
       screen.blit(hint_txt, hint_txt.get_rect(
           center=(CENTER_X, HEIGHT // 2 + 210)))
+
+    if state in ("playing", "paused", "gameover"):
+      draw_damage_popups(screen, ball, font_l)
 
     display = pygame.display.get_surface()
     display_width, display_height = display.get_size()

@@ -55,6 +55,8 @@ def player_state(player_id):
       "haste_rift": None,
       "haste_slash": None,
       "haste_warp_trail": None,
+      "max_hp": 120.0,
+      "corrosion_flash": 0.0,
   }
 
 
@@ -86,6 +88,8 @@ def sample_snapshot():
               "smash_mag_bonus": 0.0,
               "haste_boost": 0.0,
               "haste_distance": 0.0,
+              "zone_hold_time": [0.0, 0.0],
+              "damage_popups": [],
           },
           "winner": None,
       },
@@ -223,7 +227,7 @@ class ProtocolTests(unittest.TestCase):
 
   def test_rejects_unsupported_major_and_unknown_message_type(self):
     packet = {
-        "protocol_version": 0x0200,
+        "protocol_version": 0x0102,
         "type": int(MessageType.PING),
         "seq": 0,
         "payload": {"ping_seq": 0},
