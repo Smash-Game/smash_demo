@@ -127,28 +127,115 @@ Hasteをオンラインで使う場合は、サーバーと参加者全員の `m
 
 オンライン試合中は、FPSとフレーム時間（FT）の平均、直近2秒間の95パーセンタイル（P95）と最大値（MAX）も表示します。値は0.5秒ごとに更新され、描画の一時的な引っ掛かりを見つける目安になります。
 
-### 1. サーバーを起動する
+### 1. サーバーを常時実行する方法
 
-サーバー専用環境ではpygameは不要です。プロジェクトフォルダーで仮想環境を有効にし、サーバー用依存関係をインストールしてから起動します。
+サーバーを常時実行するには、以下のいずれかの方法をおすすめします。
 
-```powershell
-python -m pip install -e .
-python server.py --host 0.0.0.0 --port 8765
-```
+#### Windows サービスとして実行する（推奨）
 
-通信量と60Hz tick処理時間を確認する場合は、`--stats` を付けます。既定では10秒ごとに受信・送信レート、tick平均・最大時間、遅延tick数を表示します。間隔は `--stats-interval` で秒単位に変更できます。
+PowerShell を管理者として実行し、以下の手順でサービスを作成します。
 
-```powershell
-python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5
-```
-
-Windowsで `max_lag` が大きい場合は、`--high-resolution-timer` を付けて比較できます。1msタイマーを要求してtickの起床遅延を減らす設定ですが、消費電力が増える可能性があるため、既定では無効です。
+**1. 必要なモジュールをインストール**
 
 ```powershell
-python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5 --high-resolution-timer
+Install-Module -Name ServiceControl -Force
 ```
 
-サーバーを止めるときは、サーバーを実行しているウィンドウで `Ctrl+C` を押します。
+**2. サービス定義ファイルを作成**
+
+`C:\Program Files\smash_server\` にフォルダーを作成し、`server.ps1` を配置します。
+
+```powershell
+New-Item -ItemType Directory -Path "C:\Program Files\smash_server"
+```
+
+`C:\Program Files\smash_server\server.ps1` に以下を記述：
+
+```powershell
+# サーバー実行スクリプト
+$projectPath = "C:\Users\show5\smash_demo"
+Set-Location $projectPath
+
+# 仮想環境を有効化
+. .\.venv\Scripts\Activate.ps1
+
+# サーバーを起動
+python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 60
+```
+
+**3. サービスを作成**
+
+```powershell
+New-Service -Name "SmashServer" `
+  -BinaryPathName "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File `"C:\Program Files\smash_server\server.ps1`"" `
+  -DisplayName "Smash Game Server" `
+  -Description "Air Hockey Skill Battle Server" `
+  -StartupType Automatic
+```
+
+**4. サービスを開始**
+
+```powershell
+Start-Service SmashServer
+```
+
+**5. サービスの確認と管理**
+
+```powershell
+# 状態確認
+Get-Service SmashServer
+
+# 手動停止
+Stop-Service SmashServer
+
+# 自動開始設定を解除
+Set-Service SmashServer -StartupType Disabled
+
+# サービス削除
+Remove-Service SmashServer
+```
+
+#### WinSW を使用する方法（より柔軟）
+
+[WinSW](https://github.com/winsw/winsw) を使うと、より詳細な設定が可能です。
+
+**1. WinSW をダウンロード**
+
+`C:\Program Files\smash_server\winsw.exe` に配置します。
+
+**2. 設定ファイルを作成**
+
+`C:\Program Files\smash_server\winsw.xml`：
+
+```xml
+<service>
+  <id>smash-server</id>
+  <name>Smash Game Server</name>
+  <description>Air Hockey Skill Battle Server</description>
+  <executable>python</executable>
+  <arguments>-m venv .venv 2>$null; .\.venv\Scripts\Activate.ps1; python server.py --host 0.0.0.0 --port 8765 --stats</arguments>
+  <log mode="roll"></log>
+  <onfailure action="restart" delay="10 sec"/>
+  <log_on_as>
+    <domain>NT AUTHORITY</domain>
+    <account>NETWORK SERVICE</account>
+    <password></password>
+  </log_on_as>
+</service>
+```
+
+**3. サービスをインストール**
+
+```powershell
+cd "C:\Program Files\smash_server"
+.\winsw.exe install
+.\winsw.exe start
+```
+
+#### その他の方法
+
+- **タスクスケジューラー**: ログオン時に自動起動するように設定可能
+- **nssm (Non-Sucking Service Manager)**: よりシンプルなサービス化ツール
 
 ### 2. プレイヤーがサーバーに接続する
 
