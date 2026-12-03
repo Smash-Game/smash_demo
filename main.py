@@ -216,7 +216,8 @@ def apply_online_snapshot(players, ball, state):
       setattr(ball, field, data[field])
 
 
-def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_ticks):
+def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_ticks,
+                             player_lead_ticks=0.0):
   if not snapshots:
     return
 
@@ -224,10 +225,14 @@ def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_tic
   latest_tick = latest_packet.get("tick")
   if type(latest_tick) is not int:
     return
-  target_tick = min(
-      float(latest_tick),
-      latest_tick - delay_ticks
-      + max(0.0, now - latest_received) * SNAPSHOT_TICK_RATE)
+  base_tick = (latest_tick - delay_ticks
+               + max(0.0, now - latest_received) * SNAPSHOT_TICK_RATE)
+  # 相手プレイヤーとボールはそれぞれ独立した target_tick で補間する。
+  # ボールはローカルプレイヤーの先行予測分だけ未来側にずらすことで、
+  # 予測で先行しているプレイヤーとボールの時間軸のずれを補正する。
+  player_target_tick = min(float(latest_tick), base_tick)
+  ball_target_tick   = min(float(latest_tick), base_tick + player_lead_ticks)
+
   player_samples = [[], []]
   ball_samples = []
   for _, packet in snapshots:
@@ -259,7 +264,7 @@ def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_tic
       if math.isfinite(x) and math.isfinite(y):
         ball_samples.append((tick, x, y))
 
-  def position_at(samples):
+  def position_at(samples, target_tick):
     if not samples:
       return None
     if target_tick <= samples[0][0]:
@@ -276,10 +281,10 @@ def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_tic
 
   for pid, player in enumerate(players, start=1):
     if pid != local_pid:
-      position = position_at(player_samples[pid - 1])
+      position = position_at(player_samples[pid - 1], player_target_tick)
       if position is not None:
         player.x, player.y = position
-  ball_position = position_at(ball_samples)
+  ball_position = position_at(ball_samples, ball_target_tick)
   if ball_position is not None:
     ball.x, ball.y = ball_position
 
@@ -1461,9 +1466,14 @@ async def main():
                 and state in ("playing", "paused")):
           local_pid = online_client.pid if online_client.role == "player" else None
           online_client.update_interpolation_delay(dt)
+          # pending_inputs の合計時間分だけローカルプレイヤーは先行予測されている。
+          # ボールの補間 tick をその分だけ未来へずらし、プレイヤーとボールの
+          # 時間軸のずれを補正してすり抜けを防ぐ。
+          player_lead_ticks = sum(item[3] for item in online_client.pending_inputs) * SNAPSHOT_TICK_RATE
           interpolate_online_state(
               (p1, p2), ball, online_client.snapshot_history, local_pid,
-              time.monotonic(), online_client.interpolation_delay_ticks)
+              time.monotonic(), online_client.interpolation_delay_ticks,
+              player_lead_ticks)
       except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         online_message = f"Connection error: {exc}"
         leave_online()
@@ -1604,21 +1614,7 @@ async def main():
         if p.haste_mag_timer > 0:
           pygame.draw.circle(screen, SKILL_COLORS["Haste"], pos, p.radius + 13, 2)
 
-    # ボール描画位置の計算（オンライン時はローカルプレイヤーとのめり込みを防ぐ）
-    ball_draw_x, ball_draw_y = ball.x, ball.y
-    if online_client is not None and online_client.role == "player" and online_client.pid in (1, 2):
-      local_player = p1 if online_client.pid == 1 else p2
-      dx = ball.x - local_player.x
-      dy = ball.y - local_player.y
-      dist = math.hypot(dx, dy)
-      min_dist = local_player.radius + ball.radius
-      if dist < min_dist and dist > 0.01:
-        # 描画位置だけをめり込まないように補正（物理演算には影響しない）
-        ratio = min_dist / dist
-        ball_draw_x = local_player.x + dx * ratio
-        ball_draw_y = local_player.y + dy * ratio
-    
-    b_pos = (int(ball_draw_x), int(ball_draw_y))
+    b_pos = (int(ball.x), int(ball.y))
     if ball.haste_strength() > 0:
       pygame.draw.circle(screen, SKILL_COLORS["Haste"], b_pos, ball.radius + 9, 3)
     draw_power_ball_effect(
