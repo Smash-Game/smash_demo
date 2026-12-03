@@ -565,6 +565,32 @@ def online_gameover_choices(is_owner, roster, disconnected, use_jp):
   return tuple(choices)
 
 
+def sanitize_username_text(text):
+  return "".join(ch for ch in str(text) if ch >= " " and ch not in "\r\n\t")
+
+
+def append_username_text(current, incoming, max_len=24):
+  cleaned = sanitize_username_text(incoming)
+  if not cleaned:
+    return current
+  remaining = max(0, max_len - len(current))
+  return current + cleaned[:remaining]
+
+
+def validate_username(name, use_jp, max_len=24):
+  trimmed = sanitize_username_text(name).strip()[:max_len]
+  if not trimmed:
+    return "", ("1文字以上入力してください" if use_jp else "Enter at least 1 character")
+  return trimmed, ""
+
+
+def lobby_leave_choices(use_jp):
+  return (
+      ("leave", "退出する" if use_jp else "Leave"),
+      ("cancel", "キャンセル" if use_jp else "Cancel"),
+  )
+
+
 class ControllerManager:
   def __init__(self):
     self.devices = {}
@@ -714,6 +740,12 @@ async def main():
   room_code = ""
   room_menu_selection = 0
   lobby_cursor = 0
+  lobby_leave_confirm = False
+  lobby_leave_selection = 1
+  player_name = ""
+  player_name_error = ""
+  ime_text = ""
+  text_input_active = False
   online_stock_limit = 1
   online_rematch_pending = False
   online_returned_to_lobby = False
@@ -799,13 +831,16 @@ async def main():
     return p1, p2, ball
 
   def start_online():
-    nonlocal online_client, online_message, p1, p2, ball, winner, state, show_help_in_game, online_rematch_pending, online_returned_to_lobby
+    nonlocal online_client, online_message, p1, p2, ball, winner, state, show_help_in_game, online_rematch_pending, online_returned_to_lobby, lobby_leave_confirm, lobby_leave_selection
     online_rematch_pending = False
     online_returned_to_lobby = False
+    lobby_leave_confirm = False
+    lobby_leave_selection = 1
     try:
       online_client = OnlineClient(server_address, teams[0],
                                    room_code=room_code if room_action == "join" else None,
-                                   create_room=room_action == "create")
+                                   create_room=room_action == "create",
+                                   name=player_name)
       online_client.start()
     except (OSError, ValueError) as exc:
       if online_client is not None:
@@ -821,9 +856,11 @@ async def main():
     state = "connecting"
 
   def leave_online():
-    nonlocal online_client, online_rematch_pending, online_returned_to_lobby
+    nonlocal online_client, online_rematch_pending, online_returned_to_lobby, lobby_leave_confirm, lobby_leave_selection
     online_rematch_pending = False
     online_returned_to_lobby = False
+    lobby_leave_confirm = False
+    lobby_leave_selection = 1
     if online_client is not None:
       online_client.close()
       online_client = None
@@ -1059,7 +1096,7 @@ async def main():
     cycle_doubles_roles(doubles_assignments, index, direction)
 
   p1, p2, ball = create_game()
-  state = "title"
+  state = "username"
   winner = None
   gameover_selection = 0
   pause_selection = 0
@@ -1092,16 +1129,43 @@ async def main():
       frame_metrics = None
       next_frame_metrics_update = 0.0
 
+    if state == "username" and not text_input_active:
+      pygame.key.start_text_input()
+      pygame.key.set_text_input_rect(
+          pygame.Rect(CENTER_X - 240, HEIGHT // 2 - 15, 480, 56))
+      text_input_active = True
+    elif state != "username" and text_input_active:
+      pygame.key.stop_text_input()
+      ime_text = ""
+      text_input_active = False
+
     pairing_events = []
     for event in pygame.event.get():
       if event.type == pygame.QUIT:
         running = False
+      elif state == "username" and event.type == pygame.TEXTEDITING:
+        ime_text = event.text
+      elif state == "username" and event.type == pygame.TEXTINPUT:
+        ime_text = ""
+        player_name = append_username_text(player_name, event.text, 24)
+        player_name_error = ""
       elif (state == "pairing" and event.type == pygame.CONTROLLERBUTTONDOWN
             and event.button in (pygame.CONTROLLER_BUTTON_GUIDE, pygame.CONTROLLER_BUTTON_A)):
         pairing_events.append(
             getattr(event, "instance_id", getattr(event, "which", None)))
       elif event.type == pygame.KEYDOWN:
-        if state == "title":
+        if state == "username":
+          if ime_text:
+            continue
+          if event.key == pygame.K_BACKSPACE:
+            player_name = player_name[:-1]
+            player_name_error = ""
+          elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            validated_name, player_name_error = validate_username(player_name, use_jp, 24)
+            if not player_name_error:
+              player_name = validated_name
+              state = "title"
+        elif state == "title":
           if event.key in (pygame.K_UP, pygame.K_w):
             menu_cursor = (menu_cursor - 1) % len(menu_choices())
           elif event.key in (pygame.K_DOWN, pygame.K_s):
@@ -1160,8 +1224,22 @@ async def main():
             room_code += event.unicode.upper()
 
         elif state == "room_lobby":
-          if event.key == pygame.K_ESCAPE:
-            back_one_step()
+          if lobby_leave_confirm:
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_UP, pygame.K_w):
+              lobby_leave_selection = (lobby_leave_selection - 1) % 2
+            elif event.key in (pygame.K_RIGHT, pygame.K_d, pygame.K_DOWN, pygame.K_s):
+              lobby_leave_selection = (lobby_leave_selection + 1) % 2
+            elif event.key == pygame.K_ESCAPE:
+              lobby_leave_confirm = False
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+              if lobby_leave_selection == 0:
+                lobby_leave_confirm = False
+                back_one_step()
+              else:
+                lobby_leave_confirm = False
+          elif event.key == pygame.K_ESCAPE:
+            lobby_leave_confirm = True
+            lobby_leave_selection = 1
           elif online_client and online_client.phase == "lobby":
             if event.key in (pygame.K_UP, pygame.K_w) and online_client.roster:
               lobby_cursor = (lobby_cursor - 1) % len(online_client.roster)
@@ -1305,14 +1383,24 @@ async def main():
         repeated = data["vertical_repeated"]
         horizontal = data["horizontal_edge"]
         original_state = state
+        if state == "username":
+          continue
         if data["skill_edges"][2] and state != "playing":
           if state == "paused":
             state = "playing"
+          elif state == "room_lobby":
+            if lobby_leave_confirm:
+              lobby_leave_confirm = False
+            else:
+              lobby_leave_confirm = True
+              lobby_leave_selection = 1
           elif state == "gameover" and online_client is not None and time.monotonic() - online_gameover_entered_at < 0.4:
             pass
           else:
             back_one_step()
         elif data["options_edge"] and state in ("playing", "paused", "title", "setup", "doubles_setup", "gameover", "options", "connecting", "room_menu", "room_code", "room_lobby"):
+          if state == "room_lobby" and lobby_leave_confirm:
+            continue
           if state == "playing":
             show_help_in_game = False
             pause_selection, state = 0, "paused"
@@ -1373,7 +1461,17 @@ async def main():
               room_code = ""
               state = "room_code"
         elif state == "room_lobby":
-          if online_client and online_client.phase == "lobby" and online_client.roster and direction:
+          if lobby_leave_confirm:
+            if direction or horizontal:
+              lobby_leave_selection = move_menu_cursor(
+                  lobby_leave_selection, 2, direction or horizontal, repeated)
+            if data["confirm_edge"]:
+              if lobby_leave_selection == 0:
+                lobby_leave_confirm = False
+                back_one_step()
+              else:
+                lobby_leave_confirm = False
+          elif online_client and online_client.phase == "lobby" and online_client.roster and direction:
             lobby_cursor = move_menu_cursor(lobby_cursor, len(online_client.roster), direction, repeated)
           elif online_client and online_client.phase == "lobby" and data["confirm_edge"]:
             cycle_lobby_role()
@@ -1437,7 +1535,7 @@ async def main():
             (mouse_y - mouse_top) / mouse_scale,
         )
 
-    if state in ("title", "setup", "doubles_setup", "connecting", "room_menu", "room_code", "room_lobby"):
+    if state in ("username", "title", "setup", "doubles_setup", "connecting", "room_menu", "room_code", "room_lobby"):
       set_game_canvas(False)
     elif state in ("playing", "paused", "gameover"):
       set_game_canvas(
@@ -1473,6 +1571,7 @@ async def main():
           elif online_client.phase == "team_select":
             online_rematch_pending = False
             online_returned_to_lobby = False
+            lobby_leave_confirm = False
             if online_client.role == "team_select":
               if state != "setup":
                 setup_player, setup_slot = 0, 0
@@ -1484,6 +1583,7 @@ async def main():
           elif online_client.phase == "playing" and state in ("connecting", "room_lobby", "setup", "gameover"):
             online_rematch_pending = False
             online_returned_to_lobby = False
+            lobby_leave_confirm = False
             state = "playing"
             winner = None
           elif online_client.phase == "finished":
@@ -2024,7 +2124,35 @@ async def main():
     # ==========================================
     # オーバーレイ（タイトル / 試合中ポーズ / 決着）
     # ==========================================
-    if state == "title":
+    if state == "username":
+      overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+      overlay.fill((0, 0, 0, 230))
+      screen.blit(overlay, (0, 0))
+      title = font_l.render("PLAYER NAME", True, CYAN)
+      screen.blit(title, title.get_rect(center=(CENTER_X, HEIGHT // 2 - 145)))
+      prompt = ("オンライン対戦で使うユーザーネームを入力してください" if use_jp
+                else "Enter your username for online play")
+      prompt_txt = font_m.render(prompt, True, WHITE)
+      screen.blit(prompt_txt, prompt_txt.get_rect(center=(CENTER_X, HEIGHT // 2 - 75)))
+      box_rect = pygame.Rect(CENTER_X - 240, HEIGHT // 2 - 15, 480, 56)
+      pygame.draw.rect(screen, PANEL_BG, box_rect, border_radius=8)
+      pygame.draw.rect(screen, RED if player_name_error else CYAN, box_rect, 2, border_radius=8)
+      display_name = player_name + ime_text
+      if len(display_name) < 24 and not ime_text:
+        display_name += "_"
+      name_txt = font_m.render(display_name, True, YELLOW if ime_text else WHITE)
+      screen.blit(name_txt, name_txt.get_rect(center=box_rect.center))
+      count_txt = font_s.render(f"{len(player_name)}/24", True, GRAY)
+      screen.blit(count_txt, count_txt.get_rect(topright=(box_rect.right, box_rect.bottom + 8)))
+      if player_name_error:
+        err_txt = font_s.render(player_name_error, True, RED)
+        screen.blit(err_txt, err_txt.get_rect(center=(CENTER_X, HEIGHT // 2 + 78)))
+      hint = ("文字を入力 / Backspaceで削除 / Enterで決定" if use_jp
+              else "Type your name / Backspace to delete / Enter to confirm")
+      hint_txt = font_s.render(hint, True, YELLOW)
+      screen.blit(hint_txt, hint_txt.get_rect(center=(CENTER_X, HEIGHT // 2 + 125)))
+
+    elif state == "title":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
       overlay.fill((0, 0, 0, 220))
       screen.blit(overlay, (0, 0))
@@ -2067,6 +2195,9 @@ async def main():
       hint = "上下で選択 / Enter・下ボタンで決定 / Escで戻る" if use_jp else "Up/down to select / Enter or bottom button / Esc to back"
       text = font_s.render(hint, True, YELLOW)
       screen.blit(text, text.get_rect(center=(CENTER_X, HEIGHT // 2 + 125)))
+      name_label = (f"ユーザー名: {player_name}" if use_jp else f"Username: {player_name}")
+      name_txt = font_s.render(name_label, True, WHITE)
+      screen.blit(name_txt, name_txt.get_rect(center=(CENTER_X, HEIGHT // 2 + 165)))
 
     elif state == "room_code":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -2146,6 +2277,30 @@ async def main():
       if online_message:
         status = font_s.render(online_message, True, WHITE)
         screen.blit(status, status.get_rect(center=(CENTER_X, 650)))
+      if lobby_leave_confirm:
+        modal_bg = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        modal_bg.fill((0, 0, 0, 170))
+        screen.blit(modal_bg, (0, 0))
+        modal_rect = pygame.Rect(CENTER_X - 270, HEIGHT // 2 - 110, 540, 220)
+        pygame.draw.rect(screen, PANEL_BG, modal_rect, border_radius=12)
+        pygame.draw.rect(screen, CYAN, modal_rect, 2, border_radius=12)
+        question = ("本当にルームから退出しますか？" if use_jp
+                    else "Really leave this room?")
+        q_txt = font_m.render(question, True, WHITE)
+        screen.blit(q_txt, q_txt.get_rect(center=(CENTER_X, HEIGHT // 2 - 50)))
+        for index, (_, label) in enumerate(lobby_leave_choices(use_jp)):
+          btn_rect = pygame.Rect(CENTER_X - 210 + index * 220, HEIGHT // 2 + 5, 200, 48)
+          selected = index == lobby_leave_selection
+          pygame.draw.rect(screen, (85, 105, 135) if selected else (30, 36, 48),
+                           btn_rect, border_radius=8)
+          pygame.draw.rect(screen, WHITE if selected else GRAY,
+                           btn_rect, 2, border_radius=8)
+          btn_txt = font_m.render(label, True, WHITE if selected else (170, 175, 185))
+          screen.blit(btn_txt, btn_txt.get_rect(center=btn_rect.center))
+        modal_hint = ("左右・上下: 選択 / Enter・下ボタン: 決定 / Esc・B: キャンセル" if use_jp
+                      else "Move: Select / Enter or bottom: Confirm / Esc or B: Cancel")
+        m_hint_txt = font_s.render(modal_hint, True, YELLOW)
+        screen.blit(m_hint_txt, m_hint_txt.get_rect(center=(CENTER_X, HEIGHT // 2 + 80)))
 
     elif state == "doubles_setup":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)

@@ -487,6 +487,7 @@ def main():
                 "type": "create_room",
                 "id": session.client_id,
                 "team": payload["team"],
+                "name": payload.get("name", ""),
             }
         if message.type == MessageType.ROOM_JOIN:
             return True, {
@@ -494,6 +495,7 @@ def main():
                 "id": session.client_id,
                 "team": payload["team"],
                 "room": payload["room_code"],
+                "name": payload.get("name", ""),
             }
         if message.type == MessageType.ROLE_ASSIGN:
             return True, {
