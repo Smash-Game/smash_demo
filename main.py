@@ -284,7 +284,7 @@ def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_tic
     ball.x, ball.y = ball_position
 
 
-def predict_online_player(player, move, dt, ball=None):
+def predict_online_player(player, move, dt):
   if player.dash_timer > 0:
     return  # The server controls the dash direction and timing.
   dx, dy = move
@@ -292,54 +292,17 @@ def predict_online_player(player, move, dt, ball=None):
   if length > MOUSE_MAX_SPEED_MULTIPLIER:
     dx *= MOUSE_MAX_SPEED_MULTIPLIER / length
     dy *= MOUSE_MAX_SPEED_MULTIPLIER / length
-  
-  # 移動先の座標を計算
-  new_x = player.x + dx * player.current_speed * dt
-  new_y = player.y + dy * player.current_speed * dt
-  
-  # フィールド境界でクランプ
+  player.x += dx * player.current_speed * dt
+  player.y += dy * player.current_speed * dt
   base_radius = PLAYER_RADIUS * player.scale
-  new_y = max(FIELD_TOP + base_radius,
-              min(FIELD_BOTTOM - base_radius, new_y))
+  player.y = max(FIELD_TOP + base_radius,
+                 min(FIELD_BOTTOM - base_radius, player.y))
   if player.side == 1:
-    new_x = max(FIELD_LEFT + player.core_radius + PLAYER_CASTLE_CORE_GAP *
-                player.scale, min(LEFT_MOVE_LIMIT - player.core_radius, new_x))
+    player.x = max(FIELD_LEFT + player.core_radius + PLAYER_CASTLE_CORE_GAP *
+                   player.scale, min(LEFT_MOVE_LIMIT - player.core_radius, player.x))
   else:
-    new_x = max(RIGHT_MOVE_LIMIT + player.core_radius, min(FIELD_RIGHT -
-                player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale, new_x))
-  
-  # ボールとの衝突判定による補正（描画用）
-  if ball is not None:
-    ball_dx = ball.x - new_x
-    ball_dy = ball.y - new_y
-    ball_dist = math.hypot(ball_dx, ball_dy)
-    
-    # プレイヤーの半径とボールの半径の合計よりも近い場合は押し出す
-    min_distance = player.radius + ball.radius
-    if ball_dist < min_distance:
-      if ball_dist > 0.01:
-        # 通常の押し出し補正
-        push_ratio = min_distance / ball_dist
-        new_x = ball.x - ball_dx * push_ratio
-        new_y = ball.y - ball_dy * push_ratio
-      else:
-        # 完全に重なっている場合は、プレイヤーの側に応じて押し出す
-        offset_x = min_distance if player.side == 1 else -min_distance
-        new_x = ball.x - offset_x
-        new_y = ball.y
-      
-      # 補正後も境界チェック
-      new_y = max(FIELD_TOP + base_radius,
-                  min(FIELD_BOTTOM - base_radius, new_y))
-      if player.side == 1:
-        new_x = max(FIELD_LEFT + player.core_radius + PLAYER_CASTLE_CORE_GAP *
-                    player.scale, min(LEFT_MOVE_LIMIT - player.core_radius, new_x))
-      else:
-        new_x = max(RIGHT_MOVE_LIMIT + player.core_radius, min(FIELD_RIGHT -
-                    player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale, new_x))
-  
-  player.x = new_x
-  player.y = new_y
+    player.x = max(RIGHT_MOVE_LIMIT + player.core_radius, min(FIELD_RIGHT -
+                   player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale, player.x))
 
 
 def controller_skill_edges(data):
@@ -1445,7 +1408,7 @@ async def main():
               local_player = p1 if online_client.pid == 1 else p2
               for _, input_x, input_y, input_dt in online_client.pending_inputs:
                 predict_online_player(
-                    local_player, (input_x, input_y), input_dt, ball)
+                    local_player, (input_x, input_y), input_dt)
             if "spin_elapsed" not in snapshot["ball"] and (not ball.curve_rate or not old_curve):
               ball.spin_elapsed = 0.0
             match_elapsed = ball.elapsed
@@ -1489,7 +1452,7 @@ async def main():
                 if local_controller["confirm"]:
                   skills.append(3)
               online_client.send_input(move, skills, dt)
-              predict_online_player(local_player, move, dt, ball)
+              predict_online_player(local_player, move, dt)
             else:
               online_client.send_input((0, 0), [], dt)
           elif state != "gameover" or winner in ("1P WIN!", "2P WIN!"):
@@ -1641,7 +1604,21 @@ async def main():
         if p.haste_mag_timer > 0:
           pygame.draw.circle(screen, SKILL_COLORS["Haste"], pos, p.radius + 13, 2)
 
-    b_pos = (int(ball.x), int(ball.y))
+    # ボール描画位置の計算（オンライン時はローカルプレイヤーとのめり込みを防ぐ）
+    ball_draw_x, ball_draw_y = ball.x, ball.y
+    if online_client is not None and online_client.role == "player" and online_client.pid in (1, 2):
+      local_player = p1 if online_client.pid == 1 else p2
+      dx = ball.x - local_player.x
+      dy = ball.y - local_player.y
+      dist = math.hypot(dx, dy)
+      min_dist = local_player.radius + ball.radius
+      if dist < min_dist and dist > 0.01:
+        # 描画位置だけをめり込まないように補正（物理演算には影響しない）
+        ratio = min_dist / dist
+        ball_draw_x = local_player.x + dx * ratio
+        ball_draw_y = local_player.y + dy * ratio
+    
+    b_pos = (int(ball_draw_x), int(ball_draw_y))
     if ball.haste_strength() > 0:
       pygame.draw.circle(screen, SKILL_COLORS["Haste"], b_pos, ball.radius + 9, 3)
     draw_power_ball_effect(
