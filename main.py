@@ -81,6 +81,22 @@ SMASH_COOLDOWN = 1.0
 HEAL_AMOUNT = 40
 POWER_ATK_BONUS = 20
 POWER_DURATION = 4.0
+HASTE_MAG_BONUS = 24
+HASTE_BASIC_DURATION = 4.0
+HASTE_RIFT_DELAY = 3.0
+HASTE_WARP_TRAIL_DURATION = 0.22
+HASTE_SPECIAL_COOLDOWN = 8.0
+HASTE_SLASH_SPEED = 960.0
+HASTE_SLASH_LIFETIME = 0.625
+HASTE_SLASH_HALF_HEIGHT = 85.0
+HASTE_SLASH_CURVE = 30.0
+HASTE_SLASH_INITIAL_SIZE = 0.3
+HASTE_SLASH_GROWTH_TIME = 0.4
+HASTE_SLASH_END_STRENGTH = 2.0 / 3.0
+HASTE_SLASH_STEER = 0.95
+HASTE_SPEED_BONUS = 1.7
+HASTE_DAMAGE_BONUS = 0.7
+HASTE_BOOST_DISTANCE = 650.0
 POWER_EXTRA_STAMINA_DMG = 5.0  # power状態中の相手がボールに触れたときの追加スタミナ減少
 SPEED_MULTIPLIER = 2.0         # speedスキル発動時の移動速度倍率
 SPEED_DURATION = 4.0
@@ -117,6 +133,7 @@ SKILL_COLORS = {
     "Rainbless": GREEN,
     "Speed": CYAN,
     "Giant": (190, 145, 240),
+    "Haste": (200, 115, 255),
 }
 
 
@@ -126,8 +143,58 @@ def set_match_geometry(doubles):
   FIELD_BOTTOM = DOUBLES_FIELD_BOTTOM if doubles else BASE_FIELD_BOTTOM
 
 
-CHARACTERS = ("Power", "Rainbless", "Speed", "Giant")
+CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste")
 FIXED_COOLDOWNS = (8.0, 8.0, 14.0)
+
+
+def haste_slash_size(remaining):
+  progress = max(0.0, min(1.0, (HASTE_SLASH_LIFETIME - remaining) / HASTE_SLASH_GROWTH_TIME))
+  return HASTE_SLASH_INITIAL_SIZE + (1.0 - HASTE_SLASH_INITIAL_SIZE) * progress
+
+
+def haste_slash_effect_factor(remaining):
+  remaining_fraction = max(0.0, min(1.0, remaining / HASTE_SLASH_LIFETIME))
+  return HASTE_SLASH_END_STRENGTH + (1.0 - HASTE_SLASH_END_STRENGTH) * remaining_fraction
+
+
+def haste_steer_velocity(vx, vy, direction, strength):
+  speed = math.hypot(vx, vy)
+  if speed == 0:
+    return vx, vy
+  amount = HASTE_SLASH_STEER * max(0.0, min(1.0, strength))
+  target_x = (1.0 - amount) * vx / speed + amount * direction
+  target_y = (1.0 - amount) * vy / speed
+  length = math.hypot(target_x, target_y)
+  if length < 1e-9:
+    return direction * speed, 0.0
+  return target_x * speed / length, target_y * speed / length
+
+
+def haste_reflect_velocity(vx, vy, ball_y, slash_y, direction, scale=1.0):
+  """Reflect the ball against the local normal of the slash's curved edge."""
+  half_height = HASTE_SLASH_HALF_HEIGHT * scale
+  fraction = max(-1.0, min(1.0, (ball_y - slash_y) / half_height))
+  normal_x = HASTE_SLASH_HALF_HEIGHT
+  normal_y = 2.0 * direction * HASTE_SLASH_CURVE * fraction
+  normal_length = math.hypot(normal_x, normal_y)
+  normal_x /= normal_length
+  normal_y /= normal_length
+  inward = vx * normal_x + vy * normal_y
+  return vx - 2.0 * inward * normal_x, vy - 2.0 * inward * normal_y
+
+
+def haste_slash_contact(ball_x, ball_y, ball_radius, start_x, end_x, slash_y, direction, scale=1.0):
+  """Return the hit strength for a moving curved slash, or zero on a miss."""
+  half_height = HASTE_SLASH_HALF_HEIGHT * scale
+  offset = abs(ball_y - slash_y)
+  if offset > half_height + ball_radius:
+    return 0.0
+  fraction = min(1.0, offset / half_height)
+  curve = direction * HASTE_SLASH_CURVE * scale * (1.0 - fraction * fraction)
+  left, right = sorted((start_x + curve, end_x + curve))
+  if left - ball_radius <= ball_x <= right + ball_radius:
+    return 0.25 + 0.75 * (1.0 - fraction)
+  return 0.0
 
 
 def load_image_or_none(filename, size):
@@ -209,6 +276,10 @@ class Player:
     self.dash_timer = 0.0
     self.dash_direction = (0.0, 0.0)
     self.basic_power_timer = 0.0
+    self.haste_mag_timer = 0.0
+    self.haste_rift = None
+    self.haste_slash = None
+    self.haste_warp_trail = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
 
@@ -292,6 +363,10 @@ class Player:
     return atk
 
   @property
+  def current_mag(self):
+    return HASTE_MAG_BONUS if self.haste_mag_timer > 0 else 0
+
+  @property
   def current_speed(self):
     spd = self.base_speed
     if self.is_broken:
@@ -317,6 +392,11 @@ class Player:
     if self.speed_timer > 0:
       self.speed_timer = max(0.0, self.speed_timer - dt)
     self.basic_power_timer = max(0.0, self.basic_power_timer - dt)
+    self.haste_mag_timer = max(0.0, self.haste_mag_timer - dt)
+    if self.haste_warp_trail is not None:
+      self.haste_warp_trail[4] = max(0.0, self.haste_warp_trail[4] - dt)
+      if self.haste_warp_trail[4] <= 0:
+        self.haste_warp_trail = None
     self.giant_timer = max(0.0, self.giant_timer - dt)
     self.radius = max(1, round(PLAYER_RADIUS * self.scale *
                       (3 if self.giant_timer > 0 else 1)))
@@ -594,6 +674,11 @@ class Player:
       elif skill == "Speed" and ((index == 2 and threat) or (index < 2 and threat and self.stamina > 25 and distance > 80 * self.scale)):
         choices.append(((6.5 if danger else 4.0) +
                        (0.5 if index == 2 else 0.0), index))
+      elif skill == "Haste":
+        if index == 2 and (self.haste_rift is None or threat):
+          choices.append((4.5 if self.haste_rift is None else 6.0, index))
+        elif index < 2 and self.sp >= MAX_SP * 0.75 and self.haste_mag_timer <= 0:
+          choices.append((6.0, index))
     if choices:
       _, best = max((priority + random.uniform(-0.35, 0.35), index)
                     for priority, index in choices)
@@ -603,7 +688,7 @@ class Player:
     if self.hit_cooldown_timer > 0 or self.is_broken:
       return False
     self.hit_cooldown_timer = HIT_COOLDOWN
-    self.consume_stamina(STAMINA_COST_ON_HIT + extra_stamina_cost)
+    self.consume_stamina(STAMINA_COST_ON_HIT + extra_stamina_cost, ball_contact=True)
     return True
 
   def stamina_cost(self, amount):
@@ -613,13 +698,14 @@ class Player:
       amount *= 0.75
     return max(0.0, amount)
 
-  def consume_stamina(self, amount):
+  def consume_stamina(self, amount, ball_contact=False):
     spent = min(self.stamina, self.stamina_cost(amount))
     self.stamina -= spent
-    old_sp = self.sp
-    self.sp = min(MAX_SP * MAX_SMASH_STOCK, self.sp + spent)
-    if int(old_sp // MAX_SP) < int(self.sp // MAX_SP):
-      self.sp_flash_timer = SP_READY_FLASH_DURATION
+    if ball_contact:
+      old_sp = self.sp
+      self.sp = min(MAX_SP * MAX_SMASH_STOCK, self.sp + spent)
+      if int(old_sp // MAX_SP) < int(self.sp // MAX_SP):
+        self.sp_flash_timer = SP_READY_FLASH_DURATION
     if self.stamina <= 0:
       self.stamina = 0.0
       self.break_timer = BREAK_DURATION
@@ -672,6 +758,23 @@ class Player:
         else:
           amount = DOUBLES_BASIC_STAMINA_RECOVERY if self.doubles else MAX_STAMINA / 4
           self.stamina = min(MAX_STAMINA, self.stamina + amount)
+      elif skill == "Haste":
+        if not special:
+          self.haste_mag_timer = HASTE_BASIC_DURATION
+        elif self.haste_rift is None:
+          self.haste_rift = [self.x, self.y]
+          self.slot_cooldowns[2] = HASTE_RIFT_DELAY
+          return
+        else:
+          warp_x, warp_y = self.x, self.y
+          self.x, self.y = self.haste_rift
+          self.haste_rift = None
+          self.haste_warp_trail = [warp_x, warp_y, self.x, self.y, HASTE_WARP_TRAIL_DURATION]
+          self.vx = self.vy = 0.0
+          self.dash_timer = 0.0
+          self.haste_slash = [self.x, self.y, HASTE_SLASH_LIFETIME, False]
+          self.slot_cooldowns[2] = HASTE_SPECIAL_COOLDOWN
+          return
       if special:
         self.slot_cooldowns[2] = FIXED_COOLDOWNS[2]
       else:
@@ -707,7 +810,7 @@ class Player:
       cd = SKILL_COOLDOWN
 
     elif skill == "Smash Ball":
-      ball.activate_smash(self.pid)
+      ball.activate_smash(self.pid, self.current_mag)
       self.sp -= MAX_SP
       self.sp_flash_timer = 0.0
       cd = SMASH_COOLDOWN
@@ -753,17 +856,21 @@ class Ball:
     self.vx = math.cos(angle) * self.normal_speed
     self.vy = math.sin(angle) * self.normal_speed
     self.smash_owner = None
+    self.smash_mag_bonus = 0
     self.last_touch_pid = None
+    self.haste_boost = 0.0
+    self.haste_distance = 0.0
 
   @property
   def is_smashed(self):
     return self.smash_owner is not None
 
-  def activate_smash(self, owner_pid):
+  def activate_smash(self, owner_pid, mag=0):
     if not self.is_smashed:
       self.vx *= 2.0
       self.vy *= 2.0
     self.smash_owner = owner_pid
+    self.smash_mag_bonus = mag
     self.last_touch_pid = owner_pid
 
   def clear_smash(self):
@@ -773,6 +880,15 @@ class Ball:
         self.vx = (self.vx / speed) * self.normal_speed
         self.vy = (self.vy / speed) * self.normal_speed
       self.smash_owner = None
+      self.smash_mag_bonus = 0
+
+  def haste_strength(self):
+    return self.haste_boost * max(0.0, 1.0 - self.haste_distance / (HASTE_BOOST_DISTANCE * self.scale))
+
+  def apply_haste_slash(self, strength, owner_pid):
+    self.haste_boost = strength
+    self.haste_distance = 0.0
+    self.last_touch_pid = owner_pid
 
   def update(self, dt, p1, p2, extra_players=()):
     self.elapsed += dt
@@ -790,13 +906,18 @@ class Ball:
           self.elapsed * self.level_growth / ATTACK_GROWTH_INTERVAL) * ATTACK_GROWTH_AMOUNT
 
     speed = math.hypot(self.vx, self.vy)
-    target_speed = normal_speed * (2.0 if self.is_smashed else 1.0)
+    target_speed = normal_speed * (2.0 if self.is_smashed else 1.0) * (1.0 + HASTE_SPEED_BONUS * self.haste_strength())
     if speed:
       self.vx *= target_speed / speed
       self.vy *= target_speed / speed
 
     # Substep both motions so even a moving core cannot cross the ball.
-    relative_speed = target_speed + max(math.hypot(p.vx, p.vy) for p in players)
+    # A slash can accelerate the ball within this frame; account for its
+    # maximum speed before choosing collision substeps.
+    collision_speed = target_speed
+    if any(p.haste_slash is not None and (len(p.haste_slash) < 4 or not p.haste_slash[3]) for p in players):
+      collision_speed = max(collision_speed, normal_speed * (2.0 if self.is_smashed else 1.0) * (1.0 + HASTE_SPEED_BONUS))
+    relative_speed = collision_speed + max(math.hypot(p.vx, p.vy) for p in players)
     steps = max(1, math.ceil(relative_speed * dt / (self.radius / 2)))
     step_dt = dt / steps
     for step in range(steps):
@@ -820,6 +941,38 @@ class Ball:
                             self.vx * sine + self.vy * cosine)
       self.x += self.vx * step_dt
       self.y += self.vy * step_dt
+      adjust_haste_speed = bool(self.haste_boost)
+      if self.haste_boost:
+        self.haste_distance += math.hypot(self.vx, self.vy) * step_dt
+        if self.haste_distance >= HASTE_BOOST_DISTANCE * self.scale:
+          self.haste_boost = 0.0
+      for player in players:
+        if player.haste_slash is None:
+          continue
+        slash_x, slash_y, remaining = player.haste_slash[:3]
+        already_hit = len(player.haste_slash) > 3 and player.haste_slash[3]
+        active_dt = min(step_dt, remaining)
+        direction = 1 if player.side == 1 else -1
+        next_x = slash_x + direction * HASTE_SLASH_SPEED * player.scale * active_dt
+        slash_scale = player.scale * haste_slash_size(remaining - active_dt)
+        strength = (0.0 if already_hit else
+                    haste_slash_contact(self.x, self.y, self.radius, slash_x, next_x,
+                                        slash_y, direction, slash_scale))
+        if strength:
+          effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
+          self.apply_haste_slash(effect_strength, player.pid)
+          if self.vx * direction <= 0:
+            self.vx, self.vy = haste_reflect_velocity(self.vx, self.vy, self.y, slash_y, direction, slash_scale)
+          self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, strength)
+          adjust_haste_speed = True
+          already_hit = True
+        remaining -= active_dt
+        player.haste_slash = [next_x, slash_y, remaining, already_hit] if remaining > 0 else None
+      speed = math.hypot(self.vx, self.vy)
+      if speed and adjust_haste_speed:
+        adjusted = self.normal_speed * (2.0 if self.is_smashed else 1.0) * (1.0 + HASTE_SPEED_BONUS * self.haste_strength())
+        self.vx *= adjusted / speed
+        self.vy *= adjusted / speed
 
       if self.y - self.radius <= FIELD_TOP:
         self.y = FIELD_TOP + self.radius
@@ -839,7 +992,7 @@ class Ball:
             spin = self.rubbing[p.pid]
             self.curve_rate = spin if abs(spin) >= MIN_SPIN_RATE else 0.0
             if self.curve_rate and not p.is_broken:
-              p.consume_stamina(abs(spin) * SPIN_STAMINA_COST_PER_RATE)
+              p.consume_stamina(abs(spin) * SPIN_STAMINA_COST_PER_RATE, ball_contact=True)
             self.spin_elapsed = 0.0
             self.in_aura[p.pid] = False
             self.rubbing[p.pid] = 0.0
@@ -855,7 +1008,7 @@ class Ball:
           self.curve_rate = 0.0
           self.spin_elapsed = 0.0
         if not p.is_broken:
-          p.consume_stamina(AURA_STAMINA_COST_PER_SEC * step_dt)
+          p.consume_stamina(AURA_STAMINA_COST_PER_SEC * step_dt, ball_contact=True)
 
         core_dist = self.radius + p.core_radius
         core_contact = dist <= core_dist
@@ -936,6 +1089,9 @@ class Ball:
     dmg = attacker.current_atk
     if self.smash_owner == attacker.pid:
       dmg *= 2
+      dmg += self.smash_mag_bonus
+    dmg *= 1.0 + HASTE_DAMAGE_BONUS * self.haste_strength()
+    dmg = math.ceil(dmg)
     if target_player.doubles:
       dmg = math.ceil(dmg * DOUBLES_DAMAGE_MULTIPLIER)
     dmg = target_player.absorb_damage(dmg)
@@ -979,7 +1135,7 @@ def draw_howto_panel(screen, font_s, font_m, use_jp):
         ("          （山札に heal, speed 追加）", WHITE),
         ("", WHITE),
         ("■ 必殺技 [Smash Ball]", YELLOW),
-        ("  ST消費と同じ量のSPがたまり、50で使用可能！", WHITE),
+        ("  ボール接触によるST消費でSPがたまり、50で使用可能！", WHITE),
         ("  4枚目：1Pは4キー、2Pは0キー / 下ボタン・R2", YELLOW),
         ("  ・通常スキルのクールダウン中でも割り込み発動OK", WHITE),
         ("  ・次のヒットまで ボール速度2倍＆ダメージ2倍！", YELLOW),
@@ -1011,7 +1167,7 @@ def draw_howto_panel(screen, font_s, font_m, use_jp):
         ("          (+heal, +speed)", WHITE),
         ("", WHITE),
         ("ULTIMATE: [Smash Ball]", YELLOW),
-        ("  Spend ST to gain SP; use at 50 SP!", WHITE),
+        ("  Gain SP from ball-contact ST costs; use at 50 SP!", WHITE),
         ("  Slot 4: 1P 4 / 2P 0 / controller bottom or R2.", YELLOW),
         ("  - Can be used even during skill cooldown!", WHITE),
         ("  - 2x Ball Speed & 2x Damage until next hit!", YELLOW),
@@ -1055,13 +1211,15 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "power_timer", "speed_timer", "skill_cooldown", "slots", "deck",
     "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
-    "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields")
+    "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields",
+    "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail")
 def apply_online_snapshot(players, ball, state):
   ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
-                 "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit")
+                 "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
+                 "smash_mag_bonus", "haste_boost", "haste_distance")
   for player, data in zip(players, state.get("players", [])):
     if isinstance(data, list):
-      if len(data) != len(ONLINE_PLAYER_STATE_FIELDS):
+      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 4:
         continue
       data = dict(zip(ONLINE_PLAYER_STATE_FIELDS, data))
     if not isinstance(data, dict):
@@ -2283,6 +2441,44 @@ async def main():
                      18, FIELD_BOTTOM - FIELD_TOP))
 
     for p in (p1, p2, *extra_players):
+      if p.haste_warp_trail is not None:
+        x1, y1, x2, y2, remaining = p.haste_warp_trail
+        opacity = max(0.0, min(1.0, remaining / HASTE_WARP_TRAIL_DURATION))
+        effect = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        pygame.draw.line(effect, (200, 140, 255, round(100 * opacity)),
+                         (round(x1), round(y1)), (round(x2), round(y2)), max(1, round(7 * p.scale)))
+        for index in range(6):
+          fraction = index / 5
+          center = (round(x1 + (x2 - x1) * fraction), round(y1 + (y2 - y1) * fraction))
+          pygame.draw.circle(effect, (215, 175, 255, round((55 + 65 * fraction) * opacity)),
+                             center, max(2, round(p.core_radius * (0.65 + 0.35 * fraction))))
+        screen.blit(effect, (0, 0))
+      if p.haste_rift is not None:
+        rift_x, rift_y = p.haste_rift
+        rift_rect = pygame.Rect(round(rift_x - 12 * p.scale), round(rift_y - 29 * p.scale),
+                                round(24 * p.scale), round(58 * p.scale))
+        pygame.draw.ellipse(screen, (130, 65, 205), rift_rect, 3)
+        pygame.draw.line(screen, (225, 190, 255), rift_rect.midtop, rift_rect.midbottom, 2)
+      if p.haste_slash is not None:
+        slash_x, slash_y, remaining = p.haste_slash[:3]
+        slash_scale = p.scale * haste_slash_size(remaining)
+        direction = 1 if p.side == 1 else -1
+        outer_left, outer_right, inner_left, inner_right = [], [], [], []
+        for step in range(25):
+          fraction = -1.0 + step / 12.0
+          x = slash_x + direction * HASTE_SLASH_CURVE * slash_scale * (1 - fraction * fraction)
+          y = slash_y + fraction * HASTE_SLASH_HALF_HEIGHT * slash_scale
+          dx = -2 * direction * HASTE_SLASH_CURVE * fraction
+          dy = HASTE_SLASH_HALF_HEIGHT
+          length = math.hypot(dx, dy)
+          nx, ny = dy / length, -dx / length
+          width = 7 * slash_scale * (1 - abs(fraction) ** 1.5)
+          for left, right, half_width in ((outer_left, outer_right, width),
+                                          (inner_left, inner_right, width * 0.3)):
+            left.append((round(x + nx * half_width), round(y + ny * half_width)))
+            right.append((round(x - nx * half_width), round(y - ny * half_width)))
+        pygame.draw.polygon(screen, (180, 95, 245), outer_left + outer_right[::-1])
+        pygame.draw.polygon(screen, (245, 225, 255), inner_left + inner_right[::-1])
       pos = (int(p.x), int(p.y))
       draw_special_effect(screen, p, match_elapsed)
       if p.dash_timer > 0:
@@ -2326,8 +2522,12 @@ async def main():
           pygame.draw.circle(screen, RED, pos, p.radius + 5, 2)
         if p.speed_timer > 0:
           pygame.draw.circle(screen, CYAN, pos, p.radius + 9, 2)
+        if p.haste_mag_timer > 0:
+          pygame.draw.circle(screen, SKILL_COLORS["Haste"], pos, p.radius + 13, 2)
 
     b_pos = (int(ball.x), int(ball.y))
+    if ball.haste_strength() > 0:
+      pygame.draw.circle(screen, SKILL_COLORS["Haste"], b_pos, ball.radius + 9, 3)
     draw_power_ball_effect(
         screen, ball, (p1, p2, *extra_players), match_elapsed)
     if ball.curve_rate:
@@ -2517,7 +2717,9 @@ async def main():
         label_color = WHITE if sk == "Smash Ball" and p.sp < MAX_SP else BLACK
         k_txt = font_s.render(f"[{labels[i]}]", True, label_color)
         screen.blit(k_txt, (x + 6, y + 4))
-        n_txt = font_s.render(sk if sk else "-", True, label_color)
+        skill_label = (f"Haste {'2' if p.haste_rift is not None and cd <= 0 else '1'}"
+                       if sk == "Haste" and i == 2 else sk if sk else "-")
+        n_txt = font_s.render(skill_label, True, label_color)
         screen.blit(n_txt, (x + 8, y + 32))
 
         if p.fixed_team and i < 3:
@@ -2559,7 +2761,9 @@ async def main():
           top = (f"[{keys[index]}] " if player.control_id else "") + role_text
           key = font_s.render(top, True, text_color)
           screen.blit(key, (rect.x + 4, rect.y + 2))
-          text = font_s.render(skill, True, text_color)
+          skill_label = (f"Haste {'2' if player.haste_rift is not None and player.slot_cooldowns[2] <= 0 else '1'}"
+                         if skill == "Haste" and index == 2 else skill)
+          text = font_s.render(skill_label, True, text_color)
           screen.blit(text, (rect.x + 4, rect.y + 24))
           cooldown = player.slot_cooldowns[index]
           exhausted = index < 2 and not player.has_basic_uses(index)
@@ -2759,6 +2963,7 @@ async def main():
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
           "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
+          "Haste": (f"MAG +{HASTE_MAG_BONUS} / 4s (smash damage)", "Set rift; after 3s return and launch a slash"),
       }
       if use_jp:
         descriptions = {
@@ -2766,6 +2971,7 @@ async def main():
             "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
             "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
+            "Haste": (f"MAG+{HASTE_MAG_BONUS} / 4秒（スマッシュ威力）", "裂け目を設置、3秒後に帰還して斬撃"),
         }
       single_setup = online_mode or p2_is_cpu
       for player_index in range(1 if single_setup else 2):
@@ -2798,8 +3004,10 @@ async def main():
           label = font_m.render(
               f"{roles[index]}    < {character} >", True, WHITE)
           screen.blit(label, (rect.x + 15, rect.y + 8))
+          cooldown_label = (f"{HASTE_RIFT_DELAY:.0f}s / {HASTE_SPECIAL_COOLDOWN:.0f}s" if character == "Haste" and index == 2
+                            else f"{FIXED_COOLDOWNS[index]:.0f}s")
           detail = font_s.render(
-              f"{descriptions[character][1 if index == 2 else 0]}   CD {FIXED_COOLDOWNS[index]:.0f}s", True, YELLOW)
+              f"{descriptions[character][1 if index == 2 else 0]}   CD {cooldown_label}", True, YELLOW)
           screen.blit(detail, (rect.x + 15, rect.y + 48))
       if online_mode:
         if setup_ready[0]:

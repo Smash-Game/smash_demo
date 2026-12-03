@@ -44,7 +44,9 @@ def ball_state(b):
             "elapsed": b.elapsed, "hit_count": b.hit_count,
             "smash_owner": b.smash_owner, "last_touch_pid": b.last_touch_pid,
             "curve_rate": b.curve_rate, "spin_elapsed": b.spin_elapsed,
-            "speed_hit_credit": b.speed_hit_credit}
+            "speed_hit_credit": b.speed_hit_credit,
+            "smash_mag_bonus": b.smash_mag_bonus,
+            "haste_boost": b.haste_boost, "haste_distance": b.haste_distance}
 
 
 def main():
