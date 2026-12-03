@@ -6,6 +6,7 @@ import math
 import time
 from collections import deque
 from online_net import OnlineClient, SNAPSHOT_TICK_RATE
+from key_config import KeyConfig
 pygame = None
 game_controller = None
 
@@ -310,11 +311,6 @@ def predict_online_player(player, move, dt):
                    player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale, player.x))
 
 
-def controller_skill_edges(data):
-  return [pressed or (index == 3 and data["confirm_edge"])
-          for index, pressed in enumerate(data["skill_edges"])]
-
-
 def mouse_move_input(player_pos, mouse_pos):
   dx = mouse_pos[0] - player_pos[0]
   dy = mouse_pos[1] - player_pos[1]
@@ -595,19 +591,31 @@ class ControllerManager:
         stick = (x / magnitude * strength, y / magnitude *
                  strength) if magnitude else (0.0, 0.0)
         current = {
-            "skills": [bool(controller.get_button(i)) for i in (pygame.CONTROLLER_BUTTON_X, pygame.CONTROLLER_BUTTON_Y, pygame.CONTROLLER_BUTTON_B)] + [controller.get_axis(pygame.CONTROLLER_AXIS_TRIGGERRIGHT) > 16384],
+            "skills": [
+                bool(controller.get_button(i)) for i in (
+                    pygame.CONTROLLER_BUTTON_X, pygame.CONTROLLER_BUTTON_Y,
+                    pygame.CONTROLLER_BUTTON_B,
+                    pygame.CONTROLLER_BUTTON_LEFTSHOULDER,
+                    pygame.CONTROLLER_BUTTON_RIGHTSHOULDER,
+                )
+            ] + [
+                controller.get_axis(pygame.CONTROLLER_AXIS_TRIGGERRIGHT) > 16384,
+                controller.get_axis(pygame.CONTROLLER_AXIS_TRIGGERLEFT) > 16384,
+            ],
             "confirm": bool(controller.get_button(pygame.CONTROLLER_BUTTON_A)),
             "options": bool(controller.get_button(pygame.CONTROLLER_BUTTON_START)),
             "guide": bool(controller.get_button(pygame.CONTROLLER_BUTTON_GUIDE)),
-            "vertical": -1 if y < -0.5 else 1 if y > 0.5 else 0,
-            "horizontal": -1 if x < -0.5 else 1 if x > 0.5 else 0,
+            "vertical": -1 if y < -0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_UP) else 1 if y > 0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_DOWN) else 0,
+            "horizontal": -1 if x < -0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_LEFT) else 1 if x > 0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_RIGHT) else 0,
             "stick": stick,
         }
       except pygame.error:
         continue
       previous = self.previous.get(device_id, {})
       current["skill_edges"] = [pressed and not old for pressed, old in zip(
-          current["skills"], previous.get("skills", [False] * 4))]
+          current["skills"], previous.get("skills", [False] * len(current["skills"]))) ]
+      current["back_chord"] = current["skills"][5] and current["skills"][6]
+      current["back_chord_edge"] = current["back_chord"] and not previous.get("back_chord", False)
       for name in ("confirm", "options", "guide"):
         current[name +
                 "_edge"] = current[name] and not previous.get(name, False)
@@ -711,6 +719,7 @@ async def main():
   setup_ready = [False, False]
   show_help_in_game = False
   match_elapsed = 0.0
+  key_config = KeyConfig(pygame)
 
   def create_game():
     nonlocal match_elapsed, extra_players
@@ -728,7 +737,8 @@ async def main():
         control = 1 if role == "1P" else 2 if role == "2P" else None
         key_map = ({"up": pygame.K_w, "down": pygame.K_s, "left": pygame.K_a, "right": pygame.K_d}
                    if control != 2 else {"up": pygame.K_i, "down": pygame.K_k, "left": pygame.K_j, "right": pygame.K_l})
-        skill_keys = ([pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4] if control != 2
+        skill_keys = (key_config.keyboard_skill_keys.copy() if control == 1
+                      else [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4] if control is None
                       else [pygame.K_7, pygame.K_8, pygame.K_9, pygame.K_0])
         team = teams[control - 1] if control else doubles_cpu_teams[seat]
         img = p1_img if side == 1 else p2_img
@@ -760,7 +770,7 @@ async def main():
         1, FIELD_LEFT + 140, (FIELD_TOP + FIELD_BOTTOM) // 2, BLUE,
         {"up": pygame.K_w, "down": pygame.K_s,
          "left": pygame.K_a, "right": pygame.K_d},
-        [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4],
+        key_config.keyboard_skill_keys.copy(),
         p1_img,
         is_cpu=False,
         fixed_team=teams[0] if fixed_mode or online_mode else None,
@@ -1152,7 +1162,7 @@ async def main():
           if event.key in (pygame.K_UP, pygame.K_w):
             options_selection = max(0, options_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
-            options_selection = min(2, options_selection + 1)
+            options_selection = min(3, options_selection + 1)
           elif event.key == pygame.K_ESCAPE:
             state = options_return
           elif event.key == pygame.K_RETURN:
@@ -1160,9 +1170,16 @@ async def main():
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
             elif options_selection == 1:
+              key_config.enter()
+              state = "keybinds"
+            elif options_selection == 2:
               back_one_step()
             else:
               back_to_title()
+
+        elif state == "keybinds":
+          if key_config.handle_keydown(event.key) == "back":
+            state = "options"
 
         elif state == "pairing":
           if event.key in (pygame.K_ESCAPE, pygame.K_RETURN):
@@ -1232,7 +1249,9 @@ async def main():
         repeated = data["vertical_repeated"]
         horizontal = data["horizontal_edge"]
         original_state = state
-        if data["skill_edges"][2] and state != "playing":
+        if state == "keybinds" and key_config.back_chord_pressed(player_index, data):
+          state = "options"
+        elif data["skill_edges"][2] and state != "playing" and state != "keybinds":
           if state == "paused":
             state = "playing"
           else:
@@ -1249,15 +1268,21 @@ async def main():
             options_return, options_selection, state = state, 0, "options"
         elif state == "options":
           if direction:
-            options_selection = move_menu_cursor(options_selection, 3, direction, repeated)
+            options_selection = move_menu_cursor(options_selection, 4, direction, repeated)
           if data["confirm_edge"]:
             if options_selection == 0:
               pairing_return, state = "options", "pairing"
               controllers.begin_assignment()
             elif options_selection == 1:
+              key_config.enter()
+              state = "keybinds"
+            elif options_selection == 2:
               back_one_step()
             else:
               back_to_title()
+        elif state == "keybinds":
+          key_config.handle_controller_input(
+              player_index, device_id, data, direction, repeated, move_menu_cursor)
         elif state == "paused":
           if direction:
             pause_selection = move_menu_cursor(pause_selection, 4 if online_client is not None else 5, direction, repeated)
@@ -1337,7 +1362,7 @@ async def main():
           player = (next((p for p in (p1, p2, *extra_players) if p.control_id == player_index + 1), None)
                     if doubles_mode else (p1 if player_index == 0 else p2))
           if player is not None and not player.is_cpu:
-            for idx, pressed in enumerate(controller_skill_edges(data)):
+            for idx, pressed in enumerate(key_config.controller_action_edges(device_id, data)):
               if pressed:
                 player.use_skill(idx, ball)
         if state != original_state:
@@ -1465,14 +1490,11 @@ async def main():
                 length = math.hypot(*move)
                 if length > 1.0:
                   move = (move[0] / length, move[1] / length)
-              skills = [i for i, key in enumerate(
-                  (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)) if keys[key]]
+              skills = [i for i, key in enumerate(key_config.keyboard_skill_keys) if keys[key]]
               local_controller = inputs.get(controllers.assignments[0])
               if local_controller:
-                skills.extend(i for i, down in enumerate(
-                    local_controller["skills"]) if down)
-                if local_controller["confirm"]:
-                  skills.append(3)
+                skills.extend(i for i, down in enumerate(key_config.controller_actions_down(
+                    controllers.assignments[0], local_controller)) if down)
               online_client.send_input(move, skills, dt)
               if local_player.dash_timer > 0:
                 pass  # ダッシュ中はサーバーが位置を管理
@@ -2191,11 +2213,11 @@ async def main():
       screen.blit(overlay, (0, 0))
       title = font_l.render("OPTIONS", True, YELLOW)
       screen.blit(title, title.get_rect(center=(CENTER_X, HEIGHT // 2 - 130)))
-      choices = ("コントローラー接続", "前の画面に戻る", "ホームに戻る") if use_jp else (
-          "Controller connection", "Back to previous screen", "Back to home")
+      choices = ("コントローラー接続", "キー設定", "前の画面に戻る", "ホームに戻る") if use_jp else (
+          "Controller connection", "Key settings", "Back to previous screen", "Back to home")
       for index, label in enumerate(choices):
         rect = pygame.Rect(CENTER_X - 180, HEIGHT //
-                           2 - 65 + index * 65, 360, 50)
+                           2 - 100 + index * 58, 360, 50)
         selected = index == options_selection
         pygame.draw.rect(screen, (85, 105, 135)
                          if selected else PANEL_BG, rect, border_radius=8)
@@ -2204,6 +2226,11 @@ async def main():
         text = font_m.render(
             label, True, WHITE if selected else (170, 175, 185))
         screen.blit(text, text.get_rect(center=rect.center))
+
+    elif state == "keybinds":
+      key_config.draw(screen, controllers, font_s, font_m, font_l,
+                      WIDTH, HEIGHT, CENTER_X, PANEL_BG, WHITE, GRAY, CYAN,
+                      YELLOW, use_jp)
 
     elif state == "pairing":
       overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
