@@ -46,7 +46,8 @@ def ball_state(b):
             "curve_rate": b.curve_rate, "spin_elapsed": b.spin_elapsed,
             "speed_hit_credit": b.speed_hit_credit,
             "smash_mag_bonus": b.smash_mag_bonus,
-            "haste_boost": b.haste_boost, "haste_distance": b.haste_distance}
+            "haste_boost": b.haste_boost, "haste_distance": b.haste_distance,
+            "damage_popups": b.damage_popups}
 
 
 def main():
