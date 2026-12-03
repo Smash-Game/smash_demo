@@ -717,6 +717,7 @@ async def main():
   online_stock_limit = 1
   online_rematch_pending = False
   online_returned_to_lobby = False
+  online_gameover_entered_at = 0.0
   teams = [["Power", "Rainbless", "Speed"], ["Power", "Rainbless", "Giant"]]
   cpu_team = random.sample(CHARACTERS, 3)
   cpu_level = 3
@@ -1264,11 +1265,12 @@ async def main():
               gameover_selection = (gameover_selection - 1) % len(choices)
             elif event.key in (pygame.K_DOWN, pygame.K_s):
               gameover_selection = (gameover_selection + 1) % len(choices)
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-              activate_online_gameover_choice()
-            elif event.key == pygame.K_ESCAPE:
-              leave_online()
-              state = "room_menu"
+            elif time.monotonic() - online_gameover_entered_at >= 0.4:
+              if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                activate_online_gameover_choice()
+              elif event.key == pygame.K_ESCAPE:
+                leave_online()
+                state = "room_menu"
           elif event.key in (pygame.K_UP, pygame.K_w):
             gameover_selection = max(0, gameover_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
@@ -1306,6 +1308,8 @@ async def main():
         if data["skill_edges"][2] and state != "playing":
           if state == "paused":
             state = "playing"
+          elif state == "gameover" and online_client is not None and time.monotonic() - online_gameover_entered_at < 0.4:
+            pass
           else:
             back_one_step()
         elif data["options_edge"] and state in ("playing", "paused", "title", "setup", "doubles_setup", "gameover", "options", "connecting", "room_menu", "room_code", "room_lobby"):
@@ -1340,7 +1344,7 @@ async def main():
             gameover_selection = min(gameover_selection, len(choices) - 1)
             if direction:
               gameover_selection = move_menu_cursor(gameover_selection, len(choices), direction, repeated)
-            if data["confirm_edge"]:
+            if data["confirm_edge"] and time.monotonic() - online_gameover_entered_at >= 0.4:
               activate_online_gameover_choice()
           else:
             if direction:
@@ -1487,11 +1491,15 @@ async def main():
               winner = online_client.last_result or "Match finished"
               gameover_selection = 0
               online_rematch_pending = False
+              online_gameover_entered_at = time.monotonic()
               state = "gameover"
         elif packet and packet.get("type") == "error":
-          online_message = packet.get("message", "Online error")
-          if state not in ("room_lobby", "setup"):
-            back_to_title()
+          if packet.get("code") == "INVALID_PHASE" and state in ("playing", "paused", "gameover"):
+            pass
+          else:
+            online_message = packet.get("message", "Online error")
+            if state not in ("room_lobby", "setup", "gameover"):
+              back_to_title()
         elif packet and packet.get("type") == "snapshot":
           snapshot = packet.get("state", {})
           if (isinstance(snapshot, dict) and isinstance(snapshot.get("players"), list)
@@ -1534,6 +1542,7 @@ async def main():
               gameover_selection = 0
               online_rematch_pending = False
               online_returned_to_lobby = False
+              online_gameover_entered_at = time.monotonic()
               state = "gameover"
         if online_client is not None:
           online_client.phase_changed_from = None
@@ -1543,6 +1552,7 @@ async def main():
             winner = "Server disconnected"
             gameover_selection = 0
             online_rematch_pending = False
+            online_gameover_entered_at = time.monotonic()
             state = "gameover"
           ball.spin_elapsed += dt if ball.curve_rate else 0.0
           if state == "playing":
@@ -1574,7 +1584,7 @@ async def main():
                 predict_online_player(local_player, move, dt)
             else:
               online_client.send_input((0, 0), [], dt)
-          elif state != "gameover" or winner in ("1P WIN!", "2P WIN!"):
+          elif state != "gameover" or winner != "Server disconnected":
             online_client.send_input((0, 0), [], dt)
         if (online_client.phase == "playing"
                 and state in ("playing", "paused")):

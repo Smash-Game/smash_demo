@@ -543,6 +543,9 @@ def main():
                     endpoint, session, "INVALID_PHASE",
                     "Join a room before sending match input.")
                 return True, None
+            if room.get("phase") in ("finished", "lobby"):
+                client["last_seen"] = now
+                return True, None
             try:
                 converted = InputValidator.validate(
                     message, session, client, room)
