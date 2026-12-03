@@ -1223,8 +1223,7 @@ async def main():
         elif state == "gameover":
           if online_client is not None:
             if event.key in (pygame.K_SPACE, pygame.K_ESCAPE):
-              leave_online()
-              state = "room_menu"
+              state = "room_lobby"
           elif event.key in (pygame.K_UP, pygame.K_w):
             gameover_selection = max(0, gameover_selection - 1)
           elif event.key in (pygame.K_DOWN, pygame.K_s):
@@ -1296,8 +1295,7 @@ async def main():
         elif state == "gameover":
           if online_client is not None:
             if data["options_edge"]:
-              leave_online()
-              state = "room_menu"
+              state = "room_lobby"
           elif direction:
             gameover_selection = move_menu_cursor(gameover_selection, 4, direction, repeated)
           if data["confirm_edge"] and online_client is None:
