@@ -51,14 +51,20 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ### 4. 必要なライブラリをインストールする
 
-仮想環境を有効にした状態で、次を実行します。
+ゲームクライアントを実行する場合は、仮想環境を有効にして次を実行します。
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install pygame
+python -m pip install pygame msgpack
 ```
 
-このプロジェクトで追加インストールが必要なライブラリは `pygame` です。
+サーバーだけを実行する環境ではpygameは不要です。代わりにサーバー用依存関係をインストールします。
+
+```powershell
+python -m pip install -r requirements-server.txt
+```
+
+`requirements-server.txt`には通信プロトコルで使用するMessagePackが含まれます。
 
 ### 5. ゲームを起動する
 
@@ -103,9 +109,10 @@ Hasteをオンラインで使う場合は、サーバーと参加者全員の `m
 
 ### 1. サーバーを起動する
 
-ホスト PC でプロジェクトフォルダーへ移動し、仮想環境を有効にしてから実行します。
+サーバー専用環境ではpygameは不要です。プロジェクトフォルダーで仮想環境を有効にし、サーバー用依存関係をインストールしてから起動します。
 
 ```powershell
+python -m pip install -r requirements-server.txt
 python server.py --host 0.0.0.0 --port 8765
 ```
 

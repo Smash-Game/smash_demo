@@ -1,0 +1,238 @@
+# Smash Demo ゲームロジック設計
+
+## 1. 設計原則
+
+ゲームロジックはpygame、socket、画像、キー、Unity APIに依存しない。座標・速度・時刻・ダメージ・状態遷移は言語非依存の数値と列挙で表現する。
+
+本資料は現行挙動を維持する設計であり、数値・優先順位・処理順を推測して変更しない。
+
+## 2. 主要モジュール
+
+```text
+CharacterDefinition
+  -> SkillDefinition
+
+Player
+  -> Status / Cooldowns / Timers / SkillState
+
+Ball
+  -> PhysicsState / HasteState / SmashState
+
+Physics
+  -> Collision
+
+MatchState
+  -> GameRules
+  -> MatchSimulation
+```
+
+## 3. フィールド・座標仕様
+
+現行の値を初期ルール定数として保持する。
+
+| 項目 | 現行値 | 移行時の扱い |
+|---|---:|---|
+| 幅 | 1200 | 幅定数 |
+| 基本高さ | 720 | 高さ定数 |
+| `FIELD_TOP` | 110 | 上境界 |
+| 基本 `FIELD_BOTTOM` | HEIGHT - 130 | 下境界 |
+| `FIELD_LEFT` | 60 | 左城境界 |
+| `FIELD_RIGHT` | 1140 | 右城境界 |
+| Player半径 | 26、コア15 | 実値を定数化 |
+| Ball半径 | 32 | 実値を定数化 |
+| 基本最大HP | 120 | 実値を維持 |
+| 基本ATK | 30 | 実値を維持 |
+
+ダブルスのフィールド拡張、高さ、スケール、レベル成長は現行値を保持する。オンラインでは現行の固定スキル1対1のみを対象とする。ダブルスはローカルモードとして維持し、サーバー対応は別フェーズで検討する。
+
+## 4. CharacterDefinition
+
+現行キャラクターは `Power`、`Rainbless`、`Speed`、`Giant`、`Haste`。
+
+各定義は以下を持つ。
+
+- character ID
+- 表示名はクライアント側リソースとして分離可能
+- 基礎スキルと特殊スキル
+- クールダウン
+- 基礎スキル使用回数
+- スキル固有効果・期間
+
+チームは重複しない3キャラクターとする。現行の固定チームとカードモードを分ける。
+
+## 5. Player
+
+主要データ:
+
+- `player_id`：1または2
+- `side`：左側または右側
+- `position`：x/y
+- `velocity`：vx/vy
+- `hp`
+- `shields`
+- `stamina`
+- `break_timer`
+- `hit_cooldown_timer`
+- `sp`
+- `smash_stock`
+- `slot_cooldowns`
+- `basic_uses`
+- `skill_cooldowns`
+- `power_timer`
+- `speed_timer`
+- `giant_timer`
+- `heal_timer`
+- `Haste`用rift/slash/trail状態
+- キャラクターチーム、スケール、ダブルス情報
+
+主要メソッド:
+
+- `update(dt, move_input)`
+- `apply_skill(slot_index)`
+- `consume_stamina(amount, ball_contact)`
+- `regenerate_stamina(dt)`
+- `apply_damage(amount)`
+- `absorb_damage(amount)`
+- `restore_hp(amount)`
+- `add_shield(amount, duration)`
+- `is_broken`
+
+キー、コントローラー、画像、CPUランダム設定をPlayerに持たせない。CPUは `CpuController` が共通移動・スキル意図を生成し、Playerはサーバー相当の更新処理を行う。
+
+## 6. Ball
+
+主要データ:
+
+- x/y、vx/vy
+- radius、scale、level_growth
+- elapsed
+- hit_count
+- speed_hit_credit
+- smash_owner
+- smash_mag_bonus
+- last_touch_pid
+- curve_rate、spin_elapsed
+- aura_timers、aura_locked、in_aura、rubbing
+- castle_damage_cooldowns
+- haste_boost、haste_distance
+
+主要メソッド:
+
+- `reset()`
+- `activate_smash(owner, mag)`
+- `clear_smash()`
+- `update(dt, players)`
+- `apply_haste_slash(strength, owner)`
+- `damage_castle(target, attacker)`
+
+Ballは描画用画像を状態から分離する。
+
+## 7. Physics
+
+現行のサブステップ方式を維持する。
+
+- 合成速度と相対速度から衝突ステップ数を決定する。
+- ステップごとに移動、スピン、Haste効果、壁反射、プレイヤー接触、城ダメージを処理する。
+- 壁の反射方向と城ダメージクールダウンは現行順序を基準にする。
+
+サーバーは固定 `1/60` 秒のdtを基準とし、クライアント予測のdtとは別に検証する。
+
+## 8. Collision
+
+### 壁
+
+- 上下の壁：Ballを境界へ戻し、垂直速度の符号を反転する。
+- 左右：城へ到達時にダメージ判定し、Ballを境界へ戻して水平速度を反転する。
+
+### Playerオーラ
+
+現行のオーラ接触遅延、ロック、摩擦、スピン、スタミナ消費を保持する。
+
+- オーラ内ではスタミナを継続消費する。
+- 接触摩擦からスピンレートを生成する。
+- 離脱後はスピン開始遅延と上昇時間を経て曲線速度へ反映する。
+- Break中は移動速度・オーラが現行仕様通り減少・無効になる。
+
+### コア
+
+- コア接触時は相対速度を反射する。
+- 移動中のプレイヤーがBallを押し込む場合は接触遅延を考慮する。
+- Giantの外向きインパルスは現行倍率を保持する。
+
+## 9. Skills
+
+現行のスキルを以下の2系統で扱う。
+
+### 固定スキル
+
+- 基礎スキルは2枠で使用回数を別々に管理する。Speedの基礎スキルは使用回数無制限。
+- 基礎スキルを使用すると1・2枠のクールダウンがともに8秒になる。
+- 特殊スキルは別枠で14秒のクールダウンを持つ。ただしHasteの特殊は裂け目生成後3秒で再発動可能になり、ワープ後のクールダウンは8秒。
+- Break中はSpeed以外のスキルを使用できない。特殊の使用条件・クールダウン・基礎使用回数は現行の `Player.use_skill()` を基準にする。
+- `Power`：基礎は短時間ATK強化、特殊は4秒強化。
+- `Rainbless`：基礎はHP回復＋シールド、特殊は継続回復。
+- `Speed`：基礎はダッシュ、特殊は移動速度とBreak解除。
+- `Giant`：基礎はスタミナ回復、特殊は一定時間巨大化。
+- `Haste`：基礎はスマッシュMAG強化、特殊は地点にriftを作り、3秒後にwarpしてslashを発射する。
+
+現行のHasteは以下を保持する。
+
+- RIFTの生成後、一定時間経過前の再発動は禁止。
+- 再発動で現在位置からriftへ移動し、warp trailを生成する。
+- slashは曲面反射、steering、距離別強度、寿命、最長速度を持つ。
+- すでに敵城方向へ進んでいるBallは反射せずsteeringする。
+- 斜め入力Ballも現在速度を保ったまま敵方向へ曲げる。
+
+### カードスキル
+
+- heal：HP回復、山札へheal/powerを追加
+- power：4秒間ATK＋相手スタミナ消耗増加、山札へpower/speedを追加
+- speed：Break解除、スタミナ全回復、4秒移動速度2倍、山札へheal/speedを追加
+- Smash Ball：SPから発動し、次のヒットまでBall速度とダメージ倍率を上昇
+
+スキル使用後のカード置換、クールダウン割込み、SPのストック上限は現行挙動を維持する。
+
+## 10. GameRules
+
+### ダメージ
+
+現行の基礎ダメージは次の順序で計算する。
+
+1. 攻撃者のbase+attack_growthを取得。
+2. Power等の攻撃強化を加算。
+3. Smashで倍率を2倍にする。
+4. Haste MAGによるボーナスを加える。
+5. Haste Ball強化を乗算する。
+6. ceilで整数化する。
+7. シールドで吸収し、残りをHPから減算する。
+
+ダブルスでは現行のダメージ倍率を追加する。
+
+### 勝敗
+
+- 左プレイヤーHPが0以下なら右の勝利。
+- 右プレイヤーHPが0以下なら左の勝利。
+- サーバーのみが勝敗を確定する。
+- クライアントの勝敗表示はサーバーSnapshotに従う。
+
+### 試合状態
+
+MatchStateは以下を保持する。
+
+- tick
+- phase
+- winner
+- elapsed time
+- players
+- ball
+- last_result
+
+現行の勝敗後約3秒でロビーへ戻るタイミングはサーバー側で管理する。
+
+## 11. 入力境界
+
+クライアントからサーバーへ送るのは移動意図とスキルedgeである。
+
+移動は正規化された2軸値とする。現行のマウスは距離に応じた強度、コントローラーはデッドゾーン後のスティック値に変換する。サーバーは移動量を正規化し、速度はサーバー側のPlayer状態から算出する。
+
+スキルedgeは押した瞬間のイベントとして送る。スキルの実行可否、cooldown、残り回数はサーバー側で判定する。

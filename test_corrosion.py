@@ -6,6 +6,8 @@ import main
 import pygame
 import server
 
+main.pygame = pygame
+
 
 def player(pid, health=None, health_limit=None, shields=None):
   return main.Player(pid, 200 if pid == 1 else 1000, 300,
