@@ -47,7 +47,7 @@ def ball_state(b):
             "speed_hit_credit": b.speed_hit_credit,
             "smash_mag_bonus": b.smash_mag_bonus,
             "haste_boost": b.haste_boost, "haste_distance": b.haste_distance,
-            "damage_popups": b.damage_popups}
+            "damage_popups": b.damage_popups, "zone_hold_time": b.zone_hold_time}
 
 
 def main():

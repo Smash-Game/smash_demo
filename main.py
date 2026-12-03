@@ -33,6 +33,11 @@ RIGHT_MOVE_LIMIT = FIELD_RIGHT - (FIELD_RIGHT - FIELD_LEFT) * 2 // 5
 
 # ステータス初期値
 MAX_HP = 120
+CORROSION_HOLD_SECONDS = 6.0
+CORROSION_COUNTDOWN_SECONDS = 1.8
+CORROSION_INITIAL = 20.0
+CORROSION_PER_SECOND = CORROSION_INITIAL * 2 / 5
+CORROSION_FLASH_DURATION = 0.45
 BASE_ATK = 30
 MAX_STAMINA = 50.0
 MAX_SP = 50.0
@@ -250,7 +255,7 @@ def setup_fonts():
 
 class Player:
   def __init__(self, pid, x, y, color, key_map, skill_keys, img, is_cpu=False, fixed_team=None,
-               side=None, scale=1.0, health=None, control_id=None, shields=None):
+               side=None, scale=1.0, health=None, control_id=None, shields=None, health_limit=None):
     self.pid = pid
     self.side = side if side is not None else pid
     self.scale = scale
@@ -260,6 +265,8 @@ class Player:
     self.formation_front = False
     self.formation_timer = 0.0
     self.health = health if health is not None else [MAX_HP]
+    self.health_limit = health_limit if health_limit is not None else [MAX_HP]
+    self.corrosion_flash = 0.0
     self.shields = shields if shields is not None else []
     self.x = float(x)
     self.y = float(y)
@@ -322,6 +329,25 @@ class Player:
     self.health[0] = value
 
   @property
+  def max_hp(self):
+    return self.health_limit[0]
+
+  @max_hp.setter
+  def max_hp(self, value):
+    self.health_limit[0] = max(0.0, min(MAX_HP, value))
+
+  def apply_corrosion(self, amount, flash=False):
+    if amount <= 0 or self.max_hp <= 0:
+      return
+    self.max_hp = self.max_hp - amount
+    self.hp = min(self.hp, self.max_hp)
+    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
+    if overflow:
+      self.absorb_damage(overflow)
+    if flash:
+      self.corrosion_flash = CORROSION_FLASH_DURATION
+
+  @property
   def shield_amount(self):
     return sum(shield["amount"] for shield in self.shields)
 
@@ -343,13 +369,13 @@ class Player:
     return damage
 
   def restore_hp(self, amount):
-    self.hp = min(MAX_HP, self.hp + max(0.0, amount))
-    overflow = max(0.0, self.hp + self.shield_amount - MAX_HP)
+    self.hp = min(self.max_hp, self.hp + max(0.0, amount))
+    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
     if overflow:
       self.absorb_damage(overflow)
 
   def add_shield(self, amount, duration):
-    capacity = max(0.0, MAX_HP - self.hp - self.shield_amount)
+    capacity = max(0.0, self.max_hp - self.hp - self.shield_amount)
     amount = min(max(0.0, amount), capacity)
     if amount > 0:
       self.shields.append({"amount": amount, "remaining": duration})
@@ -388,6 +414,7 @@ class Player:
 
   def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
     old_x, old_y = self.x, self.y
+    self.corrosion_flash = max(0.0, self.corrosion_flash - dt)
     if not self.doubles:
       self.update_shields(dt)
     if self.hit_cooldown_timer > 0:
@@ -630,7 +657,7 @@ class Player:
           return
       return
 
-    if self.hp <= MAX_HP - HEAL_AMOUNT:
+    if self.hp <= self.max_hp - HEAL_AMOUNT:
       for i, sk in enumerate(self.slots):
         if sk == "heal":
           self.use_skill(i, ball)
@@ -638,7 +665,7 @@ class Player:
 
     distance = math.hypot(ball.x - self.x, ball.y - self.y)
     valid_indices = [i for i, sk in enumerate(self.slots[:3])
-                     if (sk == "heal" and self.hp <= MAX_HP - HEAL_AMOUNT)
+                     if (sk == "heal" and self.hp <= self.max_hp - HEAL_AMOUNT)
                      or (sk == "power" and distance < 190 and self.power_timer <= 0)
                      or (sk == "speed" and self.stamina < MAX_STAMINA * 0.55)]
     if valid_indices:
@@ -654,7 +681,7 @@ class Player:
     distance = math.hypot(ball.x - self.x, ball.y - self.y)
     threat = distance < 190 * self.scale
     choices = []
-    hp_missing = MAX_HP - self.hp
+    hp_missing = self.max_hp - self.hp
     stamina_ratio = self.stamina / MAX_STAMINA
     own_half = ball.x < CENTER_X if self.side == 1 else ball.x > CENTER_X
     toward_castle = ball.vx < 0 if self.side == 1 else ball.vx > 0
@@ -664,7 +691,7 @@ class Player:
     for index, skill in enumerate(self.slots[:3]):
       if self.slot_cooldowns[index] > 0 or (index < 2 and not self.has_basic_uses(index)):
         continue
-      if skill == "Rainbless" and self.hp <= MAX_HP - (BASIC_HEAL_AMOUNT if index < 2 else 25):
+      if skill == "Rainbless" and self.hp <= self.max_hp - (BASIC_HEAL_AMOUNT if index < 2 else 25):
         priority = 5.0 + hp_missing / MAX_HP * \
             5.0 + (0.5 if index == 2 else 0.0)
         if index == 2 and self.heal_timer > 0:
@@ -846,6 +873,7 @@ class Ball:
     self.curve_rate = 0.0
     self.spin_elapsed = 0.0
     self.damage_popups = []
+    self.zone_hold_time = [0.0, 0.0]
     self.reset()
 
   @property
@@ -911,6 +939,24 @@ class Ball:
     for popup in self.damage_popups:
       popup[3] += dt
     self.damage_popups = [popup for popup in self.damage_popups if popup[3] < DAMAGE_POPUP_DURATION]
+
+  def advance_zone_corrosion(self, dt, p1, p2):
+    in_zone = (FIELD_LEFT <= self.x <= LEFT_MOVE_LIMIT,
+               RIGHT_MOVE_LIMIT <= self.x <= FIELD_RIGHT)
+    for index, player in enumerate((p1, p2)):
+      if not in_zone[index]:
+        self.zone_hold_time[index] = 0.0
+        continue
+      previous = self.zone_hold_time[index]
+      current = previous + dt
+      self.zone_hold_time[index] = current
+      crossed = previous < CORROSION_HOLD_SECONDS <= current
+      before = max(0.0, previous - CORROSION_HOLD_SECONDS)
+      after = max(0.0, current - CORROSION_HOLD_SECONDS)
+      amount = (CORROSION_INITIAL if crossed else 0.0) + (after - before) * CORROSION_PER_SECOND
+      pulse = crossed or math.floor(after + 1e-9) > math.floor(before + 1e-9)
+      if amount > 0:
+        player.apply_corrosion(amount, flash=pulse)
 
   def update(self, dt, p1, p2, extra_players=()):
     self.advance_damage_popups(dt)
@@ -1111,6 +1157,8 @@ class Ball:
         self.curve_rate = 0.0
         self.rubbing = {p.pid: 0.0 for p in players}
 
+      self.advance_zone_corrosion(step_dt, p1, p2)
+
   def _damage_castle(self, target_player, attacker):
     if self.castle_damage_cooldowns[target_player.pid] > 0:
       return
@@ -1136,6 +1184,13 @@ def damage_popup_style(damage):
            (255, 145, 65) if damage >= 60 else
            (255, 225, 105) if damage >= 35 else (245, 250, 255))
   return size, color
+
+
+def corrosion_countdown(hold_time):
+  remaining = CORROSION_HOLD_SECONDS - hold_time
+  if remaining <= 0 or remaining > CORROSION_COUNTDOWN_SECONDS + 1e-9:
+    return None
+  return max(1, min(3, math.ceil(remaining / (CORROSION_COUNTDOWN_SECONDS / 3) - 1e-9)))
 
 
 def draw_damage_popups(screen, ball, font):
@@ -1281,14 +1336,15 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "sp", "sp_flash_timer", "base_speed", "attack_growth", "vx", "vy",
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields",
-    "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail")
+    "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail",
+    "max_hp", "corrosion_flash")
 def apply_online_snapshot(players, ball, state):
   ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
                  "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
-                 "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups")
+                 "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups", "zone_hold_time")
   for player, data in zip(players, state.get("players", [])):
     if isinstance(data, list):
-      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 4:
+      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 6:
         continue
       data = dict(zip(ONLINE_PLAYER_STATE_FIELDS, data))
     if not isinstance(data, dict):
@@ -1413,11 +1469,14 @@ def doubles_player_label(player):
 
 
 def draw_health_bar(screen, player, x, y, width, height):
-  hp = max(0.0, min(MAX_HP, player.hp))
-  total = min(MAX_HP, hp + player.shield_amount)
+  hp = max(0.0, min(player.max_hp, player.hp))
+  total = min(player.max_hp, hp + player.shield_amount)
   hp_width = round(width * hp / MAX_HP)
   total_width = round(width * total / MAX_HP)
+  cap_width = round(width * player.max_hp / MAX_HP)
   pygame.draw.rect(screen, DARK_GRAY, (x, y, width, height))
+  if cap_width < width:
+    pygame.draw.rect(screen, (155, 35, 48), (x + cap_width, y, width - cap_width, height))
   pygame.draw.rect(screen, GREEN if hp / MAX_HP >
                    0.3 else RED, (x, y, hp_width, height))
   if total_width > hp_width:
@@ -1733,6 +1792,7 @@ async def main():
     extra_players = []
     if doubles_mode and not online_mode:
       left_health, right_health = [MAX_HP], [MAX_HP]
+      left_limit, right_limit = [MAX_HP], [MAX_HP]
       left_shields, right_shields = [], []
       seat_info = ((1, 1, 0.34), (3, 1, 0.66), (2, 2, 0.34), (4, 2, 0.66))
       double_players = []
@@ -1753,7 +1813,8 @@ async def main():
                         BLUE if side == 1 else RED, key_map, skill_keys, img,
                         is_cpu=control is None, fixed_team=team, side=side,
                         scale=DOUBLES_SCALE, health=left_health if side == 1 else right_health,
-                        control_id=control, shields=left_shields if side == 1 else right_shields)
+                        control_id=control, shields=left_shields if side == 1 else right_shields,
+                        health_limit=left_limit if side == 1 else right_limit)
         player.doubles = True
         player.cpu_level = cpu_level
         double_players.append(player)
@@ -2681,12 +2742,21 @@ async def main():
       panel = pygame.Rect(bx - 12, 10, bar_w + 24, 82)
       pygame.draw.rect(screen, PANEL_BG, panel, border_radius=9)
       pygame.draw.rect(screen, accent, panel, 1, border_radius=9)
+      countdown = corrosion_countdown(ball.zone_hold_time[p.side - 1])
+      if countdown is not None and p.corrosion_flash <= 0:
+        warning = font_m.render(f"CORROSION IN {countdown}", True, (255, 195, 80))
+        screen.blit(warning, warning.get_rect(center=(bx + bar_w // 2, 105)))
+      if p.corrosion_flash > 0:
+        pygame.draw.rect(screen, (255, 65, 75), panel.inflate(6, 6), 3, border_radius=10)
+        alert = font_m.render("CORROSION!", True, (255, 105, 115))
+        alert_x = bx + bar_w // 2
+        screen.blit(alert, alert.get_rect(center=(alert_x, 105)))
       total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22)
       is_doubles_hud = doubles_mode and online_client is None and len(
           extra_players) == 2
       label = ("BLUE" if p.side ==
                1 else "RED") if is_doubles_hud else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
-      stat = f"{label} HP: {math.ceil(total_hp)}/{MAX_HP}"
+      stat = f"{label} HP: {math.ceil(total_hp)}/{math.ceil(p.max_hp)}"
       if p.shield_amount > 0:
         stat += f" (+{math.ceil(p.shield_amount)})"
       if not is_doubles_hud:
