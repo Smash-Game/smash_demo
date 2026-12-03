@@ -3,7 +3,7 @@ import json
 import unittest
 
 import main
-import server
+from smash_demo.server import snapshot as server_snapshot
 
 
 def player(pid):
@@ -52,8 +52,8 @@ class DamagePopupTests(unittest.TestCase):
     attacker, defender = player(1), player(2)
     ball = main.Ball(None)
     ball._damage_castle(defender, attacker)
-    state = json.loads(json.dumps({"players": [server.player_state(attacker), server.player_state(defender)],
-                                   "ball": server.ball_state(ball)}))
+    state = json.loads(json.dumps({"players": [server_snapshot.player_state(attacker), server_snapshot.player_state(defender)],
+                                   "ball": server_snapshot.ball_state(ball)}))
     client_ball = main.Ball(None)
     for _ in range(2):
       main.apply_online_snapshot((attacker, defender), client_ball, state)

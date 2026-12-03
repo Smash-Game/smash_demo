@@ -10,7 +10,7 @@ from pathlib import Path
 from protocol import Message, MessageType, decode_message, encode_message
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 TEAM = ["Power", "Rainbless", "Haste"]
 
 
@@ -190,15 +190,14 @@ class ServerProtocolIntegrationTests(unittest.TestCase):
       self.assertEqual(match_end.payload["reason"], "player_left")
 
       legacy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-      legacy.settimeout(3.0)
+      legacy.settimeout(0.3)
       legacy.sendto(json.dumps({
           "type": "create_room",
           "id": "legacy-client",
           "team": TEAM,
       }).encode("utf-8"), endpoint)
-      legacy_status = json.loads(legacy.recvfrom(4096)[0].decode("utf-8"))
-      self.assertEqual(legacy_status["type"], "status")
-      self.assertEqual(legacy_status["phase"], "lobby")
+      with self.assertRaises(socket.timeout):
+        legacy.recvfrom(4096)
     finally:
       if first is not None:
         first.close()

@@ -9,7 +9,7 @@ from pathlib import Path
 from online_net import OnlineClient
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 TEAM = ["Power", "Rainbless", "Haste"]
 
 

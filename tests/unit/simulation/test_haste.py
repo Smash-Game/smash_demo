@@ -5,7 +5,8 @@ from unittest import mock
 
 import game_logic
 import main
-import server
+from smash_demo.server import snapshot as server_snapshot
+from smash_demo.shared.simulation import ball_physics
 
 
 def player(pid, team):
@@ -112,8 +113,8 @@ class HasteTests(unittest.TestCase):
     attacker.haste_warp_trail = [300, 300, 200, 250, 0.2]
     ball = main.Ball(None)
     ball.apply_haste_slash(0.7, attacker.pid)
-    snapshot = {"players": [server.player_state(attacker), server.player_state(defender)],
-                "ball": server.ball_state(ball)}
+    snapshot = {"players": [server_snapshot.player_state(attacker), server_snapshot.player_state(defender)],
+                "ball": server_snapshot.ball_state(ball)}
     restored = player(1, ["Power", "Rainbless", "Haste"])
     restored_ball = main.Ball(None)
     main.apply_online_snapshot((restored, defender), restored_ball, snapshot)
@@ -250,8 +251,8 @@ class HasteTests(unittest.TestCase):
     attacker.haste_slash = [500, 250, main.HASTE_SLASH_LIFETIME * 0.2, False]
     ball = main.Ball(None)
     ball.x, ball.y, ball.vx, ball.vy = 520, 275, -120, 200
-    with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
-         mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
+    with mock.patch.object(ball_physics, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
+         mock.patch.object(ball_physics, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
       ball.update(0.001, attacker, defender)
     reflect.assert_called_once()
     steer.assert_called_once()
@@ -266,8 +267,8 @@ class HasteTests(unittest.TestCase):
       attacker.haste_slash = [x, 250, main.HASTE_SLASH_LIFETIME * 0.2, False]
       ball = main.Ball(None)
       ball.x, ball.y, ball.vx, ball.vy = x + direction * 20, 275, direction * 120, 200
-      with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
-           mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
+      with mock.patch.object(ball_physics, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
+           mock.patch.object(ball_physics, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
         ball.update(0.001, attacker, defender)
       reflect.assert_not_called()
       steer.assert_called_once()

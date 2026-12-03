@@ -1,13 +1,10 @@
 """Tests for authoritative server helpers and protocol state conversion."""
 import unittest
 
-from protocol import Message, MessageType, ProtocolError, encode_message
-from server import ball_state, make_match
-from server_components import (
-    ConnectionManager,
-    InputValidator,
-    SnapshotManager,
-)
+from smash_demo.server.match import InputValidator, make_match
+from smash_demo.server.net import ConnectionManager
+from smash_demo.server.snapshot import SnapshotManager, ball_state
+from smash_demo.shared.protocol import Message, MessageType, ProtocolError, encode_message
 
 
 class ServerComponentTests(unittest.TestCase):

@@ -10,7 +10,7 @@ from pathlib import Path
 from protocol import Message, MessageType, decode_message, encode_message
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class HeadlessImportTests(unittest.TestCase):

@@ -1,0 +1,1 @@
+"""Smash Demo modular package."""

@@ -1,0 +1,474 @@
+"""HUD描画（HPバー・腐食警告・SP/スタミナ・スキルスロット・オンライン統計・ダメージポップアップ）。"""
+import math
+
+from smash_demo.client.net import SNAPSHOT_TICK_RATE
+from smash_demo.client.presentation.theme import (
+    BLACK,
+    BLUE,
+    CYAN,
+    DARK_GRAY,
+    GRAY,
+    GREEN,
+    PANEL_BG,
+    RED,
+    SKILL_COLORS,
+    WHITE,
+    YELLOW,
+)
+from smash_demo.shared.rules import (
+    DAMAGE_POPUP_DURATION,
+    DEFAULT_GEOMETRY,
+    MAX_HP,
+    MAX_SMASH_STOCK,
+    MAX_SP,
+    MAX_STAMINA,
+    SP_READY_FLASH_DURATION,
+)
+from smash_demo.shared.simulation import corrosion_countdown, damage_popup_style
+
+
+def doubles_player_label(player) -> str:
+  return (
+      f"{player.control_id}P"
+      if player.control_id
+      else f"CPU{1 if player.pid in (1, 2) else 2}"
+  )
+
+
+def draw_health_bar(screen, player, x, y, width, height, pygame_mod=None):
+  if pygame_mod is None:
+    import pygame as pygame_mod
+  hp = max(0.0, min(player.max_hp, player.hp))
+  total = min(player.max_hp, hp + player.shield_amount)
+  hp_width = round(width * hp / MAX_HP)
+  total_width = round(width * total / MAX_HP)
+  cap_width = round(width * player.max_hp / MAX_HP)
+  pygame_mod.draw.rect(screen, DARK_GRAY, (x, y, width, height))
+  if cap_width < width:
+    pygame_mod.draw.rect(
+        screen, (155, 35, 48), (x + cap_width, y, width - cap_width, height)
+    )
+  pygame_mod.draw.rect(
+      screen, GREEN if hp / MAX_HP > 0.3 else RED, (x, y, hp_width, height)
+  )
+  if total_width > hp_width:
+    pygame_mod.draw.rect(
+        screen, CYAN, (x + hp_width, y, total_width - hp_width, height)
+    )
+  return total
+
+
+def draw_damage_popups(
+    screen, ball, font, geom=DEFAULT_GEOMETRY, pygame_mod=None
+) -> None:
+  if pygame_mod is None:
+    import pygame as pygame_mod
+  for x, y, damage, age in ball.damage_popups:
+    progress = min(1.0, max(0.0, age / DAMAGE_POPUP_DURATION))
+    opacity = min(1.0, (1.0 - progress) / 0.3)
+    size, color = damage_popup_style(damage)
+    size *= 1.0 + 0.25 * max(0.0, 1.0 - age / 0.14)
+    label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
+    text = font.render(label, True, color)
+    shadow = font.render(label, True, (40, 12, 36))
+    dimensions = (
+        max(1, round(text.get_width() * size)),
+        max(1, round(text.get_height() * size)),
+    )
+    text = pygame_mod.transform.smoothscale(text, dimensions)
+    shadow = pygame_mod.transform.smoothscale(shadow, dimensions)
+    padding = 12
+    layer = pygame_mod.Surface(
+        (dimensions[0] + padding * 2, dimensions[1] + padding * 2),
+        pygame_mod.SRCALPHA,
+    )
+    center = (layer.get_width() // 2, layer.get_height() // 2)
+    if damage >= 60:
+      for direction in (-1, 1):
+        pygame_mod.draw.line(
+            layer,
+            (*color, 210),
+            (center[0] + direction * (dimensions[0] // 2 + 3), center[1] - 6),
+            (center[0] + direction * (dimensions[0] // 2 + 10), center[1] - 11),
+            2,
+        )
+    for dx, dy in (
+        (-2, -2), (0, -2), (2, -2), (-2, 0), (2, 0),
+        (-2, 2), (0, 2), (2, 2),
+    ):
+      layer.blit(shadow, (padding + dx, padding + dy))
+    layer.blit(text, (padding, padding))
+    layer.set_alpha(round(255 * opacity))
+    center_x = max(
+        layer.get_width() // 2 + 5,
+        min(geom.width - layer.get_width() // 2 - 5, x),
+    )
+    center_y = max(
+        geom.field_top + layer.get_height() // 2,
+        y - 20 - 55 * progress,
+    )
+    screen.blit(layer, layer.get_rect(center=(round(center_x), round(center_y))))
+
+
+def draw_doubles_stamina(pygame_mod, screen, player, geom) -> None:
+  if player.stamina >= MAX_STAMINA:
+    return
+  width, height = 6, 38
+  x = max(0, min(geom.width - width, round(player.x + player.radius + 5)))
+  y = max(geom.field_top + 2, round(player.y - player.radius - 5))
+  rect = pygame_mod.Rect(x, y, width, height)
+  pygame_mod.draw.rect(screen, BLACK, rect, border_radius=2)
+  fill = max(0, min(height - 2, round((height - 2) * player.stamina / MAX_STAMINA)))
+  pygame_mod.draw.rect(
+      screen,
+      RED if player.is_broken else CYAN,
+      (x + 1, y + height - 1 - fill, width - 2, fill),
+  )
+  pygame_mod.draw.rect(screen, WHITE, rect, 1, border_radius=2)
+
+
+def draw_doubles_sp_gauge(pygame_mod, screen, player, x, font) -> None:
+  width, y = 122, 47
+  rect = pygame_mod.Rect(x, y, width, 17)
+  pygame_mod.draw.rect(screen, DARK_GRAY, rect, border_radius=3)
+  progress = (player.sp % MAX_SP) / MAX_SP
+  pygame_mod.draw.rect(
+      screen,
+      (165, 105, 235),
+      (x + 1, y + 1, round((width - 2) * progress), 15),
+      border_radius=2,
+  )
+  pygame_mod.draw.rect(screen, (185, 150, 225), rect, 1, border_radius=3)
+  text = font.render(f"{doubles_player_label(player)} SP", True, WHITE)
+  screen.blit(text, (x + 5, y + 1))
+  stocks = min(MAX_SMASH_STOCK, int(player.sp // MAX_SP))
+  for index in range(stocks):
+    center_x, center_y = x + 8 + index * 19, 76
+    flash = (
+        player.sp_flash_timer / SP_READY_FLASH_DURATION
+        if index == stocks - 1
+        else 0.0
+    )
+    if flash > 0:
+      glow = pygame_mod.Surface((25, 25), pygame_mod.SRCALPHA)
+      pygame_mod.draw.circle(glow, (205, 145, 255, int(100 * flash)), (12, 12), 10)
+      screen.blit(glow, (center_x - 12, center_y - 12))
+    outer, inner = 7, 2
+    points = [
+        (center_x, center_y - outer),
+        (center_x + inner, center_y - inner),
+        (center_x + outer, center_y),
+        (center_x + inner, center_y + inner),
+        (center_x, center_y + outer),
+        (center_x - inner, center_y + inner),
+        (center_x - outer, center_y),
+        (center_x - inner, center_y - inner),
+    ]
+    color = (round(175 + 80 * flash), round(105 + 145 * flash), 255)
+    pygame_mod.draw.polygon(screen, color, points)
+    pygame_mod.draw.polygon(screen, (235, 215, 255), points, 1)
+
+
+def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, assets) -> None:
+  bar_w = 260
+  bx = base_x - bar_w if align_right else base_x
+  accent = BLUE if p.side == 1 else RED
+  panel = pygame_mod.Rect(bx - 12, 10, bar_w + 24, 82)
+  pygame_mod.draw.rect(screen, PANEL_BG, panel, border_radius=9)
+  pygame_mod.draw.rect(screen, accent, panel, 1, border_radius=9)
+  countdown = corrosion_countdown(app_state.ball.zone_hold_time[p.side - 1])
+  if countdown is not None and p.corrosion_flash <= 0:
+    warning = assets.font_m.render(f"CORROSION IN {countdown}", True, (255, 195, 80))
+    screen.blit(warning, warning.get_rect(center=(bx + bar_w // 2, 105)))
+  if p.corrosion_flash > 0:
+    pygame_mod.draw.rect(
+        screen, (255, 65, 75), panel.inflate(6, 6), 3, border_radius=10
+    )
+    alert = assets.font_m.render("CORROSION!", True, (255, 105, 115))
+    screen.blit(alert, alert.get_rect(center=(bx + bar_w // 2, 105)))
+  total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22, pygame_mod=pygame_mod)
+  is_doubles_hud = (
+      app_state.doubles_mode
+      and app_state.online_client is None
+      and len(app_state.extra_players) == 2
+  )
+  label = (
+      ("BLUE" if p.side == 1 else "RED")
+      if is_doubles_hud
+      else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
+  )
+  stat = f"{label} HP: {math.ceil(total_hp)}/{math.ceil(p.max_hp)}"
+  if p.shield_amount > 0:
+    stat += f" (+{math.ceil(p.shield_amount)})"
+  if not is_doubles_hud:
+    stat += f"  ATK: {p.current_atk}"
+  hp_txt = assets.font_s.render(stat, True, WHITE)
+  screen.blit(hp_txt, (bx, 19))
+
+  if is_doubles_hud:
+    teammate = (
+        app_state.extra_players[0] if p.side == 1 else app_state.extra_players[1]
+    )
+    draw_doubles_sp_gauge(pygame_mod, screen, p, bx, assets.font_s)
+    draw_doubles_sp_gauge(pygame_mod, screen, teammate, bx + 138, assets.font_s)
+    return
+
+  st_ratio = p.stamina / MAX_STAMINA
+  pygame_mod.draw.rect(screen, DARK_GRAY, (bx, 46, bar_w, 16))
+  pygame_mod.draw.rect(
+      screen,
+      YELLOW if p.is_broken else CYAN,
+      (bx, 46, int(bar_w * st_ratio), 16),
+  )
+  st_txt = assets.font_s.render(
+      f"ST: {int(p.stamina)}/{int(MAX_STAMINA)}", True, WHITE
+  )
+  screen.blit(st_txt, (bx, 45))
+
+  stock_limit = (
+      app_state.online_stock_limit
+      if app_state.online_client is not None
+      else MAX_SMASH_STOCK
+  )
+  status_str = (
+      f"SP: {int(p.sp % MAX_SP) if p.sp < MAX_SP * stock_limit else int(MAX_SP)}/{int(MAX_SP)}"
+  )
+  if not p.fixed_team:
+    status_str += f"  Deck: {len(p.deck)}"
+  info_txt = assets.font_s.render(
+      status_str, True, YELLOW if p.sp >= MAX_SP else WHITE
+  )
+  screen.blit(info_txt, (bx, 70))
+
+
+def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
+  card_w, card_h = 110, 85
+  gap = 12
+  y = geom.field_bottom + 22
+  stock_limit = (
+      app_state.online_stock_limit
+      if app_state.online_client is not None
+      else MAX_SMASH_STOCK
+  )
+  for i in range(4):
+    x = start_x + i * (card_w + gap)
+    sk = p.slots[i]
+    cd = p.slot_cooldowns[i] if p.fixed_team and i < 3 else p.skill_cooldown
+
+    if sk and assets.card_imgs.get(sk):
+      screen.blit(assets.card_imgs[sk], (x, y))
+    else:
+      col = SKILL_COLORS.get(sk, GRAY)
+      pygame_mod.draw.rect(screen, col, (x, y, card_w, card_h), border_radius=8)
+
+    if sk == "Smash Ball":
+      dark_height = int(card_h * (1.0 - min(1.0, p.sp / MAX_SP)))
+      if dark_height > 0:
+        overlay = pygame_mod.Surface((card_w, dark_height), pygame_mod.SRCALPHA)
+        overlay.fill((0, 0, 0, 200))
+        screen.blit(overlay, (x, y))
+      if p.sp_flash_timer > 0:
+        flash = pygame_mod.Surface((card_w, card_h), pygame_mod.SRCALPHA)
+        alpha = int(210 * p.sp_flash_timer / SP_READY_FLASH_DURATION)
+        flash.fill((255, 255, 255, alpha))
+        screen.blit(flash, (x, y))
+
+    pygame_mod.draw.rect(screen, WHITE, (x, y, card_w, card_h), 2, border_radius=8)
+    label_color = WHITE if sk == "Smash Ball" and p.sp < MAX_SP else BLACK
+    k_txt = assets.font_s.render(f"[{labels[i]}]", True, label_color)
+    screen.blit(k_txt, (x + 6, y + 4))
+    skill_label = (
+        f"Haste {'2' if p.haste_rift is not None and cd <= 0 else '1'}"
+        if sk == "Haste" and i == 2
+        else sk if sk else "-"
+    )
+    n_txt = assets.font_s.render(skill_label, True, label_color)
+    screen.blit(n_txt, (x + 8, y + 32))
+
+    if p.fixed_team and i < 3:
+      role = assets.font_s.render(
+          "SPECIAL" if i == 2 else f"BASIC {p.basic_uses_label(i)}", True, BLACK
+      )
+      screen.blit(role, (x + 8, y + 59))
+    if sk == "Smash Ball":
+      for stock in range(stock_limit):
+        center = (x + 23 + stock * 27, y + 66)
+        points = [
+            (center[0], center[1] - 8),
+            (center[0] + 8, center[1]),
+            (center[0], center[1] + 8),
+            (center[0] - 8, center[1]),
+        ]
+        pygame_mod.draw.polygon(
+            screen, YELLOW if p.sp >= (stock + 1) * MAX_SP else GRAY, points
+        )
+        pygame_mod.draw.polygon(screen, WHITE, points, 1)
+
+    exhausted = p.fixed_team and i < 2 and not p.has_basic_uses(i)
+    if (cd > 0 and sk != "Smash Ball") or exhausted:
+      overlay = pygame_mod.Surface((card_w, card_h), pygame_mod.SRCALPHA)
+      overlay.fill((0, 0, 0, 170))
+      screen.blit(overlay, (x, y))
+      cd_txt = assets.font_m.render(
+          "OUT" if exhausted else f"{cd:.1f}s", True, WHITE
+      )
+      screen.blit(cd_txt, (x + card_w // 2 - cd_txt.get_width() // 2, y + 28))
+
+
+def _draw_doubles_slots(pygame_mod, screen, player, x, y, key_labels_1p, key_labels_2p, assets) -> None:
+  role = doubles_player_label(player)
+  label = assets.font_s.render(role, True, WHITE)
+  screen.blit(label, (x, y + 3))
+  keys = key_labels_1p if player.control_id == 1 else key_labels_2p
+  for index, skill in enumerate(player.slots[:3]):
+    rect = pygame_mod.Rect(x + 52 + index * 95, y, 90, 48)
+    pygame_mod.draw.rect(
+        screen, SKILL_COLORS.get(skill, GRAY), rect, border_radius=5
+    )
+    pygame_mod.draw.rect(screen, WHITE, rect, 2, border_radius=5)
+    role_text = "SPECIAL" if index == 2 else f"BASIC {player.basic_uses_label(index)}"
+    top = (f"[{keys[index]}] " if player.control_id else "") + role_text
+    key = assets.font_s.render(top, True, BLACK)
+    screen.blit(key, (rect.x + 4, rect.y + 2))
+    skill_label = (
+        f"Haste {'2' if player.haste_rift is not None and player.slot_cooldowns[2] <= 0 else '1'}"
+        if skill == "Haste" and index == 2
+        else skill
+    )
+    text = assets.font_s.render(skill_label, True, BLACK)
+    screen.blit(text, (rect.x + 4, rect.y + 24))
+    cooldown = player.slot_cooldowns[index]
+    exhausted = index < 2 and not player.has_basic_uses(index)
+    if cooldown > 0 or exhausted:
+      shade = pygame_mod.Surface(rect.size, pygame_mod.SRCALPHA)
+      shade.fill((0, 0, 0, 170))
+      screen.blit(shade, rect.topleft)
+      cd_text = assets.font_m.render(
+          "OUT" if exhausted else f"{cooldown:.1f}s", True, WHITE
+      )
+      screen.blit(cd_text, cd_text.get_rect(center=rect.center))
+
+
+def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:
+  _draw_player_hud(
+      pygame_mod, screen, app_state.p1, geom.field_left, False, app_state, assets
+  )
+  _draw_player_hud(
+      pygame_mod, screen, app_state.p2, geom.field_right, True, app_state, assets
+  )
+
+  online_client = app_state.online_client
+  if online_client is not None and app_state.state in ("playing", "paused", "gameover"):
+    role_label = (
+        f"YOU: {online_client.pid}P"
+        if online_client.pid in (1, 2)
+        else "SPECTATING"
+    )
+    jitter_ms = max(
+        online_client.jitter_ms or 0.0, online_client.snapshot_jitter_ms
+    )
+    buffer_ms = (
+        online_client.interpolation_delay_ticks * 1000.0 / SNAPSHOT_TICK_RATE
+    )
+    rtt_label = (
+        "--" if online_client.rtt_ms is None else f"{online_client.rtt_ms:.0f}ms"
+    )
+    network_label = (
+        f"{role_label}  ·  RTT {rtt_label}  ·  JIT {jitter_ms:.0f}ms"
+        f"  ·  BUF {buffer_ms:.0f}ms"
+    )
+    if app_state.frame_metrics is None:
+      performance_label = "FPS --  ·  FT --  ·  P95 --  ·  MAX --"
+    else:
+      fm = app_state.frame_metrics
+      performance_label = (
+          f"FPS {fm['fps']:.1f}  ·  FT {fm['average_ms']:.1f}ms  ·  "
+          f"P95 {fm['p95_ms']:.1f}ms  ·  MAX {fm['max_ms']:.1f}ms"
+      )
+    status_panel = pygame_mod.Rect(geom.center_x - 260, 61, 520, 43)
+    pygame_mod.draw.rect(screen, PANEL_BG, status_panel, border_radius=8)
+    pygame_mod.draw.rect(screen, (76, 105, 125), status_panel, 1, border_radius=8)
+    network_text = assets.font_s.render(network_label, True, CYAN)
+    screen.blit(
+        network_text,
+        network_text.get_rect(center=(geom.center_x, status_panel.y + 11)),
+    )
+    performance_text = assets.font_s.render(performance_label, True, GREEN)
+    screen.blit(
+        performance_text,
+        performance_text.get_rect(center=(geom.center_x, status_panel.y + 32)),
+    )
+
+  if app_state.state in ("playing", "paused", "gameover"):
+    elapsed_seconds = int(app_state.match_elapsed)
+    timer_bg = pygame_mod.Rect(geom.center_x - 88, 5, 176, 52)
+    pygame_mod.draw.rect(screen, PANEL_BG, timer_bg, border_radius=9)
+    pygame_mod.draw.rect(screen, CYAN, timer_bg, 2, border_radius=9)
+    timer_txt = assets.font_l.render(f"{elapsed_seconds}s", True, WHITE)
+    screen.blit(timer_txt, timer_txt.get_rect(center=timer_bg.center))
+
+  if app_state.state == "playing":
+    if online_client is not None and online_client.role == "spectator":
+      opponents = [
+          member.get("name", "")
+          for member in online_client.roster
+          if member.get("in_match")
+      ]
+      if len(opponents) == 2:
+        matchup = " vs ".join(opponents)
+        hint_str = (
+            f"観戦中: {matchup} / [ESC] ルーム退出"
+            if assets.use_jp
+            else f"Watching: {matchup} / [ESC] Leave room"
+        )
+      else:
+        hint_str = (
+            "観戦中 / [ESC] ルーム退出"
+            if assets.use_jp
+            else "SPECTATING / [ESC] Leave room"
+        )
+    else:
+      hint_str = (
+          "[SPACE] ポーズ・遊び方 / [ESC] タイトル"
+          if assets.use_jp
+          else "[SPACE] Pause / [ESC] Title"
+      )
+    hint = assets.font_s.render(hint_str, True, GRAY)
+    hint_y = geom.height - hint.get_height() if online_client is not None else 66
+    screen.blit(hint, (geom.center_x - hint.get_width() // 2, hint_y))
+
+  key_labels_1p = ["1", "2", "3", "4/R2/A"]
+  key_labels_2p = ["7", "8", "9", "0/R2/A"]
+  if online_client is not None and online_client.pid == 2:
+    key_labels_2p = key_labels_1p
+
+  if (
+      app_state.doubles_mode
+      and online_client is None
+      and len(app_state.extra_players) == 2
+  ):
+    _draw_doubles_slots(
+        pygame_mod, screen, app_state.p1, geom.field_left, geom.field_bottom + 5,
+        key_labels_1p, key_labels_2p, assets
+    )
+    _draw_doubles_slots(
+        pygame_mod, screen, app_state.extra_players[0], geom.field_left,
+        geom.field_bottom + 60, key_labels_1p, key_labels_2p, assets
+    )
+    _draw_doubles_slots(
+        pygame_mod, screen, app_state.p2, 665, geom.field_bottom + 5,
+        key_labels_1p, key_labels_2p, assets
+    )
+    _draw_doubles_slots(
+        pygame_mod, screen, app_state.extra_players[1], 665,
+        geom.field_bottom + 60, key_labels_1p, key_labels_2p, assets
+    )
+  else:
+    _draw_slots(
+        pygame_mod, screen, geom, app_state.p1, geom.field_left,
+        key_labels_1p, app_state, assets
+    )
+    _draw_slots(
+        pygame_mod, screen, geom, app_state.p2,
+        geom.field_right - (110 * 4 + 12 * 3), key_labels_2p, app_state, assets
+    )

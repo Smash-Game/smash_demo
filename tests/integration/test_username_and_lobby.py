@@ -11,7 +11,7 @@ from online_net import OnlineClient
 from protocol import Message, MessageType, ProtocolError, encode_message
 
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 TEAM = ["Power", "Rainbless", "Haste"]
 
 

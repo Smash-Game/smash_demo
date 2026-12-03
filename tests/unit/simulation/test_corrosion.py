@@ -4,7 +4,7 @@ import unittest
 
 import main
 import pygame
-import server
+from smash_demo.server import snapshot as server_snapshot
 
 main.pygame = pygame
 
@@ -117,8 +117,8 @@ class CorrosionTests(unittest.TestCase):
     source.apply_corrosion(12, flash=True)
     source_ball = main.Ball(None)
     source_ball.zone_hold_time = [4.8, 0.0]
-    state = json.loads(json.dumps({"players": [server.player_state(source), server.player_state(other)],
-                                   "ball": server.ball_state(source_ball)}))
+    state = json.loads(json.dumps({"players": [server_snapshot.player_state(source), server_snapshot.player_state(other)],
+                                   "ball": server_snapshot.ball_state(source_ball)}))
     target = player(1)
     target_ball = main.Ball(None)
     main.apply_online_snapshot((target, other), target_ball, state)
