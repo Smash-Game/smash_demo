@@ -1411,9 +1411,29 @@ async def main():
             apply_online_snapshot((p1, p2), ball, snapshot)
             if online_client.pid in (1, 2):
               local_player = p1 if online_client.pid == 1 else p2
+              # pending_inputs 再生前の位置を記録
+              snapshot_x, snapshot_y = local_player.x, local_player.y
               for _, input_x, input_y, input_dt in online_client.pending_inputs:
                 predict_online_player(
                     local_player, (input_x, input_y), input_dt)
+              # 再生後の位置差から実際の予測移動速度を計算
+              if online_client.pending_inputs:
+                total_dt = sum(item[3] for item in online_client.pending_inputs)
+                if total_dt > 0:
+                  actual_vx = (local_player.x - snapshot_x) / total_dt
+                  actual_vy = (local_player.y - snapshot_y) / total_dt
+                  # 描画補正用に保存
+                  online_client.predicted_vx = actual_vx
+                  online_client.predicted_vy = actual_vy
+                  online_client.player_lead_dt = total_dt
+                else:
+                  online_client.predicted_vx = 0.0
+                  online_client.predicted_vy = 0.0
+                  online_client.player_lead_dt = 0.0
+              else:
+                online_client.predicted_vx = 0.0
+                online_client.predicted_vy = 0.0
+                online_client.player_lead_dt = 0.0
             if "spin_elapsed" not in snapshot["ball"] and (not ball.curve_rate or not old_curve):
               ball.spin_elapsed = 0.0
             match_elapsed = ball.elapsed
@@ -1457,7 +1477,18 @@ async def main():
                 if local_controller["confirm"]:
                   skills.append(3)
               online_client.send_input(move, skills, dt)
-              predict_online_player(local_player, move, dt)
+              # 毎フレームの予測移動速度を計測して predicted_vx/vy を更新
+              # ダッシュ中は predict がスキップされるため補正ゼロにする
+              if local_player.dash_timer > 0:
+                online_client.predicted_vx = 0.0
+                online_client.predicted_vy = 0.0
+                online_client.player_lead_dt = 0.0
+              else:
+                before_x, before_y = local_player.x, local_player.y
+                predict_online_player(local_player, move, dt)
+                if dt > 0:
+                  online_client.predicted_vx = (local_player.x - before_x) / dt
+                  online_client.predicted_vy = (local_player.y - before_y) / dt
             else:
               online_client.send_input((0, 0), [], dt)
           elif state != "gameover" or winner in ("1P WIN!", "2P WIN!"):
@@ -1469,11 +1500,17 @@ async def main():
           # pending_inputs の合計時間分だけローカルプレイヤーは先行予測されている。
           # ボールの補間 tick をその分だけ未来へずらし、プレイヤーとボールの
           # 時間軸のずれを補正してすり抜けを防ぐ。
-          player_lead_ticks = sum(item[3] for item in online_client.pending_inputs) * SNAPSHOT_TICK_RATE
+          player_lead_dt = sum(item[3] for item in online_client.pending_inputs)
+          player_lead_ticks = player_lead_dt * SNAPSHOT_TICK_RATE
           interpolate_online_state(
               (p1, p2), ball, online_client.snapshot_history, local_pid,
               time.monotonic(), online_client.interpolation_delay_ticks,
               player_lead_ticks)
+          # 描画用に先行量を保存（プレイヤーの描画位置補正で使用）
+          if online_client.role == "player":
+            online_client.player_lead_dt = player_lead_dt
+          else:
+            online_client.player_lead_dt = 0.0
       except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         online_message = f"Connection error: {exc}"
         leave_online()
@@ -1568,7 +1605,23 @@ async def main():
             right.append((round(x - nx * half_width), round(y - ny * half_width)))
         pygame.draw.polygon(screen, (180, 95, 245), outer_left + outer_right[::-1])
         pygame.draw.polygon(screen, (245, 225, 255), inner_left + inner_right[::-1])
-      pos = (int(p.x), int(p.y))
+      
+      # オンライン時、ローカルプレイヤーの描画位置を補正
+      # pending_inputs による先行予測分を過去側に戻すことで、
+      # ボールと同じ時間軸に揃えて「接触していないのに跳ね返る」を軽減
+      draw_x, draw_y = p.x, p.y
+      if (online_client is not None and online_client.role == "player" 
+          and online_client.pid in (1, 2) and p.pid == online_client.pid
+          and hasattr(online_client, 'player_lead_dt') and online_client.player_lead_dt > 0):
+        # player_lead_dt 秒分だけ過去の位置に戻す
+        # pending_inputs 再生で実際に移動した速度を使用（サーバーvxではなく）
+        lead_time = online_client.player_lead_dt
+        predicted_vx = getattr(online_client, 'predicted_vx', p.vx)
+        predicted_vy = getattr(online_client, 'predicted_vy', p.vy)
+        draw_x -= predicted_vx * lead_time
+        draw_y -= predicted_vy * lead_time
+      
+      pos = (int(draw_x), int(draw_y))
       draw_special_effect(screen, p, match_elapsed)
       if p.dash_timer > 0:
         trail = pygame.Surface(
