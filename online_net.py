@@ -11,7 +11,7 @@ CONTROL_RETRY_INTERVAL = 0.5
 
 
 class OnlineClient:
-    def __init__(self, address, team=None, room_code=None, create_room=False):
+    def __init__(self, address, team=None, room_code=None, create_room=False, name=""):
         host, sep, port = address.rpartition(":")
         if not sep or not host:
             raise ValueError("Server address must be host:port")
@@ -22,6 +22,7 @@ class OnlineClient:
         self.team = list(team) if team is not None else ["Power", "Rainbless", "Speed"]
         self.room_code = room_code
         self.create_room = create_room
+        self.name = str(name).strip()[:24] if name else ""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.client_nonce = uuid.uuid4().bytes
@@ -96,11 +97,11 @@ class OnlineClient:
             return
         if self.create_room:
             self._send_control(
-                MessageType.ROOM_CREATE, {"team": self.team})
+                MessageType.ROOM_CREATE, {"team": self.team, "name": self.name})
         else:
             self._send_control(
                 MessageType.ROOM_JOIN,
-                {"room_code": self.room_code, "team": self.team})
+                {"room_code": self.room_code, "team": self.team, "name": self.name})
         self.initial_request_sent = True
         self.last_join = time.monotonic()
 

@@ -337,7 +337,7 @@ def main():
                 return code
 
     def room_roster(room):
-        return [{"id": client["member_id"], "name": f"Player {client['member_id']}",
+        return [{"id": client["member_id"], "name": client.get("name", f"Player {client['member_id']}"),
                  "owner": endpoint == room["owner"],
                  "in_match": client["pid"] in (1, 2),
                  "match_pid": client["pid"],
@@ -649,7 +649,10 @@ def main():
                             continue
                         member_id = room["next_member_id"]
                         room["next_member_id"] += 1
+                        raw_name = str(msg.get("name", "")).strip()[:24]
+                        display_name = raw_name if raw_name else f"Player {member_id}"
                         client = {"id": msg.get("id"), "member_id": member_id,
+                                  "name": display_name,
                                   "pid": None, "role": "lobby", "team": list(team),
                                   "move": [0.0, 0.0], "last_seen": time.monotonic(),
                                   "last_seq": -1, "ack": 0, "events": set(),
