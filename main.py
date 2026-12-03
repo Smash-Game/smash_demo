@@ -2055,7 +2055,7 @@ async def main():
       }
       if use_jp:
         descriptions = {
-            "Power": (f"攻撃力+{POWER_BASIC_ATK_BONUS} / 4秒", f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒"),
+            "Power": (f"攻撃力+{POWER_ATK_BONUS} / 4秒", f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒"),
             "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
             "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
