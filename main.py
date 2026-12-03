@@ -1378,7 +1378,10 @@ async def main():
               setup_ready = [False, False]
             lobby_cursor = min(lobby_cursor, max(
                 0, len(online_client.roster) - 1))
-            state = "room_lobby"
+            # gameover 表示中はプレイヤーが結果を確認できるよう待機する。
+            # Esc/Space で明示的に退出するまで room_lobby へ遷移しない。
+            if state != "gameover":
+              state = "room_lobby"
             winner = None
           elif online_client.phase == "team_select":
             if online_client.role == "team_select":
