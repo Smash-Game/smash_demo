@@ -3,6 +3,7 @@ import unittest
 import math
 from unittest import mock
 
+import game_logic
 import main
 import server
 
@@ -180,8 +181,8 @@ class HasteTests(unittest.TestCase):
     attacker.haste_slash = [500, 250, 0.15, False]
     ball = main.Ball(None)
     ball.x, ball.y, ball.vx, ball.vy = 500, 275, -120, 200
-    with mock.patch.object(main, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
-         mock.patch.object(main, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
+    with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
+         mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
       ball.update(0.001, attacker, defender)
     reflect.assert_called_once()
     steer.assert_called_once()
@@ -196,8 +197,8 @@ class HasteTests(unittest.TestCase):
       attacker.haste_slash = [x, 250, 0.15, False]
       ball = main.Ball(None)
       ball.x, ball.y, ball.vx, ball.vy = x, 275, direction * 120, 200
-      with mock.patch.object(main, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
-           mock.patch.object(main, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
+      with mock.patch.object(game_logic, "haste_reflect_velocity", wraps=main.haste_reflect_velocity) as reflect, \
+           mock.patch.object(game_logic, "haste_steer_velocity", wraps=main.haste_steer_velocity) as steer:
         ball.update(0.001, attacker, defender)
       reflect.assert_not_called()
       steer.assert_called_once()
