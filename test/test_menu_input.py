@@ -5,6 +5,40 @@ import main
 
 
 class MenuStickTests(unittest.TestCase):
+  def test_gameover_guard_delays_each_result_screen_only(self):
+    guard = main.GameoverInputGuard()
+    guard.update("playing", 10.0)
+    self.assertFalse(guard.blocked("playing", 10.0))
+    guard.update("gameover", 10.1)
+    self.assertTrue(guard.blocked("gameover", 10.1))
+    self.assertTrue(guard.blocked("gameover", 10.59))
+    guard.update("gameover", 10.59)
+    self.assertFalse(guard.blocked("gameover", 10.6))
+    guard.update("playing", 11.0)
+    guard.update("gameover", 12.0)
+    self.assertTrue(guard.blocked("gameover", 12.49))
+    self.assertFalse(guard.blocked("gameover", 12.5))
+
+  def test_controller_must_release_stick_for_each_result(self):
+    guard = main.GameoverInputGuard()
+    guard.update("gameover", 10.0)
+    guard.observe_stick("gameover", 1, (0.0, 1.0))
+    self.assertTrue(guard.blocked("gameover", 10.6, 1))
+    guard.observe_stick("gameover", 1, (0.0, 0.0))
+    self.assertFalse(guard.blocked("gameover", 10.6, 1))
+    self.assertTrue(guard.blocked("gameover", 10.6, 2))
+    guard.observe_stick("gameover", 2, (0.0, 0.0))
+    self.assertFalse(guard.blocked("gameover", 10.6, 2))
+    guard.update("playing", 11.0)
+    guard.update("gameover", 12.0)
+    self.assertTrue(guard.blocked("gameover", 12.6, 1))
+
+  def test_release_during_delay_still_requires_full_delay(self):
+    guard = main.GameoverInputGuard()
+    guard.update("gameover", 10.0)
+    guard.observe_stick("gameover", 1, (0.0, 0.0))
+    self.assertTrue(guard.blocked("gameover", 10.49, 1))
+    self.assertFalse(guard.blocked("gameover", 10.5, 1))
   def test_repeat_waits_then_moves_at_intervals(self):
     previous = {}
 

@@ -17,6 +17,7 @@ FPS = 60
 CONTROLLER_DEADZONE = 0.2
 MENU_STICK_REPEAT_DELAY = 0.4
 MENU_STICK_REPEAT_INTERVAL = 0.13
+GAMEOVER_INPUT_DELAY = 0.5
 MOUSE_CONTROL_DISTANCE = 180.0
 
 # 色定義
@@ -549,6 +550,28 @@ def move_menu_cursor(index, count, direction, repeated=False):
   return (index + direction) % count
 
 
+class GameoverInputGuard:
+  def __init__(self):
+    self.previous_state = None
+    self.unlock_at = 0.0
+    self.released_controllers = set()
+
+  def update(self, state, now):
+    if state == "gameover" and self.previous_state != "gameover":
+      self.unlock_at = now + GAMEOVER_INPUT_DELAY
+      self.released_controllers.clear()
+    self.previous_state = state
+
+  def observe_stick(self, state, device_id, stick):
+    if state == "gameover" and math.hypot(*stick) <= 0.05:
+      self.released_controllers.add(device_id)
+
+  def blocked(self, state, now, device_id=None):
+    return (state == "gameover" and
+            (now < self.unlock_at or
+             (device_id is not None and device_id not in self.released_controllers)))
+
+
 class ControllerManager:
   def __init__(self):
     self.devices = {}
@@ -1008,12 +1031,14 @@ async def main():
   frame_metrics = None
   next_frame_metrics_update = 0.0
   previous_frame_time = time.perf_counter()
+  gameover_input_guard = GameoverInputGuard()
   while running:
     clock.tick(FPS)
     frame_started_at = time.perf_counter()
     frame_time_ms = (frame_started_at - previous_frame_time) * 1000.0
     previous_frame_time = frame_started_at
     dt = min(frame_time_ms / 1000.0, 0.05)
+    gameover_input_guard.update(state, frame_started_at)
 
     if online_client is not None and state in ("playing", "paused", "gameover"):
       frame_time_samples.append((frame_started_at, frame_time_ms))
@@ -1037,6 +1062,8 @@ async def main():
         pairing_events.append(
             getattr(event, "instance_id", getattr(event, "which", None)))
       elif event.type == pygame.KEYDOWN:
+        if gameover_input_guard.blocked(state, frame_started_at):
+          continue
         if state == "title":
           if event.key in (pygame.K_UP, pygame.K_w):
             menu_cursor = (menu_cursor - 1) % len(menu_choices())
@@ -1228,6 +1255,9 @@ async def main():
           continue
         data = inputs[device_id]
         sticks[player_index] = data["stick"]
+        gameover_input_guard.observe_stick(state, device_id, data["stick"])
+        if gameover_input_guard.blocked(state, frame_started_at, device_id):
+          continue
         direction = data["vertical_edge"]
         repeated = data["vertical_repeated"]
         horizontal = data["horizontal_edge"]
