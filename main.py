@@ -34,7 +34,7 @@ CYAN = (70, 230, 230)
 SKILL_COLORS = {
     "heal": GREEN, "power": RED, "speed": CYAN, "Smash Ball": YELLOW,
     "Power": RED, "Rainbless": GREEN, "Speed": CYAN,
-    "Giant": (190, 145, 240), "Haste": (200, 115, 255),
+    "Giant": (190, 145, 240), "Haste": (200, 115, 255), "Booom": (255, 150, 55),
 }
 
 def set_match_geometry(doubles):
@@ -199,7 +199,8 @@ def cycle_doubles_roles(assignments, index, direction):
 def apply_online_snapshot(players, ball, state):
   ball_fields = ("x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
                  "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
-                 "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups", "zone_hold_time")
+                 "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups", "zone_hold_time",
+                 "booom_owner", "booom_stacks", "booom_blast")
   for player, data in zip(players, state.get("players", [])):
     if isinstance(data, list):
       if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 6:
@@ -291,6 +292,8 @@ def interpolate_online_state(players, ball, snapshots, local_pid, now, delay_tic
 
 
 def predict_online_player(player, move, dt):
+  if player.booom_flinch_timer > 0:
+    return
   if player.dash_timer > 0:
     return  # The server controls the dash direction and timing.
   dx, dy = move
@@ -469,6 +472,87 @@ def draw_power_ball_effect(screen, ball, players, elapsed):
                      (round(x), round(y)), outer, 3)
     pygame.draw.circle(effect, (255, 215, 130, 210), (round(x), round(y)), 2)
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
+
+
+def draw_booom_blast(screen, blast):
+  if blast is None:
+    return
+  x, y, radius, remaining = blast
+  progress = max(0.0, min(1.0, 1.0 - remaining / BOOOM_BLAST_DURATION))
+  fade = 1.0 - progress
+  blast_rect = pygame.Rect(round(x - radius), round(y - radius),
+                           math.ceil(radius * 2) + 1, math.ceil(radius * 2) + 1)
+  clipped = blast_rect.clip(screen.get_rect())
+  if clipped.width > 0 and clipped.height > 0:
+    # Blur only the small area covered by the blast, then mask it to a circle.
+    source = screen.subsurface(clipped)
+    small = pygame.transform.smoothscale(source, (max(1, clipped.width // 8), max(1, clipped.height // 8)))
+    blurred = pygame.transform.smoothscale(small, clipped.size).convert_alpha()
+    mask = pygame.Surface(clipped.size, pygame.SRCALPHA)
+    center = (round(x) - clipped.x, round(y) - clipped.y)
+    pygame.draw.circle(mask, (255, 255, 255, round(210 * fade)), center, round(radius))
+    blurred.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(blurred, clipped.topleft)
+    smoke = pygame.Surface(clipped.size, pygame.SRCALPHA)
+    pygame.draw.circle(smoke, (12, 10, 12, round(150 * fade)), center, round(radius))
+    for index in range(8):
+      angle = index * math.tau / 8 + 0.3
+      puff = (round(center[0] + math.cos(angle) * radius * 0.65),
+              round(center[1] + math.sin(angle) * radius * 0.65))
+      pygame.draw.circle(smoke, (25, 20, 20, round(175 * fade)), puff, max(1, round(radius * 0.3)))
+    screen.blit(smoke, clipped.topleft)
+  margin = math.ceil(radius * 1.25) + 8
+  effect = pygame.Surface((margin * 2 + 1, margin * 2 + 1), pygame.SRCALPHA)
+  center = (margin, margin)
+  # The faint outer boundary shows the actual damage radius throughout the effect.
+  pygame.draw.circle(effect, (255, 130, 45, round(70 * fade)), center, round(radius), 2)
+  expanding = max(1, round(radius * (1.0 - (1.0 - progress) ** 3)))
+  pygame.draw.circle(effect, (255, 85, 20, round(220 * fade)), center, expanding)
+  pygame.draw.circle(effect, (255, 185, 45, round(240 * fade)), center, max(1, round(expanding * 0.7)))
+  pygame.draw.circle(effect, (255, 245, 185, round(255 * fade)), center, max(1, round(expanding * 0.38)))
+  pygame.draw.circle(effect, (255, 220, 115, round(210 * fade)), center, expanding, 3)
+  for index in range(12):
+    angle = index * math.tau / 12 + 0.15
+    distance = radius * (0.3 + 0.75 * progress) * (0.85 + 0.15 * (index % 3))
+    length = radius * 0.12 * fade + 3
+    start = (round(margin + math.cos(angle) * distance), round(margin + math.sin(angle) * distance))
+    end = (round(start[0] + math.cos(angle) * length), round(start[1] + math.sin(angle) * length))
+    pygame.draw.line(effect, (255, 220, 115, round(230 * fade)), start, end, 2)
+  screen.blit(effect, (round(x) - margin, round(y) - margin))
+
+
+def draw_booom_bomb(screen, ball, elapsed, font):
+  if ball.booom_owner is None:
+    return
+  x, y = round(ball.x), round(ball.y)
+  radius = ball.radius
+  pulse = 0.5 + 0.5 * math.sin(elapsed * 11.0)
+  pygame.draw.circle(screen, (255, round(100 + 100 * pulse), 30), (x, y), radius + 8, 4)
+  pygame.draw.circle(screen, (85, 35, 25), (x, y), max(5, round(radius * 0.55)))
+  pygame.draw.circle(screen, (255, 110, 35), (x, y), max(5, round(radius * 0.55)), 2)
+  label = font.render(str(ball.booom_stacks), True, (255, 245, 190))
+  screen.blit(label, label.get_rect(center=(x, y)))
+  fuse_start = (x + radius // 3, y - radius // 2)
+  fuse_end = (x + radius // 2 + 4, y - radius - 5)
+  pygame.draw.line(screen, (85, 45, 30), fuse_start, fuse_end, 4)
+  pygame.draw.circle(screen, (255, 235, 110), fuse_end, 3 + round(pulse * 2))
+  for dx, dy in ((-7, -3), (7, -3), (0, -8)):
+    pygame.draw.line(screen, (255, 155, 35), fuse_end,
+                     (fuse_end[0] + dx, fuse_end[1] + dy), 2)
+
+
+def draw_booom_stacks(screen, center_x, top, stacks, size=6):
+  count = max(0, min(BOOOM_MAX_STACKS, stacks))
+  spacing = size * 2 + 5
+  for index in range(count):
+    x = round(center_x + (index - (count - 1) / 2) * spacing)
+    y = round(top - size - 3)
+    pygame.draw.line(screen, (125, 85, 50), (x, y - size + 1),
+                     (x + size // 2, y - size - 3), 2)
+    pygame.draw.circle(screen, (255, 215, 95), (x + size // 2, y - size - 3), 2)
+    pygame.draw.circle(screen, (85, 50, 38), (x, y), size)
+    pygame.draw.circle(screen, (235, 145, 65), (x, y), size, 2)
+    pygame.draw.circle(screen, (255, 205, 115), (x - 2, y - 2), 1)
 
 
 def draw_special_effect(screen, player, elapsed):
@@ -1953,6 +2037,9 @@ async def main():
       else:
         pygame.draw.circle(screen, WHITE, b_pos, ball.radius)
 
+    draw_booom_bomb(screen, ball, match_elapsed, font_s)
+    draw_booom_blast(screen, ball.booom_blast)
+
     # 上部UI
     def draw_player_hud(p, base_x, align_right=False):
       bar_w = 260
@@ -2075,6 +2162,9 @@ async def main():
         x = start_x + i * (card_w + gap)
         sk = p.slots[i]
         cd = p.slot_cooldowns[i] if p.fixed_team and i < 3 else p.skill_cooldown
+        remote_ready = (p.fixed_team and i == 2 and sk == "Booom"
+                        and ball.booom_owner == p.pid
+                        and cd <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY)
 
         if sk and card_imgs.get(sk):
           screen.blit(card_imgs[sk], (x, y))
@@ -2102,6 +2192,8 @@ async def main():
         screen.blit(k_txt, (x + 6, y + 4))
         skill_label = (f"Haste {'2' if p.haste_rift is not None and cd <= 0 else '1'}"
                        if sk == "Haste" and i == 2 else sk if sk else "-")
+        if sk == "Booom" and i == 2:
+          skill_label = "DETONATE!" if remote_ready else f"Booom {p.booom_stacks}/3"
         n_txt = font_s.render(skill_label, True, label_color)
         screen.blit(n_txt, (x + 8, y + 32))
 
@@ -2119,7 +2211,7 @@ async def main():
             pygame.draw.polygon(screen, WHITE, points, 1)
 
         exhausted = p.fixed_team and i < 2 and not p.has_basic_uses(i)
-        if (cd > 0 and sk != "Smash Ball") or exhausted:
+        if (cd > 0 and sk != "Smash Ball" and not remote_ready) or exhausted:
           overlay = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
           overlay.fill((0, 0, 0, 170))
           screen.blit(overlay, (x, y))
@@ -2127,6 +2219,8 @@ async def main():
               "OUT" if exhausted else f"{cd:.1f}s", True, WHITE)
           screen.blit(cd_txt, (x + card_w // 2 -
                       cd_txt.get_width() // 2, y + 28))
+        if p.fixed_team and sk == "Booom" and i == 2:
+          draw_booom_stacks(screen, x + card_w // 2, y, p.booom_stacks)
 
     if doubles_mode and online_client is None and len(extra_players) == 2:
       def draw_doubles_slots(player, x, y):
@@ -2146,17 +2240,23 @@ async def main():
           screen.blit(key, (rect.x + 4, rect.y + 2))
           skill_label = (f"Haste {'2' if player.haste_rift is not None and player.slot_cooldowns[2] <= 0 else '1'}"
                          if skill == "Haste" and index == 2 else skill)
+          remote_ready = (skill == "Booom" and index == 2 and ball.booom_owner == player.pid
+                          and player.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY)
+          if remote_ready:
+            skill_label = "BOOM!"
           text = font_s.render(skill_label, True, text_color)
           screen.blit(text, (rect.x + 4, rect.y + 24))
           cooldown = player.slot_cooldowns[index]
           exhausted = index < 2 and not player.has_basic_uses(index)
-          if cooldown > 0 or exhausted:
+          if (cooldown > 0 and not remote_ready) or exhausted:
             shade = pygame.Surface(rect.size, pygame.SRCALPHA)
             shade.fill((0, 0, 0, 170))
             screen.blit(shade, rect.topleft)
             cd_text = font_m.render(
                 "OUT" if exhausted else f"{cooldown:.1f}s", True, WHITE)
             screen.blit(cd_text, cd_text.get_rect(center=rect.center))
+          if skill == "Booom" and index == 2:
+            draw_booom_stacks(screen, rect.centerx, rect.top, player.booom_stacks, size=4)
       draw_doubles_slots(p1, FIELD_LEFT, FIELD_BOTTOM + 5)
       draw_doubles_slots(extra_players[0], FIELD_LEFT, FIELD_BOTTOM + 60)
       draw_doubles_slots(p2, 665, FIELD_BOTTOM + 5)
@@ -2408,6 +2508,7 @@ async def main():
           "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
           "Haste": (f"Smash damage +{HASTE_MAG_BONUS} / 4s", "Set rift; after 3s return and launch a slash"),
+          "Booom": ("Enemy ST recovery delay x1.5 / 4s", "1 charge +1/4s; press again after 1s to detonate"),
       }
       if use_jp:
         descriptions = {
@@ -2416,6 +2517,7 @@ async def main():
             "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
             "Haste": (f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒", "裂け目を設置、3秒後に帰還して斬撃"),
+            "Booom": ("相手のST回復待機1.5倍 / 4秒", "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆"),
         }
       single_setup = online_mode or p2_is_cpu
       for player_index in range(1 if single_setup else 2):

@@ -74,6 +74,18 @@ SMASH_COOLDOWN = 1.0
 HEAL_AMOUNT = 40
 POWER_ATK_BONUS = 19
 BASIC_POWER_ATK_BONUS = 8
+BOOOM_MAX_STACKS = 3
+BOOOM_STACK_INTERVAL = 4.0
+BOOOM_REMOTE_DELAY = 1.0
+BOOOM_BASIC_DURATION = 4.0
+BOOOM_BLAST_RADIUS_PER_STACK = PLAYER_RADIUS * 1.5
+BOOOM_CASTLE_ATK_RATIO_PER_STACK = 1 / 3
+BOOOM_STAMINA_DAMAGE_PER_STACK = 5.0
+BOOOM_MAX_KNOCKBACK = 60.0
+BOOOM_STACK_EFFECT_RATIO = (0.0, 0.6, 0.8, 1.0)
+BOOOM_MAX_STACK_BLAST_MULTIPLIER = 1.25
+BOOOM_FLINCH_DURATION = 0.5
+BOOOM_BLAST_DURATION = 0.4
 POWER_DURATION = 4.0
 HASTE_MAG_BONUS = 18
 HASTE_BASIC_DURATION = 4.0
@@ -113,7 +125,7 @@ def set_match_geometry(doubles):
   FIELD_BOTTOM = DOUBLES_FIELD_BOTTOM if doubles else BASE_FIELD_BOTTOM
 
 
-CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste")
+CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom")
 FIXED_COOLDOWNS = (8.0, 8.0, 14.0)
 
 
@@ -212,6 +224,13 @@ class Player:
     self.haste_warp_trail = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
+    self.booom_stacks = 1 if self.fixed_team and self.fixed_team[2] == "Booom" else 0
+    self.booom_charge = 0.0
+    self.booom_debuff_timer = 0.0
+    self.booom_forced_delay = 0.0
+    self.booom_flinch_timer = 0.0
+    self.booom_knockback_x = 0.0
+    self.booom_knockback_y = 0.0
 
     # ステータス
     self.hp = MAX_HP
@@ -354,7 +373,22 @@ class Player:
       heal_dt = min(dt, self.heal_timer)
       self.restore_hp(HEAL_AMOUNT * heal_dt / 5.0)
       self.heal_timer = max(0.0, self.heal_timer - dt)
+    old_special_cooldown = self.slot_cooldowns[2]
     self.slot_cooldowns = [max(0.0, cd - dt) for cd in self.slot_cooldowns]
+    if self.fixed_team and self.fixed_team[2] == "Booom" and self.booom_stacks < BOOOM_MAX_STACKS:
+      if old_special_cooldown > 0 and self.slot_cooldowns[2] == 0:
+        self.booom_stacks = max(1, self.booom_stacks)
+      self.booom_charge += max(0.0, dt - old_special_cooldown)
+      while self.booom_charge >= BOOOM_STACK_INTERVAL and self.booom_stacks < BOOOM_MAX_STACKS:
+        self.booom_charge -= BOOOM_STACK_INTERVAL
+        self.booom_stacks += 1
+      if self.booom_stacks == BOOOM_MAX_STACKS:
+        self.booom_charge = 0.0
+    self.booom_debuff_timer = max(0.0, self.booom_debuff_timer - dt)
+    forced_delay = self.booom_forced_delay
+    self.booom_forced_delay = max(0.0, forced_delay - dt)
+    flinch = self.booom_flinch_timer
+    self.booom_flinch_timer = max(0.0, flinch - dt)
     if self.skill_cooldown > 0:
       self.skill_cooldown = max(0.0, self.skill_cooldown - dt)
     if self.sp_flash_timer > 0:
@@ -365,8 +399,7 @@ class Player:
         self._update_doubles_formation(dt, ball)
       self._cpu_update_skills(dt, ball)
 
-    regen_dt = dt if self.giant_timer > 0 else max(
-        0.0, dt - self.stamina_regen_delay)
+    regen_dt = max(0.0, dt - max(forced_delay, 0.0 if self.giant_timer > 0 else self.stamina_regen_delay))
     self.stamina_regen_delay = max(0.0, self.stamina_regen_delay - dt)
     if self.is_broken:
       self.break_timer -= dt
@@ -404,9 +437,14 @@ class Player:
 
     self.move_input = (dx, dy)
 
-    if self.is_broken:
+    self.x += self.booom_knockback_x
+    self.y += self.booom_knockback_y
+    self.booom_knockback_x = self.booom_knockback_y = 0.0
+
+    if self.is_broken or flinch > 0:
       self.dash_timer = 0.0
-    dash_dt = min(dt, self.dash_timer)
+    movement_dt = max(0.0, dt - flinch)
+    dash_dt = min(movement_dt, self.dash_timer)
     if dash_dt > 0:
       self.x += self.dash_direction[0] * DASH_DISTANCE * \
           self.scale / DASH_DURATION * dash_dt
@@ -420,8 +458,8 @@ class Player:
       if length > max_length:
         dx *= max_length / length
         dy *= max_length / length
-      self.x += dx * self.current_speed * dt
-      self.y += dy * self.current_speed * dt
+      self.x += dx * self.current_speed * movement_dt
+      self.y += dy * self.current_speed * movement_dt
 
     base_radius = PLAYER_RADIUS * self.scale
     self.y = max(FIELD_TOP + base_radius,
@@ -629,6 +667,8 @@ class Player:
           choices.append((4.5 if self.haste_rift is None else 6.0, index))
         elif index < 2 and self.sp >= MAX_SP * 0.75 and self.haste_mag_timer <= 0:
           choices.append((6.0, index))
+      elif skill == "Booom" and threat and (index < 2 or (self.booom_stacks > 0 and ball.booom_owner is None)):
+        choices.append((5.0, index))
     if choices:
       _, best = max((priority + random.uniform(-0.35, 0.35), index)
                     for priority, index in choices)
@@ -667,7 +707,7 @@ class Player:
     return "heal"
 
   def use_skill(self, slot_idx, ball):
-    if slot_idx < 0 or slot_idx >= 4:
+    if self.booom_flinch_timer > 0 or slot_idx < 0 or slot_idx >= 4:
       return
 
     skill = self.slots[slot_idx]
@@ -675,6 +715,10 @@ class Player:
       return
 
     if self.fixed_team and slot_idx < 3:
+      if slot_idx == 2 and skill == "Booom" and ball.booom_owner == self.pid:
+        if not self.is_broken and self.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY:
+          ball.booom_remote_requested = True
+        return
       if self.is_broken or self.slot_cooldowns[slot_idx] > 0:
         return
       if slot_idx < 2 and not self.has_basic_uses(slot_idx):
@@ -725,6 +769,17 @@ class Player:
           self.haste_slash = [self.x, self.y, HASTE_SLASH_LIFETIME, False]
           self.slot_cooldowns[2] = HASTE_SPECIAL_COOLDOWN
           return
+      elif skill == "Booom":
+        if special:
+          if self.booom_stacks == 0 or ball.booom_owner is not None:
+            return
+          ball.booom_owner = self.pid
+          ball.booom_side = self.side
+          ball.booom_stacks = self.booom_stacks
+          self.booom_stacks = 0
+          self.booom_charge = 0.0
+        else:
+          ball.booom_basic_events.append(self.side)
       if special:
         self.slot_cooldowns[2] = FIXED_COOLDOWNS[2]
       else:
@@ -812,6 +867,12 @@ class Ball:
     self.last_touch_pid = None
     self.haste_boost = 0.0
     self.haste_distance = 0.0
+    self.booom_owner = None
+    self.booom_side = None
+    self.booom_stacks = 0
+    self.booom_basic_events = []
+    self.booom_blast = None
+    self.booom_remote_requested = False
 
   @property
   def is_smashed(self):
@@ -888,6 +949,18 @@ class Ball:
     self.advance_damage_popups(dt)
     self.elapsed += dt
     players = (p1, p2, *extra_players)
+    if self.booom_blast is not None:
+      self.booom_blast[3] -= dt
+      if self.booom_blast[3] <= 0:
+        self.booom_blast = None
+    if self.booom_remote_requested:
+      self.booom_remote_requested = False
+      self.detonate_booom(players)
+    for side in self.booom_basic_events:
+      for player in players:
+        if player.side != side:
+          player.booom_debuff_timer = BOOOM_BASIC_DURATION
+    self.booom_basic_events.clear()
     for player in players:
       self.aura_timers.setdefault(player.pid, 0.0)
       self.aura_locked.setdefault(player.pid, False)
@@ -996,8 +1069,11 @@ class Ball:
           self.aura_locked[p.pid] = False
           continue
 
+        if self.booom_owner is not None and p.side != self.booom_side:
+          self.detonate_booom(players)
+
         p.stamina_regen_delay = STAMINA_REGEN_DELAY * \
-            (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0)
+            (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0) * (1.5 if p.booom_debuff_timer > 0 else 1.0)
         self.clear_haste_boost()
         if not self.in_aura[p.pid]:
           self.in_aura[p.pid] = True
@@ -1062,6 +1138,7 @@ class Ball:
           self.y = py + ny * (core_dist + 0.01)
 
       if self.x - self.radius <= FIELD_LEFT:
+        self.detonate_booom(players)
         self.x = FIELD_LEFT + self.radius
         self.vx = abs(self.vx)
         attacker = next((p for p in players if p.pid ==
@@ -1072,6 +1149,7 @@ class Ball:
         self.curve_rate = 0.0
         self.rubbing = {p.pid: 0.0 for p in players}
       elif self.x + self.radius >= FIELD_RIGHT:
+        self.detonate_booom(players)
         self.x = FIELD_RIGHT - self.radius
         self.vx = -abs(self.vx)
         attacker = next((p for p in players if p.pid ==
@@ -1083,6 +1161,39 @@ class Ball:
         self.rubbing = {p.pid: 0.0 for p in players}
 
       self.advance_zone_corrosion(step_dt, p1, p2)
+
+  def detonate_booom(self, players):
+    if self.booom_owner is None:
+      return
+    stacks, side, owner = self.booom_stacks, self.booom_side, self.booom_owner
+    ratio = BOOOM_STACK_EFFECT_RATIO[stacks]
+    radius = BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS * ratio * self.scale
+    if stacks == BOOOM_MAX_STACKS:
+      radius *= BOOOM_MAX_STACK_BLAST_MULTIPLIER
+    self.booom_owner = self.booom_side = None
+    self.booom_stacks = 0
+    self.booom_remote_requested = False
+    self.booom_blast = [self.x, self.y, radius, BOOOM_BLAST_DURATION]
+    for player in players:
+      if player.side == side:
+        continue
+      dx, dy = player.x - self.x, player.y - self.y
+      distance = math.hypot(dx, dy)
+      if distance <= radius + player.radius:
+        player.consume_stamina(BOOOM_STAMINA_DAMAGE_PER_STACK * BOOOM_MAX_STACKS * ratio)
+        player.booom_forced_delay = max(player.booom_forced_delay, STAMINA_REGEN_DELAY * 2)
+        player.booom_flinch_timer = max(player.booom_flinch_timer, BOOOM_FLINCH_DURATION)
+        nx, ny = (dx / distance, dy / distance) if distance else ((1.0 if side == 1 else -1.0), 0.0)
+        player.booom_knockback_x += nx * BOOOM_MAX_KNOCKBACK * ratio * self.scale
+        player.booom_knockback_y += ny * BOOOM_MAX_KNOCKBACK * ratio * self.scale
+    castle_x = FIELD_RIGHT if side == 1 else FIELD_LEFT
+    target = next((p for p in players if p.side != side), None)
+    attacker = next((p for p in players if p.pid == owner), None)
+    if target is not None and attacker is not None and abs(castle_x - self.x) <= radius:
+      damage = target.absorb_damage(math.ceil(attacker.current_atk * BOOOM_CASTLE_ATK_RATIO_PER_STACK * BOOOM_MAX_STACKS * ratio))
+      if damage > 0 and target.hp > 0:
+        self.damage_popups.append([castle_x - 80 if side == 1 else castle_x + 80, self.y, damage, 0.0])
+      target.hp = max(0, target.hp - damage)
 
   def _damage_castle(self, target_player, attacker):
     if self.castle_damage_cooldowns[target_player.pid] > 0:
@@ -1135,7 +1246,7 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields",
     "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail",
-    "max_hp", "corrosion_flash")
+    "max_hp", "corrosion_flash", "booom_stacks", "booom_flinch_timer")
 
 __all__ = [
     name for name, value in globals().items()
