@@ -393,7 +393,7 @@ class GameServer:
       return
 
     if message.type == MessageType.INPUT:
-      if room.get("phase") in ("finished", "lobby"):
+      if room.get("phase") in ("finished", "lobby", "paused"):
         client["last_seen"] = now
         return
       client["last_seen"] = now

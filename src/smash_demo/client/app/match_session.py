@@ -362,6 +362,8 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
         app_state.state = "title"
         app_state.menu_stage, app_state.menu_cursor = "mode", 0
   elif kind == "snapshot":
+    if app_state.state == "paused" or client.phase == "paused":
+      return
     snapshot = packet.get("state", {})
     if (
         isinstance(snapshot, dict)
@@ -488,7 +490,7 @@ def step_online_session(
     if (
         app_state.online_client is not None
         and app_state.online_client.phase == "playing"
-        and app_state.state in ("playing", "paused")
+        and app_state.state == "playing"
     ):
       client = app_state.online_client
       local_pid = client.pid if client.role == "player" else None
