@@ -3,7 +3,9 @@
 
 class KeyConfig:
   DEFAULT_CONTROLLER_BINDINGS = (0, 1, 2, 5)
-  CONTROLLER_BUTTON_NAMES = ("X", "Y", "B", "LB", "RB", "RT", "LT")
+  CONTROLLER_BUTTON_NAMES = ("X", "Y", "B", "LB", "RB", "RT", "LT",
+                             "A", "D-pad Up", "D-pad Down", "D-pad Left",
+                             "D-pad Right")
   ACTION_NAMES_JP = ("基礎スキル1", "基礎スキル2", "特殊スキル", "スマッシュ")
   ACTION_NAMES_EN = ("Basic skill 1", "Basic skill 2", "Special skill", "Smash")
 
@@ -38,9 +40,11 @@ class KeyConfig:
       self.keyboard_selection = max(0, self.keyboard_selection - 1)
       self.controller_selections[0] = self.keyboard_selection
     elif key in (pygame.K_DOWN, pygame.K_s):
-      self.keyboard_selection = min(3, self.keyboard_selection + 1)
+      self.keyboard_selection = min(4, self.keyboard_selection + 1)
       self.controller_selections[0] = self.keyboard_selection
     elif key in (pygame.K_RETURN, pygame.K_SPACE):
+      if self.keyboard_selection == 4:
+        return "back"
       self.keyboard_waiting = True
     elif key == pygame.K_ESCAPE:
       return "back"
@@ -52,13 +56,13 @@ class KeyConfig:
 
   def handle_controller_input(self, player_index, device_id, data, direction,
                               repeated, move_menu_cursor):
-    if direction:
+    if direction and not self.controller_waiting[player_index]:
       self.controller_selections[player_index] = move_menu_cursor(
-          self.controller_selections[player_index], 4, direction, repeated)
+          self.controller_selections[player_index], 5, direction, repeated)
     bindings = self.controller_skill_bindings.setdefault(
         device_id, list(self.DEFAULT_CONTROLLER_BINDINGS))
     if self.controller_waiting[player_index]:
-      pressed = next((index for index, down in enumerate(data["skill_edges"])
+      pressed = next((index for index, down in enumerate(data["binding_edges"])
                       if down), None)
       if pressed is not None:
         action_index = self.controller_selections[player_index]
@@ -68,19 +72,18 @@ class KeyConfig:
           bindings[other] = old_binding
         bindings[action_index] = pressed
         self.controller_waiting[player_index] = False
+    elif data["confirm_edge"] and self.controller_selections[player_index] == 4:
+      return "back"
     elif data["confirm_edge"]:
       self.controller_waiting[player_index] = True
+    return "handled"
 
   def controller_action_edges(self, device_id, data):
-    buttons = list(data["skill_edges"])
-    if len(buttons) > 5:
-      buttons[5] = buttons[5] or data["confirm_edge"]
+    buttons = list(data["binding_edges"])
     return self._buttons_to_actions(device_id, buttons)
 
   def controller_actions_down(self, device_id, data):
-    buttons = list(data["skills"])
-    if len(buttons) > 5:
-      buttons[5] = buttons[5] or data["confirm"]
+    buttons = list(data["binding_buttons"])
     return self._buttons_to_actions(device_id, buttons)
 
   def _buttons_to_actions(self, device_id, buttons):
@@ -119,22 +122,32 @@ class KeyConfig:
                   height // 2 - 250)))
       bindings = self.controller_skill_bindings.get(
           device_id, self.DEFAULT_CONTROLLER_BINDINGS)
-      for action_index, label in enumerate(action_names):
-        rect = pygame.Rect(column_x[controller_index],
-                           card_top + action_index * 94, column_width, 82)
+      for action_index in range(5):
+        is_done = action_index == 4
+        label = ("決定" if use_jp else "Done") if is_done else action_names[action_index]
+        button_width = column_width // 4 if is_done else column_width
+        button_x = column_x[controller_index] + (column_width - button_width) // 2
+        rect = pygame.Rect(button_x, card_top + action_index * 94,
+                           button_width, 82)
         selected = action_index == self.controller_selections[controller_index]
         pygame.draw.rect(screen, (65, 88, 112) if selected else panel_bg,
                          rect, border_radius=8)
         pygame.draw.rect(screen, cyan if selected else gray, rect, 2,
                          border_radius=8)
-        button_name = self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
+        button_name = "" if is_done else self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
         waiting = self.controller_waiting[controller_index] or (
             controller_index == 0 and self.keyboard_waiting
             and action_index == self.keyboard_selection)
         suffix = ("（ボタンを押してください）" if use_jp else " (Press a button)") if waiting and selected else ""
-        action_text = font_m.render(f"{label} / {button_name}{suffix}", True, white)
-        screen.blit(action_text, action_text.get_rect(
-            midleft=(rect.x + 16, rect.y + 26)))
+        button_text = f"{label}{'' if is_done else ' / ' + button_name}{suffix}"
+        action_text = font_m.render(button_text, True, white)
+        if is_done:
+          screen.blit(action_text, action_text.get_rect(center=rect.center))
+        else:
+          screen.blit(action_text, action_text.get_rect(
+              midleft=(rect.x + 16, rect.y + 26)))
+        if is_done:
+          continue
         key_name = pygame.key.name(self.keyboard_skill_keys[action_index]).upper()
         key_label = "キーボード" if use_jp else "Keyboard"
         keyboard_text = font_s.render(f"{key_label}: {key_name}", True, yellow)

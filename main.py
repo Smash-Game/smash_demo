@@ -645,6 +645,12 @@ class ControllerManager:
                 controller.get_axis(pygame.CONTROLLER_AXIS_TRIGGERLEFT) > 16384,
             ],
             "confirm": bool(controller.get_button(pygame.CONTROLLER_BUTTON_A)),
+            "dpad": [
+                bool(controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_UP)),
+                bool(controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_DOWN)),
+                bool(controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_LEFT)),
+                bool(controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_RIGHT)),
+            ],
             "options": bool(controller.get_button(pygame.CONTROLLER_BUTTON_START)),
             "guide": bool(controller.get_button(pygame.CONTROLLER_BUTTON_GUIDE)),
             "vertical": -1 if y < -0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_UP) else 1 if y > 0.5 or controller.get_button(pygame.CONTROLLER_BUTTON_DPAD_DOWN) else 0,
@@ -656,6 +662,10 @@ class ControllerManager:
       previous = self.previous.get(device_id, {})
       current["skill_edges"] = [pressed and not old for pressed, old in zip(
           current["skills"], previous.get("skills", [False] * len(current["skills"]))) ]
+      current["binding_buttons"] = current["skills"] + [current["confirm"]] + current["dpad"]
+      current["binding_edges"] = [pressed and not old for pressed, old in zip(
+          current["binding_buttons"], previous.get(
+              "binding_buttons", [False] * len(current["binding_buttons"]))) ]
       current["back_chord"] = current["skills"][5] and current["skills"][6]
       current["back_chord_edge"] = current["back_chord"] and not previous.get("back_chord", False)
       for name in ("confirm", "options", "guide"):
@@ -1412,7 +1422,9 @@ async def main():
         original_state = state
         if state == "username":
           continue
-        if data["skill_edges"][2] and state != "playing":
+        if (data["skill_edges"][2] and state != "playing"
+            and not (state == "keybinds"
+                     and key_config.controller_waiting[player_index])):
           if state == "paused":
             state = "playing"
           elif state == "room_lobby":
@@ -1452,8 +1464,10 @@ async def main():
             else:
               back_to_title()
         elif state == "keybinds":
-          key_config.handle_controller_input(
-              player_index, device_id, data, direction, repeated, move_menu_cursor)
+          if key_config.handle_controller_input(
+              player_index, device_id, data, direction, repeated,
+              move_menu_cursor) == "back":
+            state = "options"
         elif state == "paused":
           if direction:
             pause_selection = move_menu_cursor(pause_selection, 4 if online_client is not None else 5, direction, repeated)
