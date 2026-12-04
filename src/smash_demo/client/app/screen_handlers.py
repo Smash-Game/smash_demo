@@ -313,8 +313,11 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           leave_online_session(app_state)
           app_state.state, app_state.menu_cursor = "title", 0
     elif key == pygame_mod.K_ESCAPE:
-      app_state.lobby_leave_confirm = True
-      app_state.lobby_leave_selection = 1
+      if app_state.online_client is not None:
+        app_state.lobby_leave_confirm = True
+        app_state.lobby_leave_selection = 1
+      else:
+        back_one_step(app_state, assets, pygame_mod)
     elif app_state.online_client and app_state.online_client.phase == "lobby":
       if key in (pygame_mod.K_UP, pygame_mod.K_w) and app_state.online_client.roster:
         app_state.lobby_cursor = (app_state.lobby_cursor - 1) % len(
@@ -345,7 +348,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           app_state.setup_ready = [False, False]
           app_state.state, app_state.menu_cursor = "title", 0
       return
-    if app_state.online_mode and app_state.setup_ready[0] and key == pygame_mod.K_ESCAPE:
+    if app_state.online_client is not None and key == pygame_mod.K_ESCAPE:
       app_state.lobby_leave_confirm = True
       app_state.lobby_leave_selection = 1
       return
@@ -376,6 +379,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       _cycle_character(app_state, key_player, app_state.setup_slots[key_player], 1)
     elif key == pygame_mod.K_TAB and not app_state.online_mode and not app_state.p2_is_cpu:
       app_state.setup_player = 1 - app_state.setup_player
+    elif key == pygame_mod.K_ESCAPE:
+      back_one_step(app_state, assets, pygame_mod)
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
       app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
       if app_state.setup_ready[key_player] and app_state.online_mode:
@@ -450,8 +455,15 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         if key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
           activate_online_gameover_choice(app_state, use_jp)
         elif key == pygame_mod.K_ESCAPE:
+          app_state.lobby_leave_confirm = True
+          app_state.lobby_leave_selection = 1
+      elif key == pygame_mod.K_ESCAPE and app_state.lobby_leave_confirm:
+        app_state.lobby_leave_confirm = False
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE) and app_state.lobby_leave_confirm:
+        app_state.lobby_leave_confirm = False
+        if app_state.lobby_leave_selection == 0:
           leave_online_session(app_state)
-          app_state.state = "room_menu"
+          app_state.state, app_state.menu_cursor = "title", 0
     elif key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.gameover_selection = max(0, app_state.gameover_selection - 1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
@@ -502,12 +514,12 @@ def handle_controller_inputs(
         else:
           app_state.lobby_leave_confirm = True
           app_state.lobby_leave_selection = 1
-      elif (
-          app_state.state == "gameover"
-          and app_state.online_client is not None
-          and time.monotonic() - app_state.online_gameover_entered_at < 0.4
-      ):
-        pass
+      elif app_state.state == "gameover" and app_state.online_client is not None:
+        if time.monotonic() - app_state.online_gameover_entered_at < 0.4:
+          pass
+        else:
+          app_state.lobby_leave_confirm = True
+          app_state.lobby_leave_selection = 1
       else:
         back_one_step(app_state, assets, pygame_mod)
     elif data["options_edge"] and app_state.state in (
@@ -574,12 +586,25 @@ def handle_controller_inputs(
         ):
           activate_online_gameover_choice(app_state, use_jp)
       else:
-        if direction:
-          app_state.gameover_selection = move_menu_cursor(
-              app_state.gameover_selection, 4, direction, repeated
-          )
-        if data["confirm_edge"]:
-          activate_gameover_choice(app_state, assets, pygame_mod)
+        if app_state.lobby_leave_confirm:
+          if direction or horizontal:
+            app_state.lobby_leave_selection = move_menu_cursor(
+                app_state.lobby_leave_selection, 2, direction or horizontal, repeated
+            )
+          if data["confirm_edge"]:
+            app_state.lobby_leave_confirm = False
+            if app_state.lobby_leave_selection == 0:
+              leave_online_session(app_state)
+              app_state.state, app_state.menu_cursor = "title", 0
+          elif data["skill_edges"][2]:
+            app_state.lobby_leave_confirm = False
+        else:
+          if direction:
+            app_state.gameover_selection = move_menu_cursor(
+                app_state.gameover_selection, 4, direction, repeated
+            )
+          if data["confirm_edge"]:
+            activate_gameover_choice(app_state, assets, pygame_mod)
     elif app_state.state == "doubles_setup":
       if direction:
         app_state.doubles_cursor = move_menu_cursor(
@@ -662,7 +687,7 @@ def handle_controller_inputs(
         elif data["skill_edges"][2]:
           app_state.lobby_leave_confirm = False
         continue
-      if app_state.online_mode and app_state.setup_ready[0] and data["skill_edges"][2]:
+      if app_state.online_client is not None and data["skill_edges"][2]:
         app_state.lobby_leave_confirm = True
         app_state.lobby_leave_selection = 1
         continue
