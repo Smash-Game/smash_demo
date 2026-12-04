@@ -614,6 +614,41 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   )
   cooldown_text = assets.font_s.render(cooldown_hint, True, YELLOW)
   screen.blit(cooldown_text, cooldown_text.get_rect(center=(cx, 620)))
+  
+  if app_state.lobby_leave_confirm:
+    modal_bg = _make_overlay(pygame_mod, geom, 170)
+    screen.blit(modal_bg, (0, 0))
+    modal_rect = pygame_mod.Rect(cx - 270, cy - 110, 540, 220)
+    pygame_mod.draw.rect(screen, PANEL_BG, modal_rect, border_radius=12)
+    pygame_mod.draw.rect(screen, CYAN, modal_rect, 2, border_radius=12)
+    question = (
+        "本当にルームから退出しますか？" if assets.use_jp else "Really leave this room?"
+    )
+    q_txt = assets.font_m.render(question, True, WHITE)
+    screen.blit(q_txt, q_txt.get_rect(center=(cx, cy - 50)))
+    for index, (_, label) in enumerate(lobby_leave_choices(assets.use_jp)):
+      btn_rect = pygame_mod.Rect(cx - 210 + index * 220, cy + 5, 200, 48)
+      selected = index == app_state.lobby_leave_selection
+      pygame_mod.draw.rect(
+          screen,
+          (85, 105, 135) if selected else (30, 36, 48),
+          btn_rect,
+          border_radius=8,
+      )
+      pygame_mod.draw.rect(
+          screen, WHITE if selected else GRAY, btn_rect, 2, border_radius=8
+      )
+      btn_txt = assets.font_m.render(
+          label, True, WHITE if selected else (170, 175, 185)
+      )
+      screen.blit(btn_txt, btn_txt.get_rect(center=btn_rect.center))
+    modal_hint = (
+        "左右・上下: 選択 / Enter・下ボタン: 決定 / Esc・B: キャンセル"
+        if assets.use_jp
+        else "Move: Select / Enter or bottom: Confirm / Esc or B: Cancel"
+    )
+    m_hint_txt = assets.font_s.render(modal_hint, True, YELLOW)
+    screen.blit(m_hint_txt, m_hint_txt.get_rect(center=(cx, cy + 80)))
 
 
 def _draw_help_overlay(pygame_mod, screen, geom, _app_state, assets, _controllers) -> None:

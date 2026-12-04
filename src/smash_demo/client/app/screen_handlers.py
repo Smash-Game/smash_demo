@@ -331,8 +331,24 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     if key == pygame_mod.K_ESCAPE:
       back_one_step(app_state, assets, pygame_mod)
   elif st == "setup":
-    if app_state.online_mode and app_state.setup_ready[0] and key != pygame_mod.K_ESCAPE:
-      return
+    if app_state.online_mode and app_state.setup_ready[0]:
+      if key == pygame_mod.K_ESCAPE:
+        app_state.lobby_leave_confirm = True
+        app_state.lobby_leave_selection = 1
+      elif app_state.lobby_leave_confirm:
+        if key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_UP, pygame_mod.K_w):
+          app_state.lobby_leave_selection = (app_state.lobby_leave_selection - 1) % 2
+        elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_DOWN, pygame_mod.K_s):
+          app_state.lobby_leave_selection = (app_state.lobby_leave_selection + 1) % 2
+        elif key == pygame_mod.K_ESCAPE:
+          app_state.lobby_leave_confirm = False
+        elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+          app_state.lobby_leave_confirm = False
+          if app_state.lobby_leave_selection == 0:
+            app_state.setup_ready = [False, False]
+            app_state.state, app_state.menu_cursor = "title", 0
+      else:
+        return
     key_player = (
         1
         if not app_state.online_mode
@@ -636,6 +652,22 @@ def handle_controller_inputs(
         start_lobby_match(app_state, use_jp)
     elif app_state.state == "setup":
       if app_state.online_mode and app_state.setup_ready[0]:
+        if app_state.lobby_leave_confirm:
+          if direction or horizontal:
+            app_state.lobby_leave_selection = move_menu_cursor(
+                app_state.lobby_leave_selection, 2, direction or horizontal, repeated
+            )
+          if data["confirm_edge"]:
+            app_state.lobby_leave_confirm = False
+            if app_state.lobby_leave_selection == 0:
+              app_state.setup_ready = [False, False]
+              app_state.state, app_state.menu_cursor = "title", 0
+          elif data["skill_edges"][2]:
+            app_state.lobby_leave_confirm = False
+        else:
+          if data["skill_edges"][2]:
+            app_state.lobby_leave_confirm = True
+            app_state.lobby_leave_selection = 1
         continue
       if player_index == 1 and (app_state.online_mode or app_state.p2_is_cpu):
         continue
