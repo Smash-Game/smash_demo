@@ -156,6 +156,8 @@ class GameServer:
             "phase": room["phase"],
             "owner_member_id": owner["member_id"],
             "pause_owner_member_id": room.get("pause_owner_member_id"),
+            "pause_key_config_active": room.get("pause_key_config_active", False),
+            "pause_key_config_ready_member_ids": room.get("pause_key_config_ready_member_ids", []),
             "self_member_id": client["member_id"],
             "members": members,
             "last_result": room["last_result"],
@@ -341,6 +343,20 @@ class GameServer:
       )
       if message.type == MessageType.PAUSE:
         self._send_room_snapshots(room)
+      return
+
+    if message.type == MessageType.PAUSE_KEY_CONFIG:
+      try:
+        self.room_manager.pause_key_config(
+            room, endpoint, payload["action"], now
+        )
+      except RoomError as exc:
+        self.send_error(endpoint, session, exc.code, exc.message, request_id)
+        return
+      self.broadcast_status(
+          room, requester_endpoint=endpoint, request_id=request_id,
+          cache_requester=True,
+      )
       return
 
     if message.type == MessageType.REMATCH:

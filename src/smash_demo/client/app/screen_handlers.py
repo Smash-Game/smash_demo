@@ -168,9 +168,11 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
       except OSError as exc:
         app_state.online_message = f"Rematch request failed: {exc}"
     elif sel == 2:
-      app_state.key_config.enter()
-      app_state.key_config_return = "paused"
-      app_state.state = "keybinds"
+      try:
+        client.request_pause_key_config("open")
+        app_state.online_message = "Opening key settings for both players..."
+      except OSError as exc:
+        app_state.online_message = f"Key settings request failed: {exc}"
     else:
       back_to_title(app_state)
   elif sel == 1:
@@ -259,6 +261,18 @@ def _toggle_online_pause(app_state) -> None:
     app_state.online_message = f"Pause request failed: {exc}"
 
 
+def _confirm_shared_pause_key_config(app_state) -> None:
+  client = app_state.online_client
+  if client is None or client.pause_key_config_ready:
+    return
+  try:
+    client.request_pause_key_config("ready")
+    client.pause_key_config_ready = True
+    app_state.online_message = "Waiting for the other player to confirm key settings..."
+  except OSError as exc:
+    app_state.online_message = f"Key settings confirmation failed: {exc}"
+
+
 def _ensure_key_config(app_state, pygame_mod):
   if app_state.key_config is None:
     app_state.key_config = KeyConfig(pygame_mod)
@@ -285,8 +299,22 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.options_return, app_state.options_selection, app_state.state = st, 0, "options"
     return
   if st == "keybinds":
-    if app_state.key_config.handle_keydown(key) == "back":
-      app_state.state = app_state.key_config_return
+    client = app_state.online_client
+    shared_online_config = (
+        client is not None and app_state.key_config_return == "paused"
+    )
+    if shared_online_config and client.pause_key_config_ready:
+      return
+    result = app_state.key_config.handle_keydown(key)
+    if result == "back":
+      if shared_online_config:
+        if (
+            key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE)
+            and app_state.key_config.keyboard_selection == 4
+        ):
+          _confirm_shared_pause_key_config(app_state)
+      else:
+        app_state.state = app_state.key_config_return
     return
   if st == "username":
     if app_state.ime_text:
@@ -606,12 +634,23 @@ def handle_controller_inputs(
     if app_state.state == "username":
       continue
     if app_state.state == "keybinds":
+      client = app_state.online_client
+      shared_online_config = (
+          client is not None and app_state.key_config_return == "paused"
+      )
+      if shared_online_config and client.pause_key_config_ready:
+        continue
       if data["back_chord_edge"] and not any(app_state.key_config.controller_waiting):
-        app_state.state = app_state.key_config_return
+        if not shared_online_config:
+          app_state.state = app_state.key_config_return
       elif app_state.key_config.handle_controller_input(
           player_index, device_id, data, direction, repeated, move_menu_cursor
       ) == "back":
-        app_state.state = app_state.key_config_return
+        if shared_online_config:
+          if app_state.key_config.controller_selections[player_index] == 4:
+            _confirm_shared_pause_key_config(app_state)
+        else:
+          app_state.state = app_state.key_config_return
       continue
     if (data["skill_edges"][2] and app_state.state == "setup"
         and app_state.online_client is not None):

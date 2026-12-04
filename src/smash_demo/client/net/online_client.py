@@ -50,6 +50,8 @@ class OnlineClient:
     self.member_id = None
     self.is_owner = False
     self.is_pause_owner = False
+    self.pause_key_config_active = False
+    self.pause_key_config_ready = False
     self.roster = []
     self.last_result = ""
     self.last_join = 0.0
@@ -156,6 +158,9 @@ class OnlineClient:
 
   def request_resume(self):
     self._send_control(MessageType.RESUME, {})
+
+  def request_pause_key_config(self, action):
+    self._send_control(MessageType.PAUSE_KEY_CONFIG, {"action": action})
 
   def set_member_role(self, member_id, role):
     self._send_control(

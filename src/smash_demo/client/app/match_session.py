@@ -364,7 +364,15 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
   elif kind == "snapshot":
     snapshot_phase = packet.get("phase", "playing")
     if snapshot_phase == "paused":
-      app_state.state = "paused"
+      if not (
+          client.pause_key_config_active
+          and app_state.state == "keybinds"
+          and app_state.key_config_return == "paused"
+      ):
+        app_state.state = "paused"
+    elif snapshot_phase == "playing":
+      if app_state.state == "paused":
+        app_state.state = "playing"
     elif app_state.state == "paused" or client.phase == "paused":
       return
     snapshot = packet.get("state", {})
@@ -437,6 +445,19 @@ def step_online_session(
     _handle_online_packet(app_state, packet, use_jp)
     if app_state.online_client is not None:
       client = app_state.online_client
+      if client.phase == "paused" and client.pause_key_config_active:
+        if app_state.state == "paused":
+          app_state.key_config.enter()
+          app_state.key_config_return = "paused"
+          app_state.state = "keybinds"
+      elif (
+          client.phase == "paused"
+          and app_state.state == "keybinds"
+          and app_state.key_config_return == "paused"
+      ):
+        app_state.state = "paused"
+      elif client.phase == "playing" and app_state.state == "paused":
+        app_state.state = "playing"
       client.phase_changed_from = None
       if (
           app_state.state in ("connecting", "room_lobby", "setup")

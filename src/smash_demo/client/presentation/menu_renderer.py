@@ -926,6 +926,19 @@ def draw_overlay(pygame_mod, screen, geom, app_state, assets, controllers) -> No
         geom.width, geom.height, geom.center_x, PANEL_BG, WHITE, GRAY, CYAN,
         YELLOW, assets.use_jp,
     )
+    client = app_state.online_client
+    if (
+        client is not None
+        and app_state.key_config_return == "paused"
+        and client.pause_key_config_ready
+    ):
+      waiting_text = (
+          "相手の決定を待っています"
+          if assets.use_jp
+          else "Waiting for the other player to confirm"
+      )
+      rendered = assets.font_m.render(waiting_text, True, YELLOW)
+      screen.blit(rendered, rendered.get_rect(center=(geom.center_x, geom.height - 72)))
     return
   renderer = _OVERLAY_RENDERERS.get(app_state.state)
   if renderer is not None:

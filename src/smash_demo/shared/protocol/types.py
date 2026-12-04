@@ -35,6 +35,7 @@ class MessageType(IntEnum):
   REMATCH = 19
   PAUSE = 20
   RESUME = 21
+  PAUSE_KEY_CONFIG = 22
 
 
 class ProtocolError(ValueError):
@@ -62,6 +63,7 @@ CONTROL_TYPES = frozenset((
     MessageType.REMATCH,
     MessageType.PAUSE,
     MessageType.RESUME,
+    MessageType.PAUSE_KEY_CONFIG,
     MessageType.TEAM_SUBMIT,
     MessageType.LEAVE,
 ))

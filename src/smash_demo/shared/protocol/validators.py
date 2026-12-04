@@ -218,6 +218,14 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     _uint32(payload["owner_member_id"], "room_status.owner_member_id")
     if payload.get("pause_owner_member_id") is not None:
       _uint32(payload["pause_owner_member_id"], "room_status.pause_owner_member_id")
+    if "pause_key_config_active" in payload and type(payload["pause_key_config_active"]) is not bool:
+      raise ProtocolError("room_status.pause_key_config_active must be a boolean")
+    if "pause_key_config_ready_member_ids" in payload:
+      ready_ids = payload["pause_key_config_ready_member_ids"]
+      if not isinstance(ready_ids, (list, tuple)) or len(ready_ids) > 8:
+        raise ProtocolError("room_status.pause_key_config_ready_member_ids must be a list of at most 8 IDs")
+      for member_id in ready_ids:
+        _uint32(member_id, "room_status.pause_key_config_ready_member_ids[]")
     if "self_member_id" in payload:
       _uint32(payload["self_member_id"], "room_status.self_member_id")
     members = payload["members"]
@@ -264,6 +272,10 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     _require_fields(payload, set(), "rematch")
   elif message_type in (MessageType.PAUSE, MessageType.RESUME):
     _require_fields(payload, set(), message_type.name.lower())
+  elif message_type == MessageType.PAUSE_KEY_CONFIG:
+    _require_fields(payload, {"action"}, "pause_key_config")
+    if payload["action"] not in ("open", "ready"):
+      raise ProtocolError("pause_key_config.action must be open or ready")
   elif message_type == MessageType.TEAM_SUBMIT:
     _require_fields(payload, {"character_ids"}, "team_submit")
     _validate_team(payload["character_ids"], "team_submit.character_ids")

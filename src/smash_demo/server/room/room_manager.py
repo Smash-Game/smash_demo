@@ -104,6 +104,8 @@ class RoomManager:
           "clients": {},
           "phase": "lobby",
           "pause_owner_member_id": None,
+          "pause_key_config_active": False,
+          "pause_key_config_ready_member_ids": [],
           "players": None,
           "ball": None,
           "winner": None,
@@ -195,6 +197,8 @@ class RoomManager:
     client["last_seen"] = now
     room["phase"] = "paused"
     room["pause_owner_member_id"] = client["member_id"]
+    room["pause_key_config_active"] = False
+    room["pause_key_config_ready_member_ids"] = []
     room["last_waiting_status"] = now
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
@@ -211,12 +215,43 @@ class RoomManager:
     client["last_seen"] = now
     room["phase"] = "playing"
     room["pause_owner_member_id"] = None
+    room["pause_key_config_active"] = False
+    room["pause_key_config_ready_member_ids"] = []
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
         member["move"] = [0.0, 0.0]
         member["last_seq"] = -1
         member["ack"] = 0
         member["events"].clear()
+
+  @staticmethod
+  def pause_key_config(room, endpoint, action: str, now: float) -> None:
+    client = room["clients"].get(endpoint)
+    if (client is None or client.get("pid") not in (1, 2)
+        or room["phase"] != "paused"):
+      raise RoomError("INVALID_PHASE", "Key settings are only available while the match is paused.")
+    if action == "open":
+      if client["member_id"] != room.get("pause_owner_member_id"):
+        raise RoomError("NOT_AUTHORIZED", "Only the player who paused can open key settings.")
+      room["pause_key_config_active"] = True
+      room["pause_key_config_ready_member_ids"] = []
+    elif action == "ready":
+      if not room.get("pause_key_config_active"):
+        raise RoomError("INVALID_PHASE", "Shared key settings are not open.")
+      ready_ids = room["pause_key_config_ready_member_ids"]
+      if client["member_id"] not in ready_ids:
+        ready_ids.append(client["member_id"])
+      active_ids = {
+          member["member_id"] for member in room["clients"].values()
+          if member.get("pid") in (1, 2)
+      }
+      if active_ids.issubset(set(ready_ids)):
+        room["pause_key_config_active"] = False
+        room["pause_key_config_ready_member_ids"] = []
+    else:
+      raise RoomError("INVALID_INPUT", "Unknown key settings action.")
+    client["last_seen"] = now
+    room["last_waiting_status"] = now
 
   @staticmethod
   def begin_rematch(room, endpoint, now: float) -> None:
@@ -234,6 +269,8 @@ class RoomManager:
     client["last_seen"] = now
     room["phase"] = "team_select"
     room["pause_owner_member_id"] = None
+    room["pause_key_config_active"] = False
+    room["pause_key_config_ready_member_ids"] = []
     room["winner"] = None
     room["winner_pid"] = None
     room["last_result"] = ""
