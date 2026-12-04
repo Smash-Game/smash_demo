@@ -2407,7 +2407,7 @@ async def main():
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
           "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
-          "Haste": (f"MAG +{HASTE_MAG_BONUS} / 4s (smash damage)", "Set rift; after 3s return and launch a slash"),
+          "Haste": (f"Smash damage +{HASTE_MAG_BONUS} / 4s", "Set rift; after 3s return and launch a slash"),
       }
       if use_jp:
         descriptions = {
@@ -2415,7 +2415,7 @@ async def main():
             "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
             "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
-            "Haste": (f"MAG+{HASTE_MAG_BONUS} / 4秒（スマッシュ威力）", "裂け目を設置、3秒後に帰還して斬撃"),
+            "Haste": (f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒", "裂け目を設置、3秒後に帰還して斬撃"),
         }
       single_setup = online_mode or p2_is_cpu
       for player_index in range(1 if single_setup else 2):
