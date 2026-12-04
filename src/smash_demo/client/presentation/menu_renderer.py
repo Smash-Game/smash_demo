@@ -616,7 +616,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   cooldown_text = assets.font_s.render(cooldown_hint, True, YELLOW)
   screen.blit(cooldown_text, cooldown_text.get_rect(center=(cx, 620)))
   
-  if app_state.lobby_leave_confirm and app_state.online_mode:
+  if app_state.lobby_leave_confirm and app_state.online_client is not None:
     modal_bg = _make_overlay(pygame_mod, geom, 170)
     screen.blit(modal_bg, (0, 0))
     modal_rect = pygame_mod.Rect(cx - 270, cy - 110, 540, 220)
