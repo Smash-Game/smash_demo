@@ -314,7 +314,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           app_state.state, app_state.menu_cursor = "title", 0
     elif key == pygame_mod.K_ESCAPE:
       app_state.lobby_leave_confirm = True
-      app_state.lobby_leave_selection = 1
+      app_state.lobby_leave_selection = 0
     elif app_state.online_client and app_state.online_client.phase == "lobby":
       if key in (pygame_mod.K_UP, pygame_mod.K_w) and app_state.online_client.roster:
         app_state.lobby_cursor = (app_state.lobby_cursor - 1) % len(
@@ -345,10 +345,10 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           app_state.setup_ready = [False, False]
           app_state.state, app_state.menu_cursor = "title", 0
       return
-    elif app_state.online_mode and app_state.setup_ready[0]:
+    elif app_state.online_mode:
       if key == pygame_mod.K_ESCAPE:
         app_state.lobby_leave_confirm = True
-        app_state.lobby_leave_selection = 1
+        app_state.lobby_leave_selection = 0
       return
     key_player = (
         1
@@ -380,7 +380,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key == pygame_mod.K_ESCAPE:
       if app_state.online_mode:
         app_state.lobby_leave_confirm = True
-        app_state.lobby_leave_selection = 1
+        app_state.lobby_leave_selection = 0
       else:
         back_one_step(app_state, assets, pygame_mod)
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
@@ -508,7 +508,7 @@ def handle_controller_inputs(
           app_state.lobby_leave_confirm = False
         else:
           app_state.lobby_leave_confirm = True
-          app_state.lobby_leave_selection = 1
+          app_state.lobby_leave_selection = 0
       elif (
           app_state.state == "gameover"
           and app_state.online_client is not None
@@ -669,10 +669,13 @@ def handle_controller_inputs(
         elif data["skill_edges"][2]:
           app_state.lobby_leave_confirm = False
         continue
-      elif app_state.online_mode and app_state.setup_ready[0]:
+      elif app_state.online_mode:
         if data["skill_edges"][2]:
           app_state.lobby_leave_confirm = True
-          app_state.lobby_leave_selection = 1
+          app_state.lobby_leave_selection = 0
+        continue
+      elif data["skill_edges"][2]:
+        back_one_step(app_state, assets, pygame_mod)
         continue
       if player_index == 1 and (app_state.online_mode or app_state.p2_is_cpu):
         continue
@@ -717,7 +720,10 @@ def handle_controller_inputs(
           app_state.state = "playing"
       elif data["skill_edges"][2] and app_state.online_mode:
         app_state.lobby_leave_confirm = True
-        app_state.lobby_leave_selection = 1
+        app_state.lobby_leave_selection = 0
+        continue
+      elif data["skill_edges"][2]:
+        back_one_step(app_state, assets, pygame_mod)
         continue
       app_state.setup_slot = app_state.setup_slots[app_state.setup_player]
     elif app_state.state == "title":
