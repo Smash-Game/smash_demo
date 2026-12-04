@@ -226,6 +226,18 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
         raise ProtocolError("room_status.pause_key_config_ready_member_ids must be a list of at most 8 IDs")
       for member_id in ready_ids:
         _uint32(member_id, "room_status.pause_key_config_ready_member_ids[]")
+    if "pause_key_config_bindings" in payload:
+      bindings = _require_map(payload["pause_key_config_bindings"], "room_status.pause_key_config_bindings")
+      if set(bindings).difference({"1", "2"}):
+        raise ProtocolError("pause key settings player IDs must be 1 or 2")
+      for player_id, config in bindings.items():
+        item = _require_map(config, f"pause_key_config_bindings.{player_id}")
+        _require_fields(item, {"keyboard_keys", "controller_buttons"}, "pause key settings")
+        for name in ("keyboard_keys", "controller_buttons"):
+          values = item[name]
+          if (not isinstance(values, (list, tuple)) or len(values) != 4
+              or any(not isinstance(value, str) or len(value) > 24 for value in values)):
+            raise ProtocolError(f"pause key settings {name} must contain four short strings")
     if "self_member_id" in payload:
       _uint32(payload["self_member_id"], "room_status.self_member_id")
     members = payload["members"]
@@ -274,8 +286,16 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     _require_fields(payload, set(), message_type.name.lower())
   elif message_type == MessageType.PAUSE_KEY_CONFIG:
     _require_fields(payload, {"action"}, "pause_key_config")
-    if payload["action"] not in ("open", "ready"):
-      raise ProtocolError("pause_key_config.action must be open or ready")
+    action = payload["action"]
+    if action not in ("open", "ready", "update"):
+      raise ProtocolError("pause_key_config.action is invalid")
+    if action in ("open", "update"):
+      _require_fields(payload, {"action", "keyboard_keys", "controller_buttons"}, "pause_key_config")
+      for name in ("keyboard_keys", "controller_buttons"):
+        values = payload[name]
+        if (not isinstance(values, (list, tuple)) or len(values) != 4
+            or any(not isinstance(value, str) or len(value) > 24 for value in values)):
+          raise ProtocolError(f"pause_key_config.{name} must contain four short strings")
   elif message_type == MessageType.TEAM_SUBMIT:
     _require_fields(payload, {"character_ids"}, "team_submit")
     _validate_team(payload["character_ids"], "team_submit.character_ids")

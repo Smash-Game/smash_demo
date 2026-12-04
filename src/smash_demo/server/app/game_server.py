@@ -158,6 +158,7 @@ class GameServer:
             "pause_owner_member_id": room.get("pause_owner_member_id"),
             "pause_key_config_active": room.get("pause_key_config_active", False),
             "pause_key_config_ready_member_ids": room.get("pause_key_config_ready_member_ids", []),
+            "pause_key_config_bindings": room.get("pause_key_config_bindings", {}),
             "self_member_id": client["member_id"],
             "members": members,
             "last_result": room["last_result"],
@@ -348,7 +349,8 @@ class GameServer:
     if message.type == MessageType.PAUSE_KEY_CONFIG:
       try:
         self.room_manager.pause_key_config(
-            room, endpoint, payload["action"], now
+            room, endpoint, payload["action"], now,
+            payload.get("keyboard_keys"), payload.get("controller_buttons"),
         )
       except RoomError as exc:
         self.send_error(endpoint, session, exc.code, exc.message, request_id)

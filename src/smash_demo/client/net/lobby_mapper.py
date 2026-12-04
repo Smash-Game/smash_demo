@@ -62,6 +62,7 @@ def map_room_status_message(client, message) -> dict:
   client.pause_key_config_ready = (
       client.member_id in payload.get("pause_key_config_ready_member_ids", ())
   )
+  client.pause_key_config_bindings = payload.get("pause_key_config_bindings", {})
   client.roster = roster
   client.team_acknowledged = bool(self_member["ready"])
   client.phase = phase
@@ -83,6 +84,7 @@ def map_room_status_message(client, message) -> dict:
       "pause_owner": client.is_pause_owner,
       "pause_key_config_active": client.pause_key_config_active,
       "pause_key_config_ready": client.pause_key_config_ready,
+      "pause_key_config_bindings": client.pause_key_config_bindings,
       "roster": roster,
       "last_result": client.last_result,
       "room": client.room_code,

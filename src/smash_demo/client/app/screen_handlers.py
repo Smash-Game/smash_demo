@@ -145,6 +145,27 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
     )
 
 
+def _pause_key_config_display(app_state, device_id):
+  return app_state.key_config.online_display_bindings(device_id)
+
+
+def _publish_pause_key_config(app_state, device_id):
+  client = app_state.online_client
+  if client is None or client.pid not in (1, 2):
+    return
+  display = _pause_key_config_display(app_state, device_id)
+  try:
+    client.request_pause_key_config(
+        "update", display["keyboard_keys"], display["controller_buttons"]
+    )
+    client.pause_key_config_bindings = {
+        **client.pause_key_config_bindings,
+        str(client.pid): display,
+    }
+  except OSError as exc:
+    app_state.online_message = f"Key settings sync failed: {exc}"
+
+
 def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
   client = app_state.online_client
   if client is not None and not client.is_pause_owner:
@@ -169,7 +190,12 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
         app_state.online_message = f"Rematch request failed: {exc}"
     elif sel == 2:
       try:
-        client.request_pause_key_config("open")
+        display = _pause_key_config_display(
+            app_state, controllers.assignments[0]
+        )
+        client.request_pause_key_config(
+            "open", display["keyboard_keys"], display["controller_buttons"]
+        )
         app_state.online_message = "Opening key settings for both players..."
       except OSError as exc:
         app_state.online_message = f"Key settings request failed: {exc}"
@@ -305,7 +331,13 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     )
     if shared_online_config and client.pause_key_config_ready:
       return
+    before_keys = tuple(app_state.key_config.keyboard_skill_keys)
     result = app_state.key_config.handle_keydown(key)
+    if (
+        shared_online_config
+        and tuple(app_state.key_config.keyboard_skill_keys) != before_keys
+    ):
+      _publish_pause_key_config(app_state, controllers.assignments[0])
     if result == "back":
       if shared_online_config:
         if (
@@ -643,14 +675,28 @@ def handle_controller_inputs(
       if data["back_chord_edge"] and not any(app_state.key_config.controller_waiting):
         if not shared_online_config:
           app_state.state = app_state.key_config_return
-      elif app_state.key_config.handle_controller_input(
-          player_index, device_id, data, direction, repeated, move_menu_cursor
-      ) == "back":
-        if shared_online_config:
-          if app_state.key_config.controller_selections[player_index] == 4:
-            _confirm_shared_pause_key_config(app_state)
-        else:
-          app_state.state = app_state.key_config_return
+      else:
+        previous_bindings = tuple(
+            app_state.key_config.controller_skill_bindings.get(
+                device_id, app_state.key_config.DEFAULT_CONTROLLER_BINDINGS
+            )
+        )
+        result = app_state.key_config.handle_controller_input(
+            player_index, device_id, data, direction, repeated, move_menu_cursor
+        )
+        current_bindings = tuple(
+            app_state.key_config.controller_skill_bindings.get(
+                device_id, app_state.key_config.DEFAULT_CONTROLLER_BINDINGS
+            )
+        )
+        if shared_online_config and current_bindings != previous_bindings:
+          _publish_pause_key_config(app_state, controllers.assignments[0])
+        if result == "back":
+          if shared_online_config:
+            if app_state.key_config.controller_selections[player_index] == 4:
+              _confirm_shared_pause_key_config(app_state)
+          else:
+            app_state.state = app_state.key_config_return
       continue
     if (data["skill_edges"][2] and app_state.state == "setup"
         and app_state.online_client is not None):

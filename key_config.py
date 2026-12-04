@@ -95,6 +95,95 @@ class KeyConfig:
         actions[bindings.index(button_index)] = True
     return actions
 
+  def online_display_bindings(self, device_id):
+    button_indices = self.controller_skill_bindings.get(
+        device_id, self.DEFAULT_CONTROLLER_BINDINGS
+    )
+    return {
+        "keyboard_keys": [
+            self.pygame.key.name(key).upper()[:24]
+            for key in self.keyboard_skill_keys
+        ],
+        "controller_buttons": [
+            self.CONTROLLER_BUTTON_NAMES[index]
+            for index in button_indices[:4]
+        ],
+    }
+
+  def draw_online(
+      self, screen, local_pid, remote_bindings, device_id, font_s, font_m,
+      font_l, width, height, center_x, panel_bg, white, gray, cyan, yellow,
+      use_jp,
+  ):
+    pygame = self.pygame
+    overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 220))
+    screen.blit(overlay, (0, 0))
+    title = font_l.render("キー設定" if use_jp else "KEY SETTINGS", True, yellow)
+    screen.blit(title, title.get_rect(center=(center_x, height // 2 - 300)))
+
+    action_names = self.ACTION_NAMES_JP if use_jp else self.ACTION_NAMES_EN
+    panel_width = width // 2 - 32
+    panel_x = (16, width // 2 + 16)
+    card_top = height // 2 - 190
+    local_bindings = self.online_display_bindings(device_id)
+    displays = {str(local_pid): local_bindings, **remote_bindings}
+    for index, player_id in enumerate((1, 2)):
+      is_local = player_id == local_pid
+      player_label = f"P{player_id}"
+      if is_local:
+        player_label += "（あなた）" if use_jp else " (You)"
+      header = font_m.render(player_label, True, cyan if is_local else gray)
+      screen.blit(header, header.get_rect(
+          center=(panel_x[index] + panel_width // 2, height // 2 - 238)
+      ))
+      binding = displays.get(str(player_id))
+      for action_index in range(5):
+        rect = pygame.Rect(
+            panel_x[index], card_top + action_index * 72, panel_width, 62
+        )
+        selected = is_local and (
+            action_index == self.keyboard_selection
+            or action_index == self.controller_selections[0]
+        )
+        pygame.draw.rect(
+            screen, (65, 88, 112) if selected else panel_bg,
+            rect, border_radius=8,
+        )
+        pygame.draw.rect(
+            screen, cyan if selected else gray, rect, 2, border_radius=8
+        )
+        if action_index == 4:
+          label = "決定" if use_jp else "Done"
+          if not is_local:
+            label = "設定中" if use_jp else "Editing"
+          done_text = font_m.render(label, True, white if selected else gray)
+          screen.blit(done_text, done_text.get_rect(center=rect.center))
+          continue
+        action = action_names[action_index]
+        if binding is None:
+          details = "相手の設定を待っています" if use_jp else "Waiting for their settings"
+        else:
+          key_name = binding["keyboard_keys"][action_index]
+          button_name = binding["controller_buttons"][action_index]
+          details = (
+              f"キー: {key_name}   ボタン: {button_name}"
+              if use_jp
+              else f"Key: {key_name}   Button: {button_name}"
+          )
+        line = font_s.render(action, True, white if selected else gray)
+        value = font_s.render(details, True, yellow if is_local else white)
+        screen.blit(line, line.get_rect(midleft=(rect.x + 12, rect.y + 18)))
+        screen.blit(value, value.get_rect(midleft=(rect.x + 12, rect.y + 43)))
+
+    hint = (
+        "上下で項目を選択 / Enter・決定ボタンで変更・決定"
+        if use_jp
+        else "Up/Down: Select / Enter or Confirm: Change or Done"
+    )
+    hint_text = font_s.render(hint, True, white)
+    screen.blit(hint_text, hint_text.get_rect(center=(center_x, height - 24)))
+
   def draw(self, screen, controllers, font_s, font_m, font_l,
            width, height, center_x, panel_bg, white, gray, cyan, yellow,
            use_jp):

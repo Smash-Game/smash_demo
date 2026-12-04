@@ -106,6 +106,7 @@ class RoomManager:
           "pause_owner_member_id": None,
           "pause_key_config_active": False,
           "pause_key_config_ready_member_ids": [],
+          "pause_key_config_bindings": {},
           "players": None,
           "ball": None,
           "winner": None,
@@ -199,6 +200,7 @@ class RoomManager:
     room["pause_owner_member_id"] = client["member_id"]
     room["pause_key_config_active"] = False
     room["pause_key_config_ready_member_ids"] = []
+    room["pause_key_config_bindings"] = {}
     room["last_waiting_status"] = now
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
@@ -217,6 +219,7 @@ class RoomManager:
     room["pause_owner_member_id"] = None
     room["pause_key_config_active"] = False
     room["pause_key_config_ready_member_ids"] = []
+    room["pause_key_config_bindings"] = {}
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
         member["move"] = [0.0, 0.0]
@@ -225,7 +228,10 @@ class RoomManager:
         member["events"].clear()
 
   @staticmethod
-  def pause_key_config(room, endpoint, action: str, now: float) -> None:
+  def pause_key_config(
+      room, endpoint, action: str, now: float, keyboard_keys=None,
+      controller_buttons=None,
+  ) -> None:
     client = room["clients"].get(endpoint)
     if (client is None or client.get("pid") not in (1, 2)
         or room["phase"] != "paused"):
@@ -235,6 +241,18 @@ class RoomManager:
         raise RoomError("NOT_AUTHORIZED", "Only the player who paused can open key settings.")
       room["pause_key_config_active"] = True
       room["pause_key_config_ready_member_ids"] = []
+      room["pause_key_config_bindings"] = {}
+      room["pause_key_config_bindings"][str(client["pid"])] = {
+          "keyboard_keys": list(keyboard_keys),
+          "controller_buttons": list(controller_buttons),
+      }
+    elif action == "update":
+      if not room.get("pause_key_config_active"):
+        raise RoomError("INVALID_PHASE", "Shared key settings are not open.")
+      room["pause_key_config_bindings"][str(client["pid"])] = {
+          "keyboard_keys": list(keyboard_keys),
+          "controller_buttons": list(controller_buttons),
+      }
     elif action == "ready":
       if not room.get("pause_key_config_active"):
         raise RoomError("INVALID_PHASE", "Shared key settings are not open.")
@@ -271,6 +289,7 @@ class RoomManager:
     room["pause_owner_member_id"] = None
     room["pause_key_config_active"] = False
     room["pause_key_config_ready_member_ids"] = []
+    room["pause_key_config_bindings"] = {}
     room["winner"] = None
     room["winner_pid"] = None
     room["last_result"] = ""

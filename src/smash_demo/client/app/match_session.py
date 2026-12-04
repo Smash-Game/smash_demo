@@ -450,6 +450,12 @@ def step_online_session(
           app_state.key_config.enter()
           app_state.key_config_return = "paused"
           app_state.state = "keybinds"
+          display = app_state.key_config.online_display_bindings(
+              controllers.assignments[0]
+          )
+          client.request_pause_key_config(
+              "update", display["keyboard_keys"], display["controller_buttons"]
+          )
       elif (
           client.phase == "paused"
           and app_state.state == "keybinds"

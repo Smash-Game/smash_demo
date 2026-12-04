@@ -52,6 +52,7 @@ class OnlineClient:
     self.is_pause_owner = False
     self.pause_key_config_active = False
     self.pause_key_config_ready = False
+    self.pause_key_config_bindings = {}
     self.roster = []
     self.last_result = ""
     self.last_join = 0.0
@@ -159,8 +160,15 @@ class OnlineClient:
   def request_resume(self):
     self._send_control(MessageType.RESUME, {})
 
-  def request_pause_key_config(self, action):
-    self._send_control(MessageType.PAUSE_KEY_CONFIG, {"action": action})
+  def request_pause_key_config(
+      self, action, keyboard_keys=None, controller_buttons=None
+  ):
+    payload = {"action": action}
+    if keyboard_keys is not None:
+      payload["keyboard_keys"] = list(keyboard_keys)
+    if controller_buttons is not None:
+      payload["controller_buttons"] = list(controller_buttons)
+    self._send_control(MessageType.PAUSE_KEY_CONFIG, payload)
 
   def set_member_role(self, member_id, role):
     self._send_control(

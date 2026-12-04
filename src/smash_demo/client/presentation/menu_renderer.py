@@ -921,12 +921,20 @@ def draw_overlay(pygame_mod, screen, geom, app_state, assets, controllers) -> No
     _draw_help_overlay(pygame_mod, screen, geom, app_state, assets, controllers)
     return
   if app_state.state == "keybinds":
-    app_state.key_config.draw(
-        screen, controllers, assets.font_s, assets.font_m, assets.font_l,
-        geom.width, geom.height, geom.center_x, PANEL_BG, WHITE, GRAY, CYAN,
-        YELLOW, assets.use_jp,
-    )
     client = app_state.online_client
+    if client is not None and app_state.key_config_return == "paused":
+      local_device_id = controllers.assignments[0]
+      app_state.key_config.draw_online(
+          screen, client.pid, client.pause_key_config_bindings, local_device_id,
+          assets.font_s, assets.font_m, assets.font_l, geom.width, geom.height,
+          geom.center_x, PANEL_BG, WHITE, GRAY, CYAN, YELLOW, assets.use_jp,
+      )
+    else:
+      app_state.key_config.draw(
+          screen, controllers, assets.font_s, assets.font_m, assets.font_l,
+          geom.width, geom.height, geom.center_x, PANEL_BG, WHITE, GRAY, CYAN,
+          YELLOW, assets.use_jp,
+      )
     if (
         client is not None
         and app_state.key_config_return == "paused"
