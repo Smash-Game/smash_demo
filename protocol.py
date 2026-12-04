@@ -275,6 +275,9 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
   elif message_type in (MessageType.ROOM_CREATE, MessageType.ROOM_JOIN):
     _require_fields(payload, {"team"}, message_type.name.lower())
     _validate_team(payload["team"])
+    if "name" in payload and (
+        not isinstance(payload["name"], str) or len(payload["name"]) > 32):
+      raise ProtocolError(f"{message_type.name.lower()}.name must be at most 32 characters")
     if message_type == MessageType.ROOM_JOIN:
       _require_fields(payload, {"room_code"}, "room_join")
       _validate_room_code(payload["room_code"])
