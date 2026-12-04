@@ -186,6 +186,32 @@ class RoomManager:
     target["room_role"] = normalized_role
 
   @staticmethod
+  def begin_rematch(room, endpoint, now: float) -> None:
+    client = room["clients"].get(endpoint)
+    if (client is None or client.get("pid") not in (1, 2)
+        or room["phase"] not in ("playing", "finished")):
+      raise RoomError("INVALID_PHASE", "Only an active player can request a rematch.")
+    active = [member for member in room["clients"].values()
+              if member.get("pid") in (1, 2)]
+    if len(active) != 2:
+      raise RoomError("INVALID_PHASE", "Both players must still be in the room.")
+    client["last_seen"] = now
+    room["phase"] = "team_select"
+    room["winner"] = None
+    room["winner_pid"] = None
+    room["last_result"] = ""
+    room["finished_at"] = None
+    room["finished_snapshot_sent"] = False
+    room["last_finished_status"] = None
+    room["last_waiting_status"] = now
+    for member in active:
+      member["ready"] = False
+      member["move"] = [0.0, 0.0]
+      member["last_seq"] = -1
+      member["ack"] = 0
+      member["events"].clear()
+
+  @staticmethod
   def select_players(room, endpoint, members, now: float) -> None:
     client = room["clients"].get(endpoint)
     if client is None:

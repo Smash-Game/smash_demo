@@ -325,6 +325,18 @@ class GameServer:
       )
       return
 
+    if message.type == MessageType.REMATCH:
+      try:
+        self.room_manager.begin_rematch(room, endpoint, now)
+      except RoomError as exc:
+        self.send_error(endpoint, session, exc.code, exc.message, request_id)
+        return
+      self.broadcast_status(
+          room, requester_endpoint=endpoint, request_id=request_id,
+          cache_requester=True,
+      )
+      return
+
     if message.type == MessageType.TEAM_SUBMIT:
       try:
         client, selected_members, all_ready = self.room_manager.submit_team(

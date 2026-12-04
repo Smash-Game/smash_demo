@@ -738,14 +738,9 @@ def _draw_paused(pygame_mod, screen, geom, app_state, assets, _controllers) -> N
   screen.blit(title, title.get_rect(center=(cx, cy - 170)))
   if is_online:
     choices = (
-        ("試合に戻る", "コントローラー接続", "切断してルーム選択へ", "ホームに戻る")
+        ("ゲーム再開", "再戦する", "キー設定", "タイトルへ戻る")
         if assets.use_jp
-        else (
-            "Return to match",
-            "Controller connection",
-            "Disconnect to room menu",
-            "Back to home",
-        )
+        else ("Resume match", "Rematch", "Key settings", "Return to title")
     )
   else:
     choices = (

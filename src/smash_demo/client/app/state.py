@@ -180,6 +180,7 @@ class ClientAppState:
   options_return: str = "title"
   pairing_return: str = "title"
   key_config: Any = None
+  key_config_return: str = "options"
 
   running: bool = True
   frame_time_samples: deque = field(default_factory=lambda: deque(maxlen=180))

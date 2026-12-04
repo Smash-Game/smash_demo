@@ -258,6 +258,8 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
         or members[0] == members[1]
     ):
       raise ProtocolError("select_players.member_ids must be two distinct member IDs")
+  elif message_type == MessageType.REMATCH:
+    _require_fields(payload, set(), "rematch")
   elif message_type == MessageType.TEAM_SUBMIT:
     _require_fields(payload, {"character_ids"}, "team_submit")
     _validate_team(payload["character_ids"], "team_submit.character_ids")

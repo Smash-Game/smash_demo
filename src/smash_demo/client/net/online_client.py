@@ -147,6 +147,9 @@ class OnlineClient:
         MessageType.SELECT_PLAYERS, {"member_ids": list(member_ids)}
     )
 
+  def request_rematch(self):
+    self._send_control(MessageType.REMATCH, {})
+
   def set_member_role(self, member_id, role):
     self._send_control(
         MessageType.ROLE_ASSIGN, {"member_id": member_id, "role": role.lower()}

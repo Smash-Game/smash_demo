@@ -32,6 +32,7 @@ class MessageType(IntEnum):
   HEARTBEAT = 16
   LEAVE = 17
   ERROR = 18
+  REMATCH = 19
 
 
 class ProtocolError(ValueError):
@@ -56,6 +57,7 @@ CONTROL_TYPES = frozenset((
     MessageType.ROOM_JOIN,
     MessageType.ROLE_ASSIGN,
     MessageType.SELECT_PLAYERS,
+    MessageType.REMATCH,
     MessageType.TEAM_SUBMIT,
     MessageType.LEAVE,
 ))

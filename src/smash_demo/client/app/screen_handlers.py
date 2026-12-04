@@ -149,13 +149,30 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
   sel = app_state.pause_selection
   if sel == 0:
     app_state.state = "playing"
-  elif app_state.online_client is None and sel == 1:
+  elif app_state.online_client is not None:
+    if sel == 1:
+      if app_state.online_client.pid not in (1, 2):
+        app_state.online_message = "Only active players can request a rematch."
+        return
+      try:
+        app_state.online_client.request_rematch()
+        app_state.online_message = "Waiting for both players to confirm the rematch..."
+        app_state.state = "setup"
+      except OSError as exc:
+        app_state.online_message = f"Rematch request failed: {exc}"
+    elif sel == 2:
+      app_state.key_config.enter()
+      app_state.key_config_return = "paused"
+      app_state.state = "keybinds"
+    else:
+      back_to_title(app_state)
+  elif sel == 1:
     create_match_entities(pygame_mod, app_state, assets)
     app_state.winner, app_state.state = None, "playing"
-  elif sel == (1 if app_state.online_client is not None else 2):
+  elif sel == 2:
     app_state.pairing_return, app_state.state = "paused", "pairing"
     controllers.begin_assignment()
-  elif sel == (2 if app_state.online_client is not None else 3):
+  elif sel == 3:
     back_one_step(app_state, assets, pygame_mod)
   else:
     back_to_title(app_state)
@@ -238,7 +255,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     return
   if st == "keybinds":
     if app_state.key_config.handle_keydown(key) == "back":
-      app_state.state = "options"
+      app_state.state = app_state.key_config_return
     return
   if st == "username":
     if app_state.ime_text:
@@ -445,11 +462,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   elif st == "playing":
     if key == pygame_mod.K_SPACE and app_state.online_client is None:
       app_state.show_help_in_game = not app_state.show_help_in_game
-    elif key == pygame_mod.K_ESCAPE:
-      create_match_entities(pygame_mod, app_state, assets)
-      app_state.show_help_in_game = False
-      back_to_title(app_state)
-    elif not app_state.show_help_in_game and app_state.online_client is None:
+    elif key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game and app_state.online_client is None:
       for player in (app_state.p1, app_state.p2, *app_state.extra_players):
         if not player.is_cpu:
           skill_keys = (
@@ -554,11 +567,11 @@ def handle_controller_inputs(
       continue
     if app_state.state == "keybinds":
       if data["back_chord_edge"] and not any(app_state.key_config.controller_waiting):
-        app_state.state = "options"
+        app_state.state = app_state.key_config_return
       elif app_state.key_config.handle_controller_input(
           player_index, device_id, data, direction, repeated, move_menu_cursor
       ) == "back":
-        app_state.state = "options"
+        app_state.state = app_state.key_config_return
       continue
     if data["skill_edges"][2] and app_state.state != "playing":
       if app_state.state == "paused":
@@ -613,6 +626,7 @@ def handle_controller_inputs(
           controllers.begin_assignment()
         elif app_state.options_selection == 1:
           app_state.key_config.enter()
+          app_state.key_config_return = "options"
           app_state.state = "keybinds"
         elif app_state.options_selection == 2:
           back_one_step(app_state, assets, pygame_mod)
