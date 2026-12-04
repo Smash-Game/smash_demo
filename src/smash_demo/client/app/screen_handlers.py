@@ -310,7 +310,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
         app_state.lobby_leave_confirm = False
         if app_state.lobby_leave_selection == 0:
-          back_one_step(app_state, assets, pygame_mod)
+          leave_online_session(app_state)
+          app_state.state, app_state.menu_cursor = "title", 0
     elif key == pygame_mod.K_ESCAPE:
       app_state.lobby_leave_confirm = True
       app_state.lobby_leave_selection = 1
