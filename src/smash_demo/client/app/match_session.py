@@ -313,7 +313,8 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
     elif client.phase == "team_select":
       app_state.online_rematch_pending = False
       app_state.online_returned_to_lobby = False
-      app_state.lobby_leave_confirm = False
+      if client.phase_changed_from is not None:
+        app_state.lobby_leave_confirm = False
       if client.role == "team_select":
         if app_state.state != "setup":
           app_state.setup_player, app_state.setup_slot = 0, 0
