@@ -37,7 +37,7 @@ class BooomTests(unittest.TestCase):
     self.ball.x, self.ball.y = self.attacker.x + self.attacker.radius + self.ball.radius - 1, self.attacker.y
     self.ball.vx, self.ball.vy = -100, 0
     self.ball.update(0.001, self.attacker, self.target)
-    self.assertEqual(self.attacker.stamina_regen_delay, 1.5 * game.STAMINA_REGEN_DELAY)
+    self.assertEqual(self.attacker.stamina_regen_delay, 2.5 * game.STAMINA_REGEN_DELAY)
 
   def test_wall_does_not_detonate_bomb(self):
     self.ball.x, self.ball.y = 600, game.FIELD_TOP + self.ball.radius + 1

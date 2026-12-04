@@ -1075,7 +1075,7 @@ async def main():
         proceed_to_setup()
     elif menu_stage == "cpu_team":
       if menu_cursor == 0:
-        cpu_team = ["Power", "Rainbless", "Giant"]
+        cpu_team = random.sample(CHARACTERS, 3)
         proceed_to_setup()
       else:
         menu_stage = "cpu_custom"
@@ -2048,10 +2048,6 @@ async def main():
       panel = pygame.Rect(bx - 12, 10, bar_w + 24, 82)
       pygame.draw.rect(screen, PANEL_BG, panel, border_radius=9)
       pygame.draw.rect(screen, accent, panel, 1, border_radius=9)
-      countdown = corrosion_countdown(ball.zone_hold_time[p.side - 1])
-      if countdown is not None and p.corrosion_flash <= 0:
-        warning = font_m.render(f"CORROSION IN {countdown}", True, (255, 195, 80))
-        screen.blit(warning, warning.get_rect(center=(bx + bar_w // 2, 105)))
       if p.corrosion_flash > 0:
         pygame.draw.rect(screen, (255, 65, 75), panel.inflate(6, 6), 3, border_radius=10)
         alert = font_m.render("CORROSION!", True, (255, 105, 115))
@@ -2505,19 +2501,19 @@ async def main():
       descriptions = {
           "Power": (f"ATK +{BASIC_POWER_ATK_BONUS} / 4s", f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s"),
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
-          "Speed": (f"Dash / ST -{15 if doubles_mode and not online_mode else 10} / unlimited", "Speed x2 / 4s"),
+          "Speed": (f"Speed-based dash / ST -{15 if doubles_mode and not online_mode else 10}", "Speed x2 / 4s"),
           "Giant": ((f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}" if doubles_mode and not online_mode else "ST +12.5"), "Aura x3, ST cost -25%, instant regen / 4s"),
           "Haste": (f"Smash damage +{HASTE_MAG_BONUS} / 4s", "Set rift; after 3s return and launch a slash"),
-          "Booom": ("Enemy ST recovery delay x1.5 / 4s", "1 charge +1/4s; press again after 1s to detonate"),
+          "Booom": (f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s", "1 charge +1/4s; press again after 1s to detonate"),
       }
       if use_jp:
         descriptions = {
             "Power": (f"攻撃力+{BASIC_POWER_ATK_BONUS} / 4秒", f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒"),
             "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
-            "Speed": (f"入力方向へダッシュ / ST-{15 if doubles_mode and not online_mode else 10} / 回数無制限", "速度2倍 / 4秒（Break解除なし）"),
+            "Speed": (f"移動速度に応じてダッシュ / ST-{15 if doubles_mode and not online_mode else 10}", "速度2倍 / 4秒（Break解除なし）"),
             "Giant": ((f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復" if doubles_mode and not online_mode else "STを12.5回復"), "オーラ3倍・ST消費減・回復待ちなし / 4秒"),
             "Haste": (f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒", "裂け目を設置、3秒後に帰還して斬撃"),
-            "Booom": ("相手のST回復待機1.5倍 / 4秒", "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆"),
+            "Booom": (f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒", "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆"),
         }
       single_setup = online_mode or p2_is_cpu
       for player_index in range(1 if single_setup else 2):

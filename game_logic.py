@@ -22,8 +22,7 @@ RIGHT_MOVE_LIMIT = FIELD_RIGHT - (FIELD_RIGHT - FIELD_LEFT) * 2 // 5
 
 # ステータス初期値
 MAX_HP = 120
-CORROSION_HOLD_SECONDS = 6.0
-CORROSION_COUNTDOWN_SECONDS = 1.8
+CORROSION_HOLD_SECONDS = 5.5
 CORROSION_INITIAL = 20.0
 CORROSION_PER_SECOND = CORROSION_INITIAL * 2 / 5
 CORROSION_FLASH_DURATION = 0.45
@@ -78,6 +77,7 @@ BOOOM_MAX_STACKS = 3
 BOOOM_STACK_INTERVAL = 4.0
 BOOOM_REMOTE_DELAY = 1.0
 BOOOM_BASIC_DURATION = 4.0
+BOOOM_BASIC_REGEN_DELAY_MULTIPLIER = 2.5
 BOOOM_BLAST_RADIUS_PER_STACK = PLAYER_RADIUS * 1.5
 BOOOM_CASTLE_ATK_RATIO_PER_STACK = 1 / 3
 BOOOM_STAMINA_DAMAGE_PER_STACK = 5.0
@@ -111,6 +111,7 @@ SPEED_MULTIPLIER = 2.0         # speedスキル発動時の移動速度倍率
 SPEED_DURATION = 4.0
 DASH_DISTANCE = 135.0
 DASH_DURATION = 0.18
+DASH_SPEED_GROWTH_RATIO = 0.5
 # Keep horizontal distances, object sizes and speeds at singles scale.
 DOUBLES_SCALE = 1.0
 DOUBLES_LEVEL_GROWTH = 1.2
@@ -428,6 +429,7 @@ class Player:
           dy += random.uniform(-1, 1) * (45, 28, 12)[self.cpu_level - 1]
         self.cpu_move = (dx, dy)
       dx, dy = self.cpu_move
+      dx, dy = self._cpu_conserve_stamina(ball, dx, dy)
     elif move_override is not None:
       dx, dy = move_override
     else:
@@ -454,10 +456,11 @@ class Player:
     movement_dt = max(0.0, dt - flinch)
     dash_dt = min(movement_dt, self.dash_timer)
     if dash_dt > 0:
-      self.x += self.dash_direction[0] * DASH_DISTANCE * \
-          self.scale / DASH_DURATION * dash_dt
-      self.y += self.dash_direction[1] * DASH_DISTANCE * \
-          self.scale / DASH_DURATION * dash_dt
+      speed_ratio = self.current_speed / (PLAYER_BASE_SPEED * self.scale)
+      dash_distance = DASH_DISTANCE * self.scale * (1.0 + DASH_SPEED_GROWTH_RATIO * (speed_ratio - 1.0))
+      dash_speed = dash_distance / DASH_DURATION
+      self.x += self.dash_direction[0] * dash_speed * dash_dt
+      self.y += self.dash_direction[1] * dash_speed * dash_dt
       self.dash_timer = max(0.0, self.dash_timer - dash_dt)
 
     if dash_dt == 0 and (dx != 0 or dy != 0):
@@ -480,6 +483,35 @@ class Player:
                    self.core_radius - PLAYER_CASTLE_CORE_GAP * self.scale, self.x))
     self.vx = (self.x - old_x) / dt if dt else 0.0
     self.vy = (self.y - old_y) / dt if dt else 0.0
+
+  def _cpu_conserve_stamina(self, ball, dx, dy):
+    if self.cpu_level < 3 or self.stamina >= MAX_STAMINA * 0.5:
+      return dx, dy
+    moving_away = ball.vx > 0 if self.side == 1 else ball.vx < 0
+    if not moving_away:
+      return dx, dy
+    away_x, away_y = self.x - ball.x, self.y - ball.y
+    distance = math.hypot(away_x, away_y)
+    buffer = (15.0 if self.cpu_level == 3 else 45.0) * self.scale
+    if distance >= self.radius + ball.radius + buffer:
+      return dx, dy
+    if distance == 0:
+      away_x, away_y, distance = (-1.0 if self.side == 1 else 1.0), 0.0, 1.0
+    nx, ny = away_x / distance, away_y / distance
+    length = math.hypot(dx, dy)
+    if length > 1.0:
+      dx, dy = dx / length, dy / length
+    inward = dx * nx + dy * ny
+    if inward < 0:
+      dx -= inward * nx
+      dy -= inward * ny
+    if distance < self.radius + ball.radius:
+      retreat = 0.2 if self.cpu_level == 3 else 0.35
+      outward = dx * nx + dy * ny
+      if outward < retreat:
+        dx += (retreat - outward) * nx
+        dy += (retreat - outward) * ny
+    return dx, dy
 
   def _cpu_get_move(self, ball):
     if self.doubles:
@@ -647,6 +679,9 @@ class Player:
     choices = []
     hp_missing = MAX_HP - self.hp
     stamina_ratio = self.stamina / MAX_STAMINA
+    enemy_deep = (self.cpu_level >= 3 and
+                  (ball.x >= (RIGHT_MOVE_LIMIT + FIELD_RIGHT) / 2 if self.side == 1
+                   else ball.x <= (FIELD_LEFT + LEFT_MOVE_LIMIT) / 2))
     own_half = ball.x < CENTER_X if self.side == 1 else ball.x > CENTER_X
     toward_castle = ball.vx < 0 if self.side == 1 else ball.vx > 0
     danger = threat and own_half and toward_castle
@@ -665,7 +700,7 @@ class Player:
         priority = (6.0 + (1.0 - stamina_ratio) *
                     4.0) if index < 2 else (7.5 if danger else 4.0)
         choices.append((priority, index))
-      elif skill == "Power" and threat and (not self.doubles or self.formation_front) and self.power_timer <= 0 and self.basic_power_timer <= 0:
+      elif skill == "Power" and (threat or (index < 2 and enemy_deep)) and (not self.doubles or self.formation_front) and self.power_timer <= 0 and self.basic_power_timer <= 0:
         choices.append((5.0 + (1.0 if index == 2 else 0.0), index))
       elif skill == "Speed" and ((index == 2 and threat) or (index < 2 and threat and self.stamina > 25 and distance > 80 * self.scale)):
         choices.append(((6.5 if danger else 4.0) +
@@ -675,7 +710,7 @@ class Player:
           choices.append((4.5 if self.haste_rift is None else 6.0, index))
         elif index < 2 and self.sp >= MAX_SP * 0.75 and self.haste_mag_timer <= 0:
           choices.append((6.0, index))
-      elif skill == "Booom" and threat and (index < 2 or (self.booom_stacks > 0 and ball.booom_owner is None)):
+      elif skill == "Booom" and (threat or (index < 2 and enemy_deep)) and (index < 2 or (self.booom_stacks > 0 and ball.booom_owner is None)):
         choices.append((5.0, index))
     if choices:
       _, best = max((priority + random.uniform(-0.35, 0.35), index)
@@ -1083,7 +1118,7 @@ class Ball:
           self.detonate_booom(players)
 
         p.stamina_regen_delay = STAMINA_REGEN_DELAY * \
-            (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0) * (1.5 if p.booom_debuff_timer > 0 else 1.0)
+            (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0) * (BOOOM_BASIC_REGEN_DELAY_MULTIPLIER if p.booom_debuff_timer > 0 else 1.0)
         self.clear_haste_boost()
         if not self.in_aura[p.pid]:
           self.in_aura[p.pid] = True
@@ -1232,15 +1267,6 @@ def damage_popup_style(damage):
   return size, color
 
 
-def corrosion_countdown(hold_time):
-  remaining = CORROSION_HOLD_SECONDS - hold_time
-  if remaining <= 0 or remaining > CORROSION_COUNTDOWN_SECONDS + 1e-9:
-    return None
-  return max(
-      1, min(3, math.ceil(
-          remaining / (CORROSION_COUNTDOWN_SECONDS / 3) - 1e-9)))
-
-
 def determine_winner(p1, p2):
   if p1.hp <= 0:
     return 2
@@ -1264,6 +1290,6 @@ __all__ = [
         "Ball", "Player", "set_match_geometry", "haste_slash_size",
         "haste_slash_effect_factor", "haste_steer_velocity", "haste_slash_steer_strength",
         "haste_reflect_velocity", "haste_slash_contact", "determine_winner",
-        "damage_popup_style", "corrosion_countdown",
+        "damage_popup_style",
     }
 ]
