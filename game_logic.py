@@ -72,9 +72,10 @@ MOUSE_MAX_SPEED_MULTIPLIER = 1.0
 SKILL_COOLDOWN = 5.0
 SMASH_COOLDOWN = 1.0
 HEAL_AMOUNT = 40
-POWER_ATK_BONUS = 20
+POWER_ATK_BONUS = 19
+BASIC_POWER_ATK_BONUS = 8
 POWER_DURATION = 4.0
-HASTE_MAG_BONUS = 19.2
+HASTE_MAG_BONUS = 18
 HASTE_BASIC_DURATION = 4.0
 HASTE_RIFT_DELAY = 3.0
 HASTE_WARP_TRAIL_DURATION = 0.22
@@ -307,7 +308,7 @@ class Player:
     if self.power_timer > 0:
       atk += POWER_ATK_BONUS
     if self.basic_power_timer > 0:
-      atk += 10
+      atk += BASIC_POWER_ATK_BONUS
     return atk
 
   @property
