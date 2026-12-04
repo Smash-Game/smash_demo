@@ -105,10 +105,13 @@ class ControllerManager:
             ]
             + [controller.get_axis(pygame_mod.CONTROLLER_AXIS_TRIGGERRIGHT) > 16384],
             "confirm": bool(controller.get_button(pygame_mod.CONTROLLER_BUTTON_A)),
+            "dpad": [bool(controller.get_button(getattr(pygame_mod, name))) for name in (
+                "CONTROLLER_BUTTON_DPAD_UP", "CONTROLLER_BUTTON_DPAD_DOWN",
+                "CONTROLLER_BUTTON_DPAD_LEFT", "CONTROLLER_BUTTON_DPAD_RIGHT")],
             "options": bool(controller.get_button(pygame_mod.CONTROLLER_BUTTON_START)),
             "guide": bool(controller.get_button(pygame_mod.CONTROLLER_BUTTON_GUIDE)),
-            "vertical": -1 if y < -0.5 else 1 if y > 0.5 else 0,
-            "horizontal": -1 if x < -0.5 else 1 if x > 0.5 else 0,
+            "vertical": -1 if y < -0.5 or controller.get_button(pygame_mod.CONTROLLER_BUTTON_DPAD_UP) else 1 if y > 0.5 or controller.get_button(pygame_mod.CONTROLLER_BUTTON_DPAD_DOWN) else 0,
+            "horizontal": -1 if x < -0.5 or controller.get_button(pygame_mod.CONTROLLER_BUTTON_DPAD_LEFT) else 1 if x > 0.5 or controller.get_button(pygame_mod.CONTROLLER_BUTTON_DPAD_RIGHT) else 0,
             "stick": stick,
         }
       except pygame_mod.error:
@@ -120,6 +123,23 @@ class ControllerManager:
               current["skills"], previous.get("skills", [False] * 4)
           )
       ]
+      binding_buttons = [
+          bool(controller.get_button(getattr(pygame_mod, name))) for name in (
+              "CONTROLLER_BUTTON_X", "CONTROLLER_BUTTON_Y", "CONTROLLER_BUTTON_B",
+              "CONTROLLER_BUTTON_LEFTSHOULDER", "CONTROLLER_BUTTON_RIGHTSHOULDER")
+      ] + [
+          controller.get_axis(pygame_mod.CONTROLLER_AXIS_TRIGGERRIGHT) > 16384,
+          controller.get_axis(pygame_mod.CONTROLLER_AXIS_TRIGGERLEFT) > 16384,
+          current["confirm"], *current["dpad"],
+      ]
+      current["binding_buttons"] = binding_buttons
+      current["binding_edges"] = [
+          pressed and not old for pressed, old in zip(
+              binding_buttons,
+              previous.get("binding_buttons", [False] * len(binding_buttons)))
+      ]
+      current["back_chord"] = binding_buttons[5] and binding_buttons[6]
+      current["back_chord_edge"] = current["back_chord"] and not previous.get("back_chord", False)
       for name in ("confirm", "options", "guide"):
         current[name + "_edge"] = current[name] and not previous.get(name, False)
       for name in ("vertical", "horizontal"):

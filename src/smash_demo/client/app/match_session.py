@@ -3,6 +3,7 @@ import math
 import time
 
 from smash_demo.client.input import mouse_move_input
+from key_config import KeyConfig
 from smash_demo.client.net import SNAPSHOT_TICK_RATE, OnlineClient
 from smash_demo.client.prediction import (
     apply_online_snapshot,
@@ -24,6 +25,8 @@ from smash_demo.shared.simulation import Ball, Player, determine_winner
 
 
 def create_match_entities(pygame_mod, app_state, assets) -> None:
+  if app_state.key_config is None:
+    app_state.key_config = KeyConfig(pygame_mod)
   is_local_doubles = app_state.doubles_mode and not app_state.online_mode
   geom = MatchGeometry.for_mode(is_local_doubles)
   app_state.geometry = geom
@@ -54,7 +57,8 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           }
       )
       skill_keys = (
-          [pygame_mod.K_1, pygame_mod.K_2, pygame_mod.K_3, pygame_mod.K_4]
+          (app_state.key_config.keyboard_skill_keys.copy() if control == 1 else
+           [pygame_mod.K_1, pygame_mod.K_2, pygame_mod.K_3, pygame_mod.K_4])
           if control != 2
           else [pygame_mod.K_7, pygame_mod.K_8, pygame_mod.K_9, pygame_mod.K_0]
       )
@@ -129,7 +133,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           "left": pygame_mod.K_a,
           "right": pygame_mod.K_d,
       },
-      [pygame_mod.K_1, pygame_mod.K_2, pygame_mod.K_3, pygame_mod.K_4],
+      app_state.key_config.keyboard_skill_keys.copy(),
       assets.p1_img,
       is_cpu=False,
       fixed_team=(
@@ -461,23 +465,15 @@ def step_online_session(
               move = (move[0] / length, move[1] / length)
           skills = [
               i
-              for i, key in enumerate(
-                  (
-                      pygame_mod.K_1,
-                      pygame_mod.K_2,
-                      pygame_mod.K_3,
-                      pygame_mod.K_4,
-                  )
-              )
+              for i, key in enumerate(app_state.key_config.keyboard_skill_keys)
               if keys[key]
           ]
           local_controller = inputs.get(controllers.assignments[0])
           if local_controller:
             skills.extend(
-                i for i, down in enumerate(local_controller["skills"]) if down
+                i for i, down in enumerate(app_state.key_config.controller_actions_down(
+                    controllers.assignments[0], local_controller)) if down
             )
-            if local_controller["confirm"]:
-              skills.append(3)
           client.send_input(move, skills, dt)
           if local_player.dash_timer <= 0:
             predict_online_player(local_player, move, dt)

@@ -22,6 +22,7 @@ from smash_demo.client.input import (
     move_menu_cursor,
     validate_username,
 )
+from key_config import KeyConfig
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
 
@@ -214,9 +215,31 @@ def _cycle_character(app_state, player_index: int, slot_index: int, direction: i
   team[slot_index] = CHARACTERS[(index + direction) % len(CHARACTERS)]
 
 
+def _ensure_key_config(app_state, pygame_mod):
+  if app_state.key_config is None:
+    app_state.key_config = KeyConfig(pygame_mod)
+  return app_state.key_config
+
+
 def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bool) -> None:
+  _ensure_key_config(app_state, pygame_mod)
   st = app_state.state
   key = event.key
+  if key == pygame_mod.K_TAB and st in (
+      "playing", "paused", "title", "setup", "doubles_setup", "gameover",
+      "options", "connecting", "room_menu", "room_code", "room_lobby",
+  ):
+    if st == "room_lobby" and app_state.lobby_leave_confirm:
+      return
+    if st == "options":
+      app_state.state = app_state.options_return
+    else:
+      app_state.options_return, app_state.options_selection, app_state.state = st, 0, "options"
+    return
+  if st == "keybinds":
+    if app_state.key_config.handle_keydown(key) == "back":
+      app_state.state = "options"
+    return
   if st == "username":
     if app_state.ime_text:
       return
@@ -402,7 +425,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     if key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.options_selection = max(0, app_state.options_selection - 1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
-      app_state.options_selection = min(2, app_state.options_selection + 1)
+      app_state.options_selection = min(3, app_state.options_selection + 1)
     elif key == pygame_mod.K_ESCAPE:
       app_state.state = app_state.options_return
     elif key == pygame_mod.K_RETURN:
@@ -410,6 +433,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         app_state.pairing_return, app_state.state = "options", "pairing"
         controllers.begin_assignment()
       elif app_state.options_selection == 1:
+        app_state.key_config.enter()
+        app_state.state = "keybinds"
+      elif app_state.options_selection == 2:
         back_one_step(app_state, assets, pygame_mod)
       else:
         back_to_title(app_state)
@@ -426,7 +452,12 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif not app_state.show_help_in_game and app_state.online_client is None:
       for player in (app_state.p1, app_state.p2, *app_state.extra_players):
         if not player.is_cpu:
-          for idx, k in enumerate(player.skill_keys):
+          skill_keys = (
+              app_state.key_config.keyboard_skill_keys
+              if player is app_state.p1 or player.control_id == 1
+              else player.skill_keys
+          )
+          for idx, k in enumerate(skill_keys):
             if key == k:
               player.use_skill(idx, app_state.ball)
   elif st == "paused":
@@ -496,6 +527,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
 def handle_controller_inputs(
     app_state, inputs, pairing_events, controllers, assets, pygame_mod, use_jp: bool
 ) -> list[tuple[float, float]]:
+  _ensure_key_config(app_state, pygame_mod)
   sticks = [(0.0, 0.0), (0.0, 0.0)]
   if app_state.state == "pairing":
     for device_id in pairing_events:
@@ -519,6 +551,14 @@ def handle_controller_inputs(
     horizontal = data["horizontal_edge"]
     original_state = app_state.state
     if app_state.state == "username":
+      continue
+    if app_state.state == "keybinds":
+      if data["back_chord_edge"] and not any(app_state.key_config.controller_waiting):
+        app_state.state = "options"
+      elif app_state.key_config.handle_controller_input(
+          player_index, device_id, data, direction, repeated, move_menu_cursor
+      ) == "back":
+        app_state.state = "options"
       continue
     if data["skill_edges"][2] and app_state.state != "playing":
       if app_state.state == "paused":
@@ -565,13 +605,16 @@ def handle_controller_inputs(
     elif app_state.state == "options":
       if direction:
         app_state.options_selection = move_menu_cursor(
-            app_state.options_selection, 3, direction, repeated
+            app_state.options_selection, 4, direction, repeated
         )
       if data["confirm_edge"]:
         if app_state.options_selection == 0:
           app_state.pairing_return, app_state.state = "options", "pairing"
           controllers.begin_assignment()
         elif app_state.options_selection == 1:
+          app_state.key_config.enter()
+          app_state.state = "keybinds"
+        elif app_state.options_selection == 2:
           back_one_step(app_state, assets, pygame_mod)
         else:
           back_to_title(app_state)
@@ -819,7 +862,7 @@ def handle_controller_inputs(
           else (app_state.p1 if player_index == 0 else app_state.p2)
       )
       if player is not None and not player.is_cpu:
-        for idx, pressed in enumerate(controller_skill_edges(data)):
+        for idx, pressed in enumerate(app_state.key_config.controller_action_edges(device_id, data)):
           if pressed:
             player.use_skill(idx, app_state.ball)
     if app_state.state != original_state:

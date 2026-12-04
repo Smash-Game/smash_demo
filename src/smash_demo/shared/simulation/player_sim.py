@@ -4,6 +4,7 @@ import random
 
 from smash_demo.shared.rules.constants import (
     BASE_ATK,
+    BASIC_POWER_ATK_BONUS,
     BASIC_SKILL_USES,
     BREAK_DURATION,
     BREAK_SPEED_MULTIPLIER,
@@ -196,7 +197,7 @@ class Player:
     if self.power_timer > 0:
       atk += POWER_ATK_BONUS
     if self.basic_power_timer > 0:
-      atk += 10
+      atk += BASIC_POWER_ATK_BONUS
     return atk
 
   @property

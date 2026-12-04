@@ -179,6 +179,7 @@ class ClientAppState:
   options_selection: int = 0
   options_return: str = "title"
   pairing_return: str = "title"
+  key_config: Any = None
 
   running: bool = True
   frame_time_samples: deque = field(default_factory=lambda: deque(maxlen=180))

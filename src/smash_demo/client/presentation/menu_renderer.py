@@ -17,6 +17,7 @@ from smash_demo.client.presentation.theme import (
 )
 from smash_demo.shared.rules import (
     BASIC_HEAL_AMOUNT,
+    BASIC_POWER_ATK_BONUS,
     CENTER_X,
     DOUBLES_BASIC_STAMINA_RECOVERY,
     FIXED_COOLDOWNS,
@@ -460,7 +461,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   if assets.use_jp:
     descriptions = {
         "Power": (
-            f"攻撃力+{POWER_ATK_BONUS} / 4秒",
+            f"攻撃力+{BASIC_POWER_ATK_BONUS} / 4秒",
             f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒",
         ),
         "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
@@ -475,14 +476,14 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "オーラ3倍・ST消費減・回復待ちなし / 4秒",
         ),
         "Haste": (
-            f"MAG+{HASTE_MAG_BONUS} / 4秒（スマッシュ威力）",
+            f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒",
             "裂け目を設置、3秒後に帰還して斬撃",
         ),
     }
   else:
     descriptions = {
         "Power": (
-            f"ATK +{POWER_ATK_BONUS} / 4s",
+            f"ATK +{BASIC_POWER_ATK_BONUS} / 4s",
             f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s",
         ),
         "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
@@ -497,7 +498,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "Aura x3, ST cost -25%, instant regen / 4s",
         ),
         "Haste": (
-            f"MAG +{HASTE_MAG_BONUS} / 4s (smash damage)",
+            f"Smash damage +{HASTE_MAG_BONUS} / 4s",
             "Set rift; after 3s return and launch a slash",
         ),
     }
@@ -677,12 +678,12 @@ def _draw_options(pygame_mod, screen, geom, app_state, assets, _controllers) -> 
   title = assets.font_l.render("OPTIONS", True, YELLOW)
   screen.blit(title, title.get_rect(center=(cx, cy - 130)))
   choices = (
-      ("コントローラー接続", "前の画面に戻る", "ホームに戻る")
+      ("コントローラー接続", "キー設定", "前の画面に戻る", "ホームに戻る")
       if assets.use_jp
-      else ("Controller connection", "Back to previous screen", "Back to home")
+      else ("Controller connection", "Key settings", "Back to previous screen", "Back to home")
   )
   for index, label in enumerate(choices):
-    rect = pygame_mod.Rect(cx - 180, cy - 65 + index * 65, 360, 50)
+    rect = pygame_mod.Rect(cx - 180, cy - 100 + index * 58, 360, 50)
     selected = index == app_state.options_selection
     pygame_mod.draw.rect(
         screen, (85, 105, 135) if selected else PANEL_BG, rect, border_radius=8
@@ -926,6 +927,13 @@ _OVERLAY_RENDERERS = {
 def draw_overlay(pygame_mod, screen, geom, app_state, assets, controllers) -> None:
   if app_state.state == "playing" and app_state.show_help_in_game:
     _draw_help_overlay(pygame_mod, screen, geom, app_state, assets, controllers)
+    return
+  if app_state.state == "keybinds":
+    app_state.key_config.draw(
+        screen, controllers, assets.font_s, assets.font_m, assets.font_l,
+        geom.width, geom.height, geom.center_x, PANEL_BG, WHITE, GRAY, CYAN,
+        YELLOW, assets.use_jp,
+    )
     return
   renderer = _OVERLAY_RENDERERS.get(app_state.state)
   if renderer is not None:
