@@ -1164,7 +1164,17 @@ async def main():
         pairing_events.append(
             getattr(event, "instance_id", getattr(event, "which", None)))
       elif event.type == pygame.KEYDOWN:
-        if state == "username":
+        if (event.key == pygame.K_TAB
+            and state in ("playing", "paused", "title", "setup", "doubles_setup",
+                          "gameover", "options", "connecting", "room_menu",
+                          "room_code", "room_lobby")):
+          if state == "room_lobby" and lobby_leave_confirm:
+            continue
+          if state == "options":
+            state = options_return
+          else:
+            options_return, options_selection, state = state, 0, "options"
+        elif state == "username":
           if ime_text:
             continue
           if event.key == pygame.K_BACKSPACE:
