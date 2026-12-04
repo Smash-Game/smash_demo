@@ -1908,7 +1908,7 @@ async def main():
         outer_left, outer_right, inner_left, inner_right = [], [], [], []
         for step in range(25):
           fraction = -1.0 + step / 12.0
-          x = slash_x + direction * HASTE_SLASH_CURVE * slash_scale * (1 - fraction * fraction)
+          x = slash_x + direction * slash_scale * (HASTE_SLASH_TIP_OFFSET - HASTE_SLASH_CURVE * fraction * fraction)
           y = slash_y + fraction * HASTE_SLASH_HALF_HEIGHT * slash_scale
           dx = -2 * direction * HASTE_SLASH_CURVE * fraction
           dy = HASTE_SLASH_HALF_HEIGHT

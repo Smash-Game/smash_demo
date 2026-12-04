@@ -94,13 +94,15 @@ HASTE_WARP_TRAIL_DURATION = 0.22
 HASTE_SPECIAL_COOLDOWN = 8.0
 HASTE_SLASH_SPEED = 960.0
 HASTE_SLASH_LIFETIME = 0.625 / 6.0
-HASTE_SLASH_HALF_HEIGHT = 106.25
-HASTE_SLASH_CURVE = 37.5
+HASTE_SLASH_HALF_HEIGHT = 104.49313336576176
+HASTE_SLASH_TIP_OFFSET = 37.5
+HASTE_SLASH_CURVE = 41.25
 HASTE_SLASH_CENTER_PEAK = 0.2
 HASTE_SLASH_INITIAL_SIZE = 0.3
 HASTE_SLASH_GROWTH_TIME = 0.4 / 6.0
 HASTE_SLASH_END_STRENGTH = 2.0 / 3.0
-HASTE_SLASH_ANGLE_RATIO = 0.25
+HASTE_SLASH_ANGLE_RATIO = 30.0 / 180.0
+HASTE_SLASH_MIN_STEER_STRENGTH = 0.85
 HASTE_SPEED_BONUS = 6.8
 HASTE_DAMAGE_BONUS = 2.24
 HASTE_BOOST_DISTANCE = 650.0
@@ -151,6 +153,12 @@ def haste_steer_velocity(vx, vy, direction, strength):
   return direction * speed * math.cos(angle), speed * math.sin(angle)
 
 
+def haste_slash_steer_strength(contact_strength):
+  # Contact strength ranges from 1 at the center to 0.25 at the edge.
+  edge_fraction = max(0.0, min(1.0, (1.0 - contact_strength) / 0.75))
+  return 1.0 - (1.0 - HASTE_SLASH_MIN_STEER_STRENGTH) * edge_fraction
+
+
 def haste_reflect_velocity(vx, vy, ball_y, slash_y, direction, scale=1.0):
   """Reflect the ball against the local normal of the slash's curved edge."""
   half_height = HASTE_SLASH_HALF_HEIGHT * scale
@@ -171,7 +179,7 @@ def haste_slash_contact(ball_x, ball_y, ball_radius, start_x, end_x, slash_y, di
   if offset > half_height + ball_radius:
     return 0.0
   fraction = min(1.0, offset / half_height)
-  curve = direction * HASTE_SLASH_CURVE * scale * (1.0 - fraction * fraction)
+  curve = direction * scale * (HASTE_SLASH_TIP_OFFSET - HASTE_SLASH_CURVE * fraction * fraction)
   left, right = sorted((start_x + curve, end_x + curve))
   if left - ball_radius <= ball_x <= right + ball_radius:
     falloff = max(
@@ -968,8 +976,10 @@ class Ball:
       self.rubbing.setdefault(player.pid, 0.0)
     normal_speed = self.normal_speed
     for player in players:
-      player.base_speed = (BALL_BASE_SPEED + PLAYER_SPEED_MARGIN
-                           + (normal_speed / self.scale - BALL_BASE_SPEED) * PLAYER_SPEED_GROWTH_RATIO) * player.scale
+      growth = max(0.0, normal_speed / self.scale - BALL_BASE_SPEED)
+      convergence_scale = PLAYER_SPEED_MARGIN / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
+      speed_margin = PLAYER_SPEED_MARGIN * math.exp(-growth / convergence_scale)
+      player.base_speed = (normal_speed / self.scale + speed_margin) * player.scale
       player.attack_growth = int(
           self.elapsed * self.level_growth / ATTACK_GROWTH_INTERVAL) * ATTACK_GROWTH_AMOUNT
 
@@ -1031,7 +1041,7 @@ class Ball:
           self.apply_haste_slash(effect_strength, player.pid)
           if self.vx * direction <= 0:
             self.vx, self.vy = haste_reflect_velocity(self.vx, self.vy, self.y, slash_y, direction, slash_scale)
-          self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, strength)
+          self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, haste_slash_steer_strength(strength))
           self.spin_elapsed = 0.0
           adjust_haste_speed = True
           already_hit = True
@@ -1252,7 +1262,7 @@ __all__ = [
     name for name, value in globals().items()
     if name.isupper() or name in {
         "Ball", "Player", "set_match_geometry", "haste_slash_size",
-        "haste_slash_effect_factor", "haste_steer_velocity",
+        "haste_slash_effect_factor", "haste_steer_velocity", "haste_slash_steer_strength",
         "haste_reflect_velocity", "haste_slash_contact", "determine_winner",
         "damage_popup_style", "corrosion_countdown",
     }
