@@ -626,7 +626,8 @@ def handle_controller_inputs(
         if data["confirm_edge"]:
           app_state.lobby_leave_confirm = False
           if app_state.lobby_leave_selection == 0:
-            back_one_step(app_state, assets, pygame_mod)
+            leave_online_session(app_state)
+            app_state.state, app_state.menu_cursor = "title", 0
       elif (
           app_state.online_client
           and app_state.online_client.phase == "lobby"
