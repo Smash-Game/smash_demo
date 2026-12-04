@@ -4,7 +4,7 @@
 class KeyConfig:
   DEFAULT_CONTROLLER_BINDINGS = (0, 1, 2, 5)
   CONTROLLER_BUTTON_NAMES = ("X", "Y", "B", "LB", "RB", "RT", "LT")
-  ACTION_NAMES_JP = ("\u57fa\u790e\u30b9\u30ad\u30eb1", "\u57fa\u790e\u30b9\u30ad\u30eb2", "\u7279\u6b8a\u30b9\u30ad\u30eb", "\u30b9\u30de\u30c3\u30b7\u30e5")
+  ACTION_NAMES_JP = ("基礎スキル1", "基礎スキル2", "特殊スキル", "スマッシュ")
   ACTION_NAMES_EN = ("Basic skill 1", "Basic skill 2", "Special skill", "Smash")
 
   def __init__(self, pygame):
@@ -100,7 +100,7 @@ class KeyConfig:
     overlay = pygame.Surface((width, height), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 220))
     screen.blit(overlay, (0, 0))
-    title_text = "\u30ad\u30fc\u8a2d\u5b9a" if use_jp else "KEY SETTINGS"
+    title_text = "キー設定" if use_jp else "KEY SETTINGS"
     title = font_l.render(title_text, True, yellow)
     screen.blit(title, title.get_rect(center=(center_x, height // 2 - 300)))
 
@@ -109,10 +109,10 @@ class KeyConfig:
     column_x = (16, center_x + 16)
     card_top = height // 2 - 205
     for controller_index, device_id in enumerate(controllers.assignments):
-      heading = (f"\u30b3\u30f3\u30c8\u30ed\u30fc\u30e9\u30fc{controller_index + 1}" if use_jp
+      heading = (f"コントローラー{controller_index + 1}" if use_jp
                  else f"Controller {controller_index + 1}")
       if device_id is None:
-        heading += "\uff08\u672a\u63a5\u7d9a\uff09" if use_jp else " (not connected)"
+        heading += "（未接続）" if use_jp else " (not connected)"
       heading_text = font_m.render(heading, True, cyan)
       screen.blit(heading_text, heading_text.get_rect(
           center=(column_x[controller_index] + column_width // 2,
@@ -131,17 +131,17 @@ class KeyConfig:
         waiting = self.controller_waiting[controller_index] or (
             controller_index == 0 and self.keyboard_waiting
             and action_index == self.keyboard_selection)
-        suffix = ("\uff08\u30dc\u30bf\u30f3\u3092\u62bc\u3057\u3066\u304f\u3060\u3055\u3044\uff09" if use_jp else " (Press a button)") if waiting and selected else ""
+        suffix = ("（ボタンを押してください）" if use_jp else " (Press a button)") if waiting and selected else ""
         action_text = font_m.render(f"{label} / {button_name}{suffix}", True, white)
         screen.blit(action_text, action_text.get_rect(
             midleft=(rect.x + 16, rect.y + 26)))
         key_name = pygame.key.name(self.keyboard_skill_keys[action_index]).upper()
-        key_label = "\u30ad\u30fc\u30dc\u30fc\u30c9" if use_jp else "Keyboard"
+        key_label = "キーボード" if use_jp else "Keyboard"
         keyboard_text = font_s.render(f"{key_label}: {key_name}", True, yellow)
         screen.blit(keyboard_text, keyboard_text.get_rect(
             midleft=(rect.x + 16, rect.y + 60)))
 
-    hint = ("\u5404\u30b3\u30f3\u30c8\u30ed\u30fc\u30e9\u30fc\u306e\u4e0a\u4e0b\u5165\u529b\u3067\u500b\u5225\u9078\u629e / \u6c7a\u5b9a: \u5272\u308a\u5f53\u3066 / RT+LT: \u623b\u308b"
+    hint = ("各コントローラーの上下入力で個別選択 / 決定: 割り当て / RT+LT: 戻る"
             if use_jp else
             "Each controller moves its own cursor / Confirm: Bind / RT+LT: Back")
     hint_text = font_s.render(hint, True, white)
