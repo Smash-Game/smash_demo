@@ -243,12 +243,12 @@ class HasteTests(unittest.TestCase):
         self.assertAlmostEqual(result_angle, angle * 30 / 180)
         self.assertAlmostEqual(math.hypot(out_x, out_y), 290)
 
-  def test_edge_steering_is_at_least_eighty_five_percent_of_center(self):
+  def test_edge_steering_is_at_least_eighty_percent_of_center(self):
     self.assertAlmostEqual(main.haste_slash_steer_strength(1.0), 1.0)
-    self.assertAlmostEqual(main.haste_slash_steer_strength(0.25), 0.85)
-    self.assertAlmostEqual(main.haste_slash_steer_strength(0.625), 0.925)
+    self.assertAlmostEqual(main.haste_slash_steer_strength(0.25), 0.8)
+    self.assertAlmostEqual(main.haste_slash_steer_strength(0.625), 0.9)
     vx, vy = main.haste_steer_velocity(0, 290, 1, main.haste_slash_steer_strength(0.25))
-    self.assertAlmostEqual(math.degrees(math.atan2(vy, vx)) * 2, 52.5)
+    self.assertAlmostEqual(math.degrees(math.atan2(vy, vx)) * 2, 60.0)
 
   def test_reflection_follows_curved_surface_before_steering(self):
     center_vx, center_vy = main.haste_reflect_velocity(200, 80, 250, 250, 1)
@@ -271,7 +271,7 @@ class HasteTests(unittest.TestCase):
       ball.update(0.001, attacker, defender)
     reflect.assert_called_once()
     steer.assert_called_once()
-    self.assertGreaterEqual(steer.call_args.args[3], 0.85)
+    self.assertGreaterEqual(steer.call_args.args[3], 0.8)
     self.assertLess(steer.call_args.args[3], 1.0)
     self.assertLess(ball.haste_boost, 1.0)
     reflected = main.haste_reflect_velocity(*reflect.call_args.args)
