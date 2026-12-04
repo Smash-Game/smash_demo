@@ -186,10 +186,38 @@ class RoomManager:
     target["room_role"] = normalized_role
 
   @staticmethod
+  def pause_match(room, endpoint, now: float) -> None:
+    client = room["clients"].get(endpoint)
+    if (client is None or client.get("pid") not in (1, 2)
+        or room["phase"] != "playing"):
+      raise RoomError("INVALID_PHASE", "Only an active player can pause the match.")
+    client["last_seen"] = now
+    room["phase"] = "paused"
+    room["last_waiting_status"] = now
+    for member in room["clients"].values():
+      if member.get("pid") in (1, 2):
+        member["move"] = [0.0, 0.0]
+
+  @staticmethod
+  def resume_match(room, endpoint, now: float) -> None:
+    client = room["clients"].get(endpoint)
+    if (client is None or client.get("pid") not in (1, 2)
+        or room["phase"] != "paused"):
+      raise RoomError("INVALID_PHASE", "Only an active player can resume the match.")
+    client["last_seen"] = now
+    room["phase"] = "playing"
+    for member in room["clients"].values():
+      if member.get("pid") in (1, 2):
+        member["move"] = [0.0, 0.0]
+        member["last_seq"] = -1
+        member["ack"] = 0
+        member["events"].clear()
+
+  @staticmethod
   def begin_rematch(room, endpoint, now: float) -> None:
     client = room["clients"].get(endpoint)
     if (client is None or client.get("pid") not in (1, 2)
-        or room["phase"] not in ("playing", "finished")):
+        or room["phase"] not in ("playing", "paused", "finished")):
       raise RoomError("INVALID_PHASE", "Only an active player can request a rematch.")
     active = [member for member in room["clients"].values()
               if member.get("pid") in (1, 2)]
@@ -274,7 +302,7 @@ class RoomManager:
     client = self.remove_member(room_code, endpoint)
     if client is None:
       return None
-    if room["phase"] == "playing" and client["pid"] in (1, 2):
+    if room["phase"] in ("playing", "paused") and client["pid"] in (1, 2):
       room["winner"] = "2P WIN!" if client["pid"] == 1 else "1P WIN!"
       room["winner_pid"] = 2 if client["pid"] == 1 else 1
       room["end_reason"] = "player_left"
@@ -313,7 +341,7 @@ class RoomManager:
   @staticmethod
   def sync_client_roles(room) -> None:
     for client in room["clients"].values():
-      if room["phase"] in ("playing", "finished"):
+      if room["phase"] in ("playing", "paused", "finished"):
         client["role"] = "player" if client["pid"] in (1, 2) else "spectator"
       elif room["phase"] == "team_select":
         client["role"] = "team_select" if client["pid"] in (1, 2) else "spectator"

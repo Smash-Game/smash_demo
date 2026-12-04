@@ -9,7 +9,7 @@ MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1
 ROOM_ALPHABET = frozenset("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
 CHARACTER_IDS = frozenset(("Power", "Rainbless", "Speed", "Giant", "Haste"))
-ROOM_PHASES = frozenset(("lobby", "team_select", "playing", "finished"))
+ROOM_PHASES = frozenset(("lobby", "team_select", "playing", "paused", "finished"))
 PLAYER_ROLES = frozenset(("spectator", "1p", "2p"))
 
 
@@ -33,6 +33,8 @@ class MessageType(IntEnum):
   LEAVE = 17
   ERROR = 18
   REMATCH = 19
+  PAUSE = 20
+  RESUME = 21
 
 
 class ProtocolError(ValueError):
@@ -58,6 +60,8 @@ CONTROL_TYPES = frozenset((
     MessageType.ROLE_ASSIGN,
     MessageType.SELECT_PLAYERS,
     MessageType.REMATCH,
+    MessageType.PAUSE,
+    MessageType.RESUME,
     MessageType.TEAM_SUBMIT,
     MessageType.LEAVE,
 ))

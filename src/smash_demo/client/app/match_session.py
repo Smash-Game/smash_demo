@@ -327,11 +327,14 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
         app_state.state = "setup"
       else:
         app_state.state = "room_lobby"
+    elif client.phase == "paused" and app_state.state in ("playing", "paused"):
+      app_state.state = "paused"
     elif client.phase == "playing" and app_state.state in (
         "connecting",
         "room_lobby",
         "setup",
         "gameover",
+        "paused",
     ):
       app_state.online_rematch_pending = False
       app_state.online_returned_to_lobby = False
@@ -446,7 +449,8 @@ def step_online_session(
         app_state.online_rematch_pending = False
         app_state.online_gameover_entered_at = time.monotonic()
         app_state.state = "gameover"
-      app_state.ball.spin_elapsed += dt if app_state.ball.curve_rate else 0.0
+      if app_state.state != "paused":
+        app_state.ball.spin_elapsed += dt if app_state.ball.curve_rate else 0.0
       if app_state.state == "playing":
         if client.role == "player":
           keys = pygame_mod.key.get_pressed()

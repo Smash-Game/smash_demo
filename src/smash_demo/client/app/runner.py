@@ -235,7 +235,9 @@ async def main() -> None:
     elif app_state.state == "playing" and not app_state.show_help_in_game:
       step_local_match(app_state, pygame_mod, dt, sticks, mouse_canvas_pos)
 
-    if app_state.online_client is not None or app_state.state != "playing":
+    if app_state.state != "paused" and (
+        app_state.online_client is not None or app_state.state != "playing"
+    ):
       app_state.ball.advance_damage_popups(dt)
 
     draw_field(pygame_mod, screen, active_geom, app_state, assets)

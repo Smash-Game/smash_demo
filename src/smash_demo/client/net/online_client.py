@@ -150,6 +150,12 @@ class OnlineClient:
   def request_rematch(self):
     self._send_control(MessageType.REMATCH, {})
 
+  def request_pause(self):
+    self._send_control(MessageType.PAUSE, {})
+
+  def request_resume(self):
+    self._send_control(MessageType.RESUME, {})
+
   def set_member_role(self, member_id, role):
     self._send_control(
         MessageType.ROLE_ASSIGN, {"member_id": member_id, "role": role.lower()}

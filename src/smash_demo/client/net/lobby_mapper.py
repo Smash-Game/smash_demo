@@ -49,7 +49,7 @@ def map_room_status_message(client, message) -> dict:
   ) if self_member["in_match"] else None
   if phase == "team_select":
     client.role = "team_select" if client.pid is not None else "spectator"
-  elif phase in ("playing", "finished"):
+  elif phase in ("playing", "paused", "finished"):
     client.role = "player" if client.pid is not None else "spectator"
   else:
     client.role = "lobby"
@@ -58,7 +58,7 @@ def map_room_status_message(client, message) -> dict:
   client.roster = roster
   client.team_acknowledged = bool(self_member["ready"])
   client.phase = phase
-  client.started = phase in ("playing", "finished")
+  client.started = phase in ("playing", "paused", "finished")
   client.last_result = payload.get("last_result", client.last_result)
   client.room_code = payload["room_id"]
   if phase == "lobby":

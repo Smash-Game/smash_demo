@@ -325,6 +325,21 @@ class GameServer:
       )
       return
 
+    if message.type in (MessageType.PAUSE, MessageType.RESUME):
+      try:
+        if message.type == MessageType.PAUSE:
+          self.room_manager.pause_match(room, endpoint, now)
+        else:
+          self.room_manager.resume_match(room, endpoint, now)
+      except RoomError as exc:
+        self.send_error(endpoint, session, exc.code, exc.message, request_id)
+        return
+      self.broadcast_status(
+          room, requester_endpoint=endpoint, request_id=request_id,
+          cache_requester=True,
+      )
+      return
+
     if message.type == MessageType.REMATCH:
       try:
         self.room_manager.begin_rematch(room, endpoint, now)
@@ -446,6 +461,11 @@ class GameServer:
       if room_code not in rooms:
         continue
       if room["phase"] in ("lobby", "team_select"):
+        if now - room["last_waiting_status"] >= 0.5:
+          self.broadcast_status(room)
+          room["last_waiting_status"] = now
+        continue
+      if room["phase"] == "paused":
         if now - room["last_waiting_status"] >= 0.5:
           self.broadcast_status(room)
           room["last_waiting_status"] = now

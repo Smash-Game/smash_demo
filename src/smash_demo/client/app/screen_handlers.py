@@ -232,6 +232,23 @@ def _cycle_character(app_state, player_index: int, slot_index: int, direction: i
   team[slot_index] = CHARACTERS[(index + direction) % len(CHARACTERS)]
 
 
+def _toggle_online_pause(app_state) -> None:
+  client = app_state.online_client
+  if client is None or client.pid not in (1, 2):
+    app_state.online_message = "Only active players can pause the match."
+    return
+  try:
+    if app_state.state == "playing":
+      client.request_pause()
+      app_state.pause_selection = 0
+      app_state.state = "paused"
+    elif app_state.state == "paused":
+      client.request_resume()
+      app_state.state = "playing"
+  except OSError as exc:
+    app_state.online_message = f"Pause request failed: {exc}"
+
+
 def _ensure_key_config(app_state, pygame_mod):
   if app_state.key_config is None:
     app_state.key_config = KeyConfig(pygame_mod)
@@ -242,6 +259,10 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   _ensure_key_config(app_state, pygame_mod)
   st = app_state.state
   key = event.key
+  if (key == pygame_mod.K_TAB and app_state.online_client is not None
+      and st in ("playing", "paused")):
+    _toggle_online_pause(app_state)
+    return
   if key == pygame_mod.K_TAB and st in (
       "playing", "paused", "title", "setup", "doubles_setup", "gameover",
       "options", "connecting", "room_menu", "room_code", "room_lobby",
@@ -387,7 +408,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         app_state.lobby_leave_confirm = False
         if app_state.lobby_leave_selection == 0:
           app_state.setup_ready = [False, False]
-          app_state.state, app_state.menu_cursor = "title", 0
+          back_to_title(app_state)
       return
     if app_state.online_client is not None and key == pygame_mod.K_ESCAPE:
       if not app_state.lobby_leave_confirm:
@@ -573,7 +594,12 @@ def handle_controller_inputs(
       ) == "back":
         app_state.state = app_state.key_config_return
       continue
-    if data["skill_edges"][2] and app_state.state != "playing":
+    if (data["skill_edges"][2] and app_state.state == "setup"
+        and app_state.online_client is not None):
+      app_state.lobby_leave_confirm = not app_state.lobby_leave_confirm
+      if app_state.lobby_leave_confirm:
+        app_state.lobby_leave_selection = 1
+    elif data["skill_edges"][2] and app_state.state != "playing":
       if app_state.state == "paused":
         app_state.state = "playing"
       elif app_state.state == "room_lobby":
@@ -604,7 +630,10 @@ def handle_controller_inputs(
     ):
       if app_state.state == "room_lobby" and app_state.lobby_leave_confirm:
         continue
-      if app_state.state == "playing":
+      if (app_state.online_client is not None
+          and app_state.state in ("playing", "paused")):
+        _toggle_online_pause(app_state)
+      elif app_state.state == "playing":
         app_state.show_help_in_game = False
         app_state.pause_selection, app_state.state = 0, "paused"
       elif app_state.state == "paused":
@@ -778,7 +807,7 @@ def handle_controller_inputs(
           app_state.lobby_leave_confirm = False
           if app_state.lobby_leave_selection == 0:
             app_state.setup_ready = [False, False]
-            app_state.state, app_state.menu_cursor = "title", 0
+            back_to_title(app_state)
         elif data["skill_edges"][2]:
           app_state.lobby_leave_confirm = False
         continue
