@@ -447,6 +447,7 @@ def _draw_connecting(pygame_mod, screen, geom, app_state, assets, _controllers) 
 def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
   screen.blit(_make_overlay(pygame_mod, geom, 225), (0, 0))
   cx = geom.center_x
+  cy = geom.height // 2
   heading = "固定スキル編成" if assets.use_jp else "FIXED SKILL TEAM"
   heading_txt = assets.font_l.render(heading, True, WHITE)
   screen.blit(heading_txt, heading_txt.get_rect(center=(cx, 100)))
