@@ -216,6 +216,8 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     if not isinstance(payload["phase"], str) or payload["phase"] not in ROOM_PHASES:
       raise ProtocolError("room_status.phase is invalid")
     _uint32(payload["owner_member_id"], "room_status.owner_member_id")
+    if payload.get("pause_owner_member_id") is not None:
+      _uint32(payload["pause_owner_member_id"], "room_status.pause_owner_member_id")
     if "self_member_id" in payload:
       _uint32(payload["self_member_id"], "room_status.self_member_id")
     members = payload["members"]
@@ -321,7 +323,9 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     _uint32(payload["server_tick"], "snapshot.server_tick")
     _uint32(payload["input_ack"], "snapshot.input_ack")
     _uint32(payload["skill_ack"], "snapshot.skill_ack")
-    if not isinstance(payload["phase"], str) or payload["phase"] not in ("playing", "finished"):
+    if not isinstance(payload["phase"], str) or payload["phase"] not in (
+        "playing", "paused", "finished"
+    ):
       raise ProtocolError("snapshot.phase is invalid")
     players = payload["players"]
     if not isinstance(players, (list, tuple)) or len(players) != 2:

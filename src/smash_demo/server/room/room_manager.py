@@ -103,6 +103,7 @@ class RoomManager:
           "next_member_id": 1,
           "clients": {},
           "phase": "lobby",
+          "pause_owner_member_id": None,
           "players": None,
           "ball": None,
           "winner": None,
@@ -193,6 +194,7 @@ class RoomManager:
       raise RoomError("INVALID_PHASE", "Only an active player can pause the match.")
     client["last_seen"] = now
     room["phase"] = "paused"
+    room["pause_owner_member_id"] = client["member_id"]
     room["last_waiting_status"] = now
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
@@ -204,8 +206,11 @@ class RoomManager:
     if (client is None or client.get("pid") not in (1, 2)
         or room["phase"] != "paused"):
       raise RoomError("INVALID_PHASE", "Only an active player can resume the match.")
+    if client["member_id"] != room.get("pause_owner_member_id"):
+      raise RoomError("NOT_AUTHORIZED", "Only the player who paused can resume the match.")
     client["last_seen"] = now
     room["phase"] = "playing"
+    room["pause_owner_member_id"] = None
     for member in room["clients"].values():
       if member.get("pid") in (1, 2):
         member["move"] = [0.0, 0.0]
@@ -219,12 +224,16 @@ class RoomManager:
     if (client is None or client.get("pid") not in (1, 2)
         or room["phase"] not in ("playing", "paused", "finished")):
       raise RoomError("INVALID_PHASE", "Only an active player can request a rematch.")
+    if (room["phase"] == "paused"
+        and client["member_id"] != room.get("pause_owner_member_id")):
+      raise RoomError("NOT_AUTHORIZED", "Only the player who paused can choose a paused menu action.")
     active = [member for member in room["clients"].values()
               if member.get("pid") in (1, 2)]
     if len(active) != 2:
       raise RoomError("INVALID_PHASE", "Both players must still be in the room.")
     client["last_seen"] = now
     room["phase"] = "team_select"
+    room["pause_owner_member_id"] = None
     room["winner"] = None
     room["winner_pid"] = None
     room["last_result"] = ""

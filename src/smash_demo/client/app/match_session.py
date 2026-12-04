@@ -362,7 +362,10 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
         app_state.state = "title"
         app_state.menu_stage, app_state.menu_cursor = "mode", 0
   elif kind == "snapshot":
-    if app_state.state == "paused" or client.phase == "paused":
+    snapshot_phase = packet.get("phase", "playing")
+    if snapshot_phase == "paused":
+      app_state.state = "paused"
+    elif app_state.state == "paused" or client.phase == "paused":
       return
     snapshot = packet.get("state", {})
     if (

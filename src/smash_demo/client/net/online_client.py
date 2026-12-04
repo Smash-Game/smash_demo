@@ -49,6 +49,7 @@ class OnlineClient:
     self.role = "lobby"
     self.member_id = None
     self.is_owner = False
+    self.is_pause_owner = False
     self.roster = []
     self.last_result = ""
     self.last_join = 0.0
@@ -308,6 +309,7 @@ class OnlineClient:
     }
     packet = {
         "type": "snapshot",
+        "phase": phase,
         "tick": tick,
         "state": state,
         "input_ack": self.input_ack,

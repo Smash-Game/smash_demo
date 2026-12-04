@@ -146,10 +146,17 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
 
 
 def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
+  client = app_state.online_client
+  if client is not None and not client.is_pause_owner:
+    app_state.online_message = "Waiting for the player who paused to choose."
+    return
   sel = app_state.pause_selection
   if sel == 0:
-    app_state.state = "playing"
-  elif app_state.online_client is not None:
+    if client is not None:
+      _toggle_online_pause(app_state)
+    else:
+      app_state.state = "playing"
+  elif client is not None:
     if sel == 1:
       if app_state.online_client.pid not in (1, 2):
         app_state.online_message = "Only active players can request a rematch."
@@ -236,6 +243,9 @@ def _toggle_online_pause(app_state) -> None:
   client = app_state.online_client
   if client is None or client.pid not in (1, 2):
     app_state.online_message = "Only active players can pause the match."
+    return
+  if app_state.state == "paused" and not client.is_pause_owner:
+    app_state.online_message = "Waiting for the player who paused to resume the match."
     return
   try:
     if app_state.state == "playing":
@@ -495,6 +505,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
             if key == k:
               player.use_skill(idx, app_state.ball)
   elif st == "paused":
+    if (app_state.online_client is not None
+        and not app_state.online_client.is_pause_owner):
+      return
     if key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.pause_selection = max(0, app_state.pause_selection - 1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
@@ -503,7 +516,10 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           app_state.pause_selection + 1,
       )
     elif key in (pygame_mod.K_ESCAPE, pygame_mod.K_SPACE):
-      app_state.state = "playing"
+      if app_state.online_client is not None:
+        _toggle_online_pause(app_state)
+      else:
+        app_state.state = "playing"
     elif key == pygame_mod.K_RETURN:
       activate_pause_choice(app_state, assets, pygame_mod, controllers)
   elif st == "gameover":
@@ -579,6 +595,9 @@ def handle_controller_inputs(
     if device_id not in inputs:
       continue
     data = inputs[device_id]
+    if (app_state.state == "paused" and app_state.online_client is not None
+        and not app_state.online_client.is_pause_owner):
+      continue
     sticks[player_index] = data["stick"]
     direction = data["vertical_edge"]
     repeated = data["vertical_repeated"]
@@ -601,7 +620,10 @@ def handle_controller_inputs(
         app_state.lobby_leave_selection = 1
     elif data["skill_edges"][2] and app_state.state != "playing":
       if app_state.state == "paused":
-        app_state.state = "playing"
+        if app_state.online_client is not None:
+          _toggle_online_pause(app_state)
+        else:
+          app_state.state = "playing"
       elif app_state.state == "room_lobby":
         if app_state.lobby_leave_confirm:
           app_state.lobby_leave_confirm = False
@@ -637,7 +659,10 @@ def handle_controller_inputs(
         app_state.show_help_in_game = False
         app_state.pause_selection, app_state.state = 0, "paused"
       elif app_state.state == "paused":
-        app_state.state = "playing"
+        if app_state.online_client is not None:
+          _toggle_online_pause(app_state)
+        else:
+          app_state.state = "playing"
       elif app_state.state == "options":
         app_state.state = app_state.options_return
       else:

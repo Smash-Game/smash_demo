@@ -55,6 +55,9 @@ def map_room_status_message(client, message) -> dict:
     client.role = "lobby"
   client.member_id = payload["self_member_id"]
   client.is_owner = client.member_id == payload["owner_member_id"]
+  client.is_pause_owner = (
+      client.member_id == payload.get("pause_owner_member_id")
+  )
   client.roster = roster
   client.team_acknowledged = bool(self_member["ready"])
   client.phase = phase
@@ -73,6 +76,7 @@ def map_room_status_message(client, message) -> dict:
       "role": client.role,
       "member_id": client.member_id,
       "owner": client.is_owner,
+      "pause_owner": client.is_pause_owner,
       "roster": roster,
       "last_result": client.last_result,
       "room": client.room_code,

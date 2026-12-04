@@ -765,19 +765,16 @@ def _draw_paused(pygame_mod, screen, geom, app_state, assets, _controllers) -> N
         label, True, WHITE if selected else (170, 175, 185)
     )
     screen.blit(text, text.get_rect(center=rect.center))
-  hint = (
-      (
-          "オンラインではメニュー中も試合が進みます"
-          if assets.use_jp
-          else "The online match continues while this menu is open"
-      )
-      if is_online
-      else (
-          "左スティック上下: 選択 / 下ボタン: 決定 / Options: 再開"
-          if assets.use_jp
-          else "Left stick: Select / Bottom button: Confirm / Options: Resume"
-      )
-  )
+  if is_online and not app_state.online_client.is_pause_owner:
+    hint = "ポーズした側の操作を待っています" if assets.use_jp else "Waiting for the player who paused"
+  elif is_online:
+    hint = "上下で選択 / 決定で実行" if assets.use_jp else "Use Up/Down to choose, Confirm to apply"
+  else:
+    hint = (
+        "左スティック上下: 選択 / 下ボタン: 決定 / Options: 再開"
+        if assets.use_jp
+        else "Left stick: Select / Bottom button: Confirm / Options: Resume"
+    )
   hint_txt = assets.font_s.render(hint, True, WHITE)
   screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + 185)))
 

@@ -155,6 +155,7 @@ class GameServer:
             "room_id": room["code"],
             "phase": room["phase"],
             "owner_member_id": owner["member_id"],
+            "pause_owner_member_id": room.get("pause_owner_member_id"),
             "self_member_id": client["member_id"],
             "members": members,
             "last_result": room["last_result"],
@@ -338,6 +339,8 @@ class GameServer:
           room, requester_endpoint=endpoint, request_id=request_id,
           cache_requester=True,
       )
+      if message.type == MessageType.PAUSE:
+        self._send_room_snapshots(room)
       return
 
     if message.type == MessageType.REMATCH:
@@ -468,6 +471,7 @@ class GameServer:
       if room["phase"] == "paused":
         if now - room["last_waiting_status"] >= 0.5:
           self.broadcast_status(room)
+          self._send_room_snapshots(room)
           room["last_waiting_status"] = now
         continue
       if room["phase"] == "finished" and now - room["finished_at"] >= MATCH_END_DELAY:
