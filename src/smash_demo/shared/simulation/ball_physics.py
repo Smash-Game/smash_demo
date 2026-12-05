@@ -36,6 +36,8 @@ from smash_demo.shared.rules.constants import (
     MAX_BALL_SPEED,
     MIN_SPIN_RATE,
     MIN_SPIN_TURN_RADIUS,
+    PLAYER_SPEED_MARGIN,
+    PLAYER_SPEED_GROWTH_RATIO,
     POWER_EXTRA_STAMINA_DMG,
     SMASH_EXTRA_STAMINA_COST,
     SPIN_DELAY,
