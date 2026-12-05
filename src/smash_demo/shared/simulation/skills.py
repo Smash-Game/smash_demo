@@ -6,6 +6,7 @@ from smash_demo.shared.rules.characters import FIXED_COOLDOWNS
 from smash_demo.shared.rules.constants import (
     BASIC_HEAL_AMOUNT,
     BASIC_HEAL_SHIELD_DURATION,
+    BOOOM_REMOTE_DELAY,
     DASH_DURATION,
     DOUBLES_BASIC_STAMINA_RECOVERY,
     HASTE_BASIC_DURATION,
@@ -30,7 +31,7 @@ def draw_card(player) -> str:
   return "heal"
 
 
-def _execute_fixed_skill(player, slot_idx: int, skill: str) -> None:
+def _execute_fixed_skill(player, slot_idx: int, skill: str, ball) -> None:
   if player.is_broken or player.slot_cooldowns[slot_idx] > 0:
     return
   if slot_idx < 2 and not player.has_basic_uses(slot_idx):
@@ -83,6 +84,17 @@ def _execute_fixed_skill(player, slot_idx: int, skill: str) -> None:
       player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
       player.slot_cooldowns[2] = HASTE_SPECIAL_COOLDOWN
       return
+  elif skill == "Booom":
+    if special:
+      if player.booom_stacks == 0 or ball.booom_owner is not None:
+        return
+      ball.booom_owner = player.pid
+      ball.booom_side = player.side
+      ball.booom_stacks = player.booom_stacks
+      player.booom_stacks = 0
+      player.booom_charge = 0.0
+    else:
+      ball.booom_basic_events.append(player.side)
   if special:
     player.slot_cooldowns[2] = FIXED_COOLDOWNS[2]
   else:
@@ -93,7 +105,7 @@ def _execute_fixed_skill(player, slot_idx: int, skill: str) -> None:
 
 def execute_skill(player, slot_idx: int, ball) -> None:
   """Execute either a fixed-character skill or a card skill for slot_idx."""
-  if slot_idx < 0 or slot_idx >= 4:
+  if player.booom_flinch_timer > 0 or slot_idx < 0 or slot_idx >= 4:
     return
 
   skill = player.slots[slot_idx]
@@ -101,7 +113,11 @@ def execute_skill(player, slot_idx: int, ball) -> None:
     return
 
   if player.fixed_team and slot_idx < 3:
-    _execute_fixed_skill(player, slot_idx, skill)
+    if slot_idx == 2 and skill == "Booom" and ball.booom_owner == player.pid:
+      if not player.is_broken and player.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY:
+        ball.booom_remote_requested = True
+      return
+    _execute_fixed_skill(player, slot_idx, skill, ball)
     return
 
   if skill != "Smash Ball" and player.skill_cooldown > 0:

@@ -8,7 +8,7 @@ PROTOCOL_MAJOR = PROTOCOL_VERSION >> 8
 MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1
 ROOM_ALPHABET = frozenset("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
-CHARACTER_IDS = frozenset(("Power", "Rainbless", "Speed", "Giant", "Haste"))
+CHARACTER_IDS = frozenset(("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom"))
 ROOM_PHASES = frozenset(("lobby", "team_select", "playing", "paused", "finished"))
 PLAYER_ROLES = frozenset(("spectator", "1p", "2p"))
 

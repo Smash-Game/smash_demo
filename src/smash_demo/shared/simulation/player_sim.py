@@ -6,11 +6,14 @@ from smash_demo.shared.rules.constants import (
     BASE_ATK,
     BASIC_POWER_ATK_BONUS,
     BASIC_SKILL_USES,
+    BOOOM_MAX_STACKS,
+    BOOOM_STACK_INTERVAL,
     BREAK_DURATION,
     BREAK_SPEED_MULTIPLIER,
     CORROSION_FLASH_DURATION,
     DASH_DISTANCE,
     DASH_DURATION,
+    DASH_SPEED_GROWTH_RATIO,
     DOUBLES_STAMINA_MULTIPLIER,
     HASTE_MAG_BONUS,
     HEAL_AMOUNT,
@@ -101,6 +104,13 @@ class Player:
     self.haste_warp_trail = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
+    self.booom_stacks = 1 if self.fixed_team and self.fixed_team[2] == "Booom" else 0
+    self.booom_charge = 0.0
+    self.booom_debuff_timer = 0.0
+    self.booom_forced_delay = 0.0
+    self.booom_flinch_timer = 0.0
+    self.booom_knockback_x = 0.0
+    self.booom_knockback_y = 0.0
 
     self.hp = MAX_HP
     self.stamina = MAX_STAMINA
@@ -245,7 +255,22 @@ class Player:
       heal_dt = min(dt, self.heal_timer)
       self.restore_hp(HEAL_AMOUNT * heal_dt / 5.0)
       self.heal_timer = max(0.0, self.heal_timer - dt)
+    old_special_cooldown = self.slot_cooldowns[2]
     self.slot_cooldowns = [max(0.0, cd - dt) for cd in self.slot_cooldowns]
+    if self.fixed_team and self.fixed_team[2] == "Booom" and self.booom_stacks < BOOOM_MAX_STACKS:
+      if old_special_cooldown > 0 and self.slot_cooldowns[2] == 0:
+        self.booom_stacks = max(1, self.booom_stacks)
+      self.booom_charge += max(0.0, dt - old_special_cooldown)
+      while self.booom_charge >= BOOOM_STACK_INTERVAL and self.booom_stacks < BOOOM_MAX_STACKS:
+        self.booom_charge -= BOOOM_STACK_INTERVAL
+        self.booom_stacks += 1
+      if self.booom_stacks == BOOOM_MAX_STACKS:
+        self.booom_charge = 0.0
+    self.booom_debuff_timer = max(0.0, self.booom_debuff_timer - dt)
+    forced_delay = self.booom_forced_delay
+    self.booom_forced_delay = max(0.0, forced_delay - dt)
+    flinch = self.booom_flinch_timer
+    self.booom_flinch_timer = max(0.0, flinch - dt)
     if self.skill_cooldown > 0:
       self.skill_cooldown = max(0.0, self.skill_cooldown - dt)
     if self.sp_flash_timer > 0:
@@ -256,8 +281,9 @@ class Player:
         self._update_doubles_formation(dt, ball)
       self._cpu_update_skills(dt, ball)
 
-    regen_dt = (
-        dt if self.giant_timer > 0 else max(0.0, dt - self.stamina_regen_delay)
+    regen_dt = max(
+        0.0,
+        dt - max(forced_delay, 0.0 if self.giant_timer > 0 else self.stamina_regen_delay),
     )
     self.stamina_regen_delay = max(0.0, self.stamina_regen_delay - dt)
     if self.is_broken:
@@ -277,6 +303,7 @@ class Player:
           dy += random.uniform(-1, 1) * (45, 28, 12)[self.cpu_level - 1]
         self.cpu_move = (dx, dy)
       dx, dy = self.cpu_move
+      dx, dy = self._cpu_conserve_stamina(ball, dx, dy)
     elif move_override is not None:
       dx, dy = move_override
     else:
@@ -294,16 +321,22 @@ class Player:
 
     self.move_input = (dx, dy)
 
-    if self.is_broken:
+    self.x += self.booom_knockback_x
+    self.y += self.booom_knockback_y
+    self.booom_knockback_x = self.booom_knockback_y = 0.0
+
+    if self.is_broken or flinch > 0:
       self.dash_timer = 0.0
-    dash_dt = min(dt, self.dash_timer)
+    movement_dt = max(0.0, dt - flinch)
+    dash_dt = min(movement_dt, self.dash_timer)
     if dash_dt > 0:
-      self.x += (
-          self.dash_direction[0] * DASH_DISTANCE * self.scale / DASH_DURATION * dash_dt
+      speed_ratio = self.current_speed / (PLAYER_BASE_SPEED * self.scale)
+      dash_distance = DASH_DISTANCE * self.scale * (
+          1.0 + DASH_SPEED_GROWTH_RATIO * (speed_ratio - 1.0)
       )
-      self.y += (
-          self.dash_direction[1] * DASH_DISTANCE * self.scale / DASH_DURATION * dash_dt
-      )
+      dash_speed = dash_distance / DASH_DURATION
+      self.x += self.dash_direction[0] * dash_speed * dash_dt
+      self.y += self.dash_direction[1] * dash_speed * dash_dt
       self.dash_timer = max(0.0, self.dash_timer - dash_dt)
 
     if dash_dt == 0 and (dx != 0 or dy != 0):
@@ -312,8 +345,8 @@ class Player:
       if length > max_length:
         dx *= max_length / length
         dy *= max_length / length
-      self.x += dx * self.current_speed * dt
-      self.y += dy * self.current_speed * dt
+      self.x += dx * self.current_speed * movement_dt
+      self.y += dy * self.current_speed * movement_dt
 
     base_radius = PLAYER_RADIUS * self.scale
     self.y = max(geom.field_top + base_radius, min(geom.field_bottom - base_radius, self.y))
@@ -335,6 +368,35 @@ class Player:
 
   def _cpu_get_move(self, ball):
     return compute_cpu_move(self, ball)
+
+  def _cpu_conserve_stamina(self, ball, dx, dy):
+    if self.cpu_level < 3 or self.stamina >= MAX_STAMINA * 0.5:
+      return dx, dy
+    moving_away = ball.vx > 0 if self.side == 1 else ball.vx < 0
+    if not moving_away:
+      return dx, dy
+    away_x, away_y = self.x - ball.x, self.y - ball.y
+    distance = math.hypot(away_x, away_y)
+    buffer = (15.0 if self.cpu_level == 3 else 45.0) * self.scale
+    if distance >= self.radius + ball.radius + buffer:
+      return dx, dy
+    if distance == 0:
+      away_x, away_y, distance = (-1.0 if self.side == 1 else 1.0), 0.0, 1.0
+    nx, ny = away_x / distance, away_y / distance
+    length = math.hypot(dx, dy)
+    if length > 1.0:
+      dx, dy = dx / length, dy / length
+    inward = dx * nx + dy * ny
+    if inward < 0:
+      dx -= inward * nx
+      dy -= inward * ny
+    if distance < self.radius + ball.radius:
+      retreat = 0.2 if self.cpu_level == 3 else 0.35
+      outward = dx * nx + dy * ny
+      if outward < retreat:
+        dx += (retreat - outward) * nx
+        dy += (retreat - outward) * ny
+    return dx, dy
 
   def _formation_score(self, ball):
     return formation_score(self, ball)

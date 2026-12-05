@@ -18,8 +18,11 @@ from smash_demo.client.presentation.theme import (
     YELLOW,
 )
 from smash_demo.shared.rules import (
+    BOOOM_BLAST_DURATION,
+    BOOOM_MAX_STACKS,
     HASTE_SLASH_CURVE,
     HASTE_SLASH_HALF_HEIGHT,
+    HASTE_SLASH_TIP_OFFSET,
     HASTE_WARP_TRAIL_DURATION,
 )
 from smash_demo.shared.simulation import haste_slash_size
@@ -158,7 +161,9 @@ def _draw_haste_effects(pygame_mod, screen, geom, p) -> None:
     outer_left, outer_right, inner_left, inner_right = [], [], [], []
     for step in range(25):
       fraction = -1.0 + step / 12.0
-      x = slash_x + direction * HASTE_SLASH_CURVE * slash_scale * (1 - fraction * fraction)
+      x = slash_x + direction * slash_scale * (
+          HASTE_SLASH_TIP_OFFSET - HASTE_SLASH_CURVE * fraction * fraction
+      )
       y = slash_y + fraction * HASTE_SLASH_HALF_HEIGHT * slash_scale
       dx = -2 * direction * HASTE_SLASH_CURVE * fraction
       dy = HASTE_SLASH_HALF_HEIGHT
@@ -239,6 +244,45 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
       screen.blit(ball.img, rect)
     else:
       pygame_mod.draw.circle(screen, WHITE, b_pos, ball.radius)
+  if ball.booom_owner is not None:
+    pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)
+    bomb_radius = max(5, round(ball.radius * 0.55))
+    pygame_mod.draw.circle(screen, (85, 35, 25), b_pos, bomb_radius)
+    pygame_mod.draw.circle(screen, (255, 110, 35), b_pos, bomb_radius, 2)
+    pygame_mod.draw.circle(
+        screen, (255, 185, 55), b_pos, ball.radius + 4 + round(2 * pulse), 1
+    )
+    fuse_start = (b_pos[0] + ball.radius // 3, b_pos[1] - ball.radius // 2)
+    fuse_end = (b_pos[0] + ball.radius // 2 + 4, b_pos[1] - ball.radius - 5)
+    pygame_mod.draw.line(screen, (85, 45, 30), fuse_start, fuse_end, 4)
+    pygame_mod.draw.circle(screen, (255, 225, 80), fuse_end, 3 + round(2 * pulse))
+    _draw_booom_stacks(pygame_mod, screen, b_pos[0], b_pos[1] - ball.radius, ball.booom_stacks, 4)
+  if ball.booom_blast is not None:
+    x, y, radius, remaining = ball.booom_blast
+    progress = max(0.0, min(1.0, 1.0 - remaining / BOOOM_BLAST_DURATION))
+    fade = 1.0 - progress
+    diameter = max(1, math.ceil(radius * 2) + 1)
+    effect = pygame_mod.Surface((diameter, diameter), pygame_mod.SRCALPHA)
+    center = (diameter // 2, diameter // 2)
+    pygame_mod.draw.circle(
+        effect, (255, 145, 45, round(90 * fade)), center, round(radius)
+    )
+    pygame_mod.draw.circle(
+        effect, (255, 225, 130, round(210 * fade)), center,
+        round(radius * (0.25 + 0.75 * progress)), max(1, round(4 * fade)),
+    )
+    screen.blit(effect, (round(x - center[0]), round(y - center[1])))
+
+
+def _draw_booom_stacks(pygame_mod, screen, center_x, top, stacks, size=5):
+  count = max(0, min(BOOOM_MAX_STACKS, stacks))
+  spacing = size * 2 + 5
+  for index in range(count):
+    x = round(center_x + (index - (count - 1) / 2) * spacing)
+    y = round(top - size - 3)
+    pygame_mod.draw.circle(screen, (85, 35, 25), (x, y), size + 1)
+    pygame_mod.draw.circle(screen, (255, 150, 55), (x, y), size)
+    pygame_mod.draw.circle(screen, (255, 235, 170), (x, y), size, 1)
 
 
 def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
@@ -301,6 +345,9 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
       draw_col = GRAY if p.is_broken else p.color
       pygame_mod.draw.circle(screen, draw_col, pos, p.core_radius)
       pygame_mod.draw.circle(screen, WHITE, pos, p.core_radius, 2)
+
+    if p.fixed_team and p.fixed_team[2] == "Booom":
+      _draw_booom_stacks(pygame_mod, screen, pos[0], pos[1] - p.radius, p.booom_stacks)
 
     if app_state.doubles_mode and not app_state.online_mode:
       role = doubles_player_label(p)

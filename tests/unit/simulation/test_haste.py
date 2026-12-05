@@ -16,6 +16,15 @@ def player(pid, team):
 
 
 class HasteTests(unittest.TestCase):
+  def test_rounded_slash_preserves_tip_and_arc_length(self):
+    def arc_length(half_height, curve):
+      return (math.hypot(half_height, 2 * curve)
+              + half_height ** 2 / (2 * curve) * math.asinh(2 * curve / half_height))
+    self.assertEqual(main.HASTE_SLASH_TIP_OFFSET, 37.5)
+    self.assertGreater(main.HASTE_SLASH_CURVE, 37.5)
+    self.assertAlmostEqual(arc_length(main.HASTE_SLASH_HALF_HEIGHT, main.HASTE_SLASH_CURVE),
+                           arc_length(106.25, 37.5), places=5)
+
   def test_slash_effect_weakens_over_lifetime(self):
     lifetime = main.HASTE_SLASH_LIFETIME
     self.assertAlmostEqual(main.haste_slash_effect_factor(lifetime), 1.0)
@@ -70,13 +79,13 @@ class HasteTests(unittest.TestCase):
     self.assertIsNone(attacker.haste_warp_trail)
 
   def test_slash_contact_strength_and_distance_decay(self):
-    center = main.haste_slash_contact(200 + main.HASTE_SLASH_CURVE, 250, 1, 200, 200, 250, 1)
-    edge = main.haste_slash_contact(200, 250 + main.HASTE_SLASH_HALF_HEIGHT, 1, 200, 200, 250, 1)
+    center = main.haste_slash_contact(200 + main.HASTE_SLASH_TIP_OFFSET, 250, 1, 200, 200, 250, 1)
+    edge = main.haste_slash_contact(200 + main.HASTE_SLASH_TIP_OFFSET - main.HASTE_SLASH_CURVE, 250 + main.HASTE_SLASH_HALF_HEIGHT, 1, 200, 200, 250, 1)
     self.assertEqual(center, 1)
     self.assertGreater(edge, 0)
     self.assertLess(edge, center)
     for fraction in (-0.2, -0.1, 0, 0.1, 0.2):
-      x = 200 + main.HASTE_SLASH_CURVE * (1 - fraction ** 2)
+      x = 200 + main.HASTE_SLASH_TIP_OFFSET - main.HASTE_SLASH_CURVE * fraction ** 2
       y = 250 + main.HASTE_SLASH_HALF_HEIGHT * fraction
       self.assertAlmostEqual(main.haste_slash_contact(x, y, 0.01, 200, 200, 250, 1), 1.0)
     fraction = 0.4
@@ -224,7 +233,7 @@ class HasteTests(unittest.TestCase):
         self.assertGreater(result_x * direction, 0)
         self.assertAlmostEqual(math.hypot(result_x, result_y), math.hypot(incoming_x, incoming_y))
 
-  def test_center_compresses_180_degree_spread_to_45_degrees(self):
+  def test_center_compresses_180_degree_spread_to_30_degrees(self):
     for direction in (-1, 1):
       for angle in (-90, -45, 0, 45, 90):
         radians = math.radians(angle)
@@ -232,8 +241,15 @@ class HasteTests(unittest.TestCase):
         vy = 290 * math.sin(radians)
         out_x, out_y = main.haste_steer_velocity(vx, vy, direction, 1.0)
         result_angle = math.degrees(math.atan2(out_y, out_x * direction))
-        self.assertAlmostEqual(result_angle, angle / 4)
+        self.assertAlmostEqual(result_angle, angle * 30 / 180)
         self.assertAlmostEqual(math.hypot(out_x, out_y), 290)
+
+  def test_edge_steering_is_at_least_eighty_percent_of_center(self):
+    self.assertAlmostEqual(main.haste_slash_steer_strength(1.0), 1.0)
+    self.assertAlmostEqual(main.haste_slash_steer_strength(0.25), 0.8)
+    self.assertAlmostEqual(main.haste_slash_steer_strength(0.625), 0.9)
+    vx, vy = main.haste_steer_velocity(0, 290, 1, main.haste_slash_steer_strength(0.25))
+    self.assertAlmostEqual(math.degrees(math.atan2(vy, vx)) * 2, 60.0)
 
   def test_reflection_follows_curved_surface_before_steering(self):
     center_vx, center_vy = main.haste_reflect_velocity(200, 80, 250, 250, 1)
@@ -256,6 +272,9 @@ class HasteTests(unittest.TestCase):
       ball.update(0.001, attacker, defender)
     reflect.assert_called_once()
     steer.assert_called_once()
+    self.assertGreaterEqual(steer.call_args.args[3], 0.8)
+    self.assertLess(steer.call_args.args[3], 1.0)
+    self.assertLess(ball.haste_boost, 1.0)
     reflected = main.haste_reflect_velocity(*reflect.call_args.args)
     self.assertAlmostEqual(steer.call_args.args[0], reflected[0])
     self.assertAlmostEqual(steer.call_args.args[1], reflected[1])

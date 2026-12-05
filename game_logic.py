@@ -15,13 +15,13 @@ from smash_demo.shared.rules import MatchGeometry
 from smash_demo.shared.simulation import (
     Ball,
     Player,
-    corrosion_countdown,
     damage_popup_style,
     determine_winner,
     haste_reflect_velocity,
     haste_slash_contact,
     haste_slash_effect_factor,
     haste_slash_size,
+    haste_slash_steer_strength,
     haste_steer_velocity,
 )
 
@@ -44,12 +44,12 @@ __all__ = [
         "Player",
         "set_match_geometry",
         "haste_slash_size",
+        "haste_slash_steer_strength",
         "haste_slash_effect_factor",
         "haste_steer_velocity",
         "haste_reflect_velocity",
         "haste_slash_contact",
         "determine_winner",
         "damage_popup_style",
-        "corrosion_countdown",
     }
 ]

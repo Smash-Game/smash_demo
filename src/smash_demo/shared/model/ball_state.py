@@ -4,7 +4,7 @@ ONLINE_BALL_STATE_FIELDS = (
     "x", "y", "vx", "vy", "elapsed", "hit_count", "smash_owner",
     "last_touch_pid", "curve_rate", "spin_elapsed", "speed_hit_credit",
     "smash_mag_bonus", "haste_boost", "haste_distance", "damage_popups",
-    "zone_hold_time",
+    "zone_hold_time", "booom_owner", "booom_stacks", "booom_blast",
 )
 
 

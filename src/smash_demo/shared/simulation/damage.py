@@ -3,7 +3,6 @@ import math
 
 from smash_demo.shared.rules.constants import (
     CASTLE_DAMAGE_COOLDOWN,
-    CORROSION_COUNTDOWN_SECONDS,
     CORROSION_HOLD_SECONDS,
     DOUBLES_DAMAGE_MULTIPLIER,
     HASTE_DAMAGE_BONUS,
@@ -46,16 +45,6 @@ def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
       else (245, 250, 255)
   )
   return size, color
-
-
-def corrosion_countdown(hold_time: float) -> int | None:
-  remaining = CORROSION_HOLD_SECONDS - hold_time
-  if remaining <= 0 or remaining > CORROSION_COUNTDOWN_SECONDS + 1e-9:
-    return None
-  return max(
-      1,
-      min(3, math.ceil(remaining / (CORROSION_COUNTDOWN_SECONDS / 3) - 1e-9)),
-  )
 
 
 def determine_winner(p1, p2) -> int | None:

@@ -25,9 +25,16 @@ def _encode_wire_payload(
     return payload
   wire_payload = dict(payload)
   wire_payload["players"] = [
-      [player[field] for field in PLAYER_STATE_ORDER] for player in payload["players"]
+      [player[field] for field in PLAYER_STATE_ORDER]
+      + ([player["booom_stacks"]] if "booom_stacks" in player else [])
+      + ([player["booom_flinch_timer"]] if "booom_flinch_timer" in player else [])
+      for player in payload["players"]
   ]
-  wire_payload["ball"] = [payload["ball"][field] for field in BALL_STATE_ORDER]
+  ball = payload["ball"]
+  wire_payload["ball"] = [ball[field] for field in BALL_STATE_ORDER] + (
+      [ball.get(field) for field in ("booom_owner", "booom_stacks", "booom_blast")]
+      if "booom_stacks" in ball else []
+  )
   return wire_payload
 
 
@@ -41,10 +48,14 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
     raise ProtocolError("snapshot players and ball must use compact arrays")
   if (
       any(
-          not isinstance(player, list) or len(player) != len(PLAYER_STATE_ORDER)
+          not isinstance(player, list)
+          or len(player) not in (
+              len(PLAYER_STATE_ORDER), len(PLAYER_STATE_ORDER) + 1,
+              len(PLAYER_STATE_ORDER) + 2,
+          )
           for player in players
       )
-      or len(ball) != len(BALL_STATE_ORDER)
+      or len(ball) not in (len(BALL_STATE_ORDER), len(BALL_STATE_ORDER) + 3)
   ):
     raise ProtocolError("snapshot state array has an invalid field count")
   decoded_payload = dict(wire_payload)
@@ -52,6 +63,15 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
       dict(zip(PLAYER_STATE_ORDER, player)) for player in players
   ]
   decoded_payload["ball"] = dict(zip(BALL_STATE_ORDER, ball))
+  for state, wire in zip(decoded_payload["players"], players):
+    if len(wire) > len(PLAYER_STATE_ORDER):
+      state["booom_stacks"] = wire[len(PLAYER_STATE_ORDER)]
+    if len(wire) > len(PLAYER_STATE_ORDER) + 1:
+      state["booom_flinch_timer"] = wire[len(PLAYER_STATE_ORDER) + 1]
+  if len(ball) > len(BALL_STATE_ORDER):
+    decoded_payload["ball"].update(
+        zip(("booom_owner", "booom_stacks", "booom_blast"), ball[-3:])
+    )
   return decoded_payload
 
 

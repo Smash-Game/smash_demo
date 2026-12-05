@@ -228,6 +228,11 @@ def update_doubles_cpu_skills(player, dt: float, ball) -> None:
   choices = []
   hp_missing = MAX_HP - player.hp
   stamina_ratio = player.stamina / MAX_STAMINA
+  enemy_deep = player.cpu_level >= 3 and (
+      ball.x >= (geom.right_move_limit + geom.field_right) / 2
+      if player.side == 1
+      else ball.x <= (geom.field_left + geom.left_move_limit) / 2
+  )
   own_half = ball.x < geom.center_x if player.side == 1 else ball.x > geom.center_x
   toward_castle = ball.vx < 0 if player.side == 1 else ball.vx > 0
   danger = threat and own_half and toward_castle
@@ -257,7 +262,7 @@ def update_doubles_cpu_skills(player, dt: float, ball) -> None:
       choices.append((priority, index))
     elif (
         skill == "Power"
-        and threat
+        and (threat or (index < 2 and enemy_deep))
         and (not player.doubles or player.formation_front)
         and player.power_timer <= 0
         and player.basic_power_timer <= 0
@@ -273,6 +278,10 @@ def update_doubles_cpu_skills(player, dt: float, ball) -> None:
         )
     ):
       choices.append(((6.5 if danger else 4.0) + (0.5 if index == 2 else 0.0), index))
+    elif skill == "Booom" and (
+        threat or (index < 2 and enemy_deep)
+    ) and (index < 2 or (player.booom_stacks > 0 and ball.booom_owner is None)):
+      choices.append((5.0, index))
     elif skill == "Haste":
       if index == 2 and (player.haste_rift is None or threat):
         choices.append((4.5 if player.haste_rift is None else 6.0, index))

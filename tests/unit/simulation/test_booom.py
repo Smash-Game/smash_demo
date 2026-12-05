@@ -1,0 +1,176 @@
+"""Booom charge, debuff and explosion behavior."""
+import unittest
+
+import game_logic as game
+
+
+def make_player(pid, team):
+  return game.Player(pid, 200 if pid == 1 else 1000, 350, (0, 0, 0), {}, [], None, fixed_team=team)
+
+
+class BooomTests(unittest.TestCase):
+  def setUp(self):
+    self.attacker = make_player(1, ["Power", "Speed", "Booom"])
+    self.target = make_player(2, ["Booom", "Power", "Speed"])
+    self.ball = game.Ball(None)
+
+  def test_charge_and_cooldown(self):
+    p = self.attacker
+    self.assertEqual(game.BOOOM_STACK_INTERVAL, 4.0)
+    self.assertEqual(p.booom_stacks, 1)
+    p.update(game.BOOOM_STACK_INTERVAL * 3, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.booom_stacks, 3)
+    p.use_skill(2, self.ball)
+    self.assertEqual((p.booom_stacks, self.ball.booom_stacks), (0, 3))
+    p.update(game.FIXED_COOLDOWNS[2] - 1, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.booom_stacks, 0)
+    p.update(1, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.booom_stacks, 1)
+    p.update(game.BOOOM_STACK_INTERVAL, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.booom_stacks, 2)
+
+  def test_basic_applies_to_opponents(self):
+    self.target.use_skill(0, self.ball)
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertGreater(self.attacker.booom_debuff_timer, 0)
+    self.assertEqual(self.target.booom_debuff_timer, 0)
+    self.ball.x, self.ball.y = self.attacker.x + self.attacker.radius + self.ball.radius - 1, self.attacker.y
+    self.ball.vx, self.ball.vy = -100, 0
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertEqual(self.attacker.stamina_regen_delay, 2.5 * game.STAMINA_REGEN_DELAY)
+
+  def test_wall_does_not_detonate_bomb(self):
+    self.ball.x, self.ball.y = 600, game.FIELD_TOP + self.ball.radius + 1
+    self.ball.vx, self.ball.vy = 0, -100
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
+    self.ball.update(0.01, self.attacker, self.target)
+    self.assertEqual(self.ball.booom_owner, 1)
+    self.assertIsNone(self.ball.booom_blast)
+    self.assertGreater(self.ball.vy, 0)
+
+  def test_enemy_castle_still_detonates_bomb(self):
+    self.ball.x, self.ball.y = game.FIELD_RIGHT - self.ball.radius - 1, 350
+    self.ball.vx, self.ball.vy = 290, 0
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
+    self.ball.update(0.01, self.attacker, self.target)
+    self.assertIsNone(self.ball.booom_owner)
+    self.assertIsNotNone(self.ball.booom_blast)
+    self.assertEqual(self.target.hp, game.MAX_HP - game.BASE_ATK - 18)
+
+  def test_remote_detonation_requires_one_second_and_preserves_cooldown(self):
+    p = self.attacker
+    p.use_skill(2, self.ball)
+    p.use_skill(2, self.ball)
+    self.assertFalse(self.ball.booom_remote_requested)
+    p.update(game.BOOOM_REMOTE_DELAY - 0.1, None, self.ball, move_override=(0, 0))
+    p.use_skill(2, self.ball)
+    self.assertFalse(self.ball.booom_remote_requested)
+    p.update(0.1, None, self.ball, move_override=(0, 0))
+    cooldown = p.slot_cooldowns[2]
+    p.use_skill(2, self.ball)
+    self.assertTrue(self.ball.booom_remote_requested)
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertIsNone(self.ball.booom_owner)
+    self.assertIsNotNone(self.ball.booom_blast)
+    self.assertEqual(p.slot_cooldowns[2], cooldown)
+
+  def test_maximum_blast_radius_has_extra_range(self):
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.ball.booom_blast[2], game.PLAYER_RADIUS * 3 * 1.5 * 1.25)
+
+  def test_explosion_hits_enemy_and_castle_once(self):
+    self.ball.x, self.ball.y = 1090, 350
+    self.target.x = 1090
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.target.hp, game.MAX_HP - 24)
+    self.assertEqual(self.target.stamina, game.MAX_STAMINA - 12)
+    self.assertEqual(self.target.booom_forced_delay, 2 * game.STAMINA_REGEN_DELAY)
+    self.assertGreater(self.target.booom_knockback_x, 0)
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.target.hp, game.MAX_HP - 24)
+
+  def test_stack_effects_scale_towards_three_stack_strength(self):
+    for stacks, expected_ratio in ((1, 0.6), (2, 0.8), (3, 1.0)):
+      with self.subTest(stacks=stacks):
+        target = make_player(2, ["Booom", "Power", "Speed"])
+        target.x = 1090
+        self.ball.x, self.ball.y = 1090, 350
+        self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, stacks
+        self.ball.detonate_booom((self.attacker, target))
+        range_bonus = 1.25 if stacks == 3 else 1.0
+        self.assertAlmostEqual(self.ball.booom_blast[2], 117 * expected_ratio * range_bonus)
+        self.assertEqual(target.hp, game.MAX_HP - round(30 * expected_ratio))
+        self.assertAlmostEqual(target.stamina, game.MAX_STAMINA - 15 * expected_ratio)
+        self.assertAlmostEqual(target.booom_knockback_x, 60 * expected_ratio)
+
+  def test_explosion_uses_owners_attack_at_detonation(self):
+    self.ball.x, self.ball.y = 1090, 350
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
+    self.attacker.basic_power_timer = 4
+    self.attacker.attack_growth = 2
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.target.hp, game.MAX_HP - 40)
+
+  def test_forced_delay_blocks_giant_regeneration(self):
+    p = self.target
+    p.stamina = 20
+    p.giant_timer = 4
+    p.booom_forced_delay = 2
+    p.update(1, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.stamina, 20)
+    p.update(1.5, None, self.ball, move_override=(0, 0))
+    self.assertEqual(p.stamina, 22)
+
+  def test_knockback_is_followed_by_a_brief_movement_flinch(self):
+    self.ball.x, self.ball.y = 950, 350
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.target.booom_flinch_timer, game.BOOOM_FLINCH_DURATION)
+    expected_x = self.target.x + self.target.booom_knockback_x
+    self.target.update(0.1, None, self.ball, move_override=(-1, 0))
+    self.assertAlmostEqual(self.target.x, expected_x)
+    self.target.update(0.5, None, self.ball, move_override=(-1, 0))
+    self.assertLess(self.target.x, expected_x)
+    self.assertEqual(self.target.booom_flinch_timer, 0)
+
+  def test_all_stack_levels_cause_half_second_flinch(self):
+    self.assertEqual(game.BOOOM_FLINCH_DURATION, 0.5)
+    for stacks in (1, 2, 3):
+      with self.subTest(stacks=stacks):
+        target = make_player(2, ["Booom", "Power", "Speed"])
+        self.ball.x, self.ball.y = target.x, target.y
+        self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, stacks
+        self.ball.detonate_booom((self.attacker, target))
+        self.assertEqual(target.booom_flinch_timer, 0.5)
+        self.assertLess(target.stamina, game.MAX_STAMINA)
+        self.assertNotEqual(target.booom_knockback_x, 0)
+
+  def test_flinch_blocks_skills_and_smash_until_it_expires(self):
+    p = self.attacker
+    p.booom_flinch_timer = game.BOOOM_FLINCH_DURATION
+    p.sp = game.MAX_SP
+    p.booom_stacks = 3
+    for slot in (0, 2, 3):
+      p.use_skill(slot, self.ball)
+    self.assertEqual(p.basic_power_timer, 0)
+    self.assertEqual(p.basic_uses[0], game.BASIC_SKILL_USES)
+    self.assertEqual(p.booom_stacks, 3)
+    self.assertEqual(p.sp, game.MAX_SP)
+    self.assertIsNone(self.ball.booom_owner)
+    self.assertFalse(self.ball.is_smashed)
+    p.update(game.BOOOM_FLINCH_DURATION, None, self.ball, move_override=(0, 0))
+    p.use_skill(0, self.ball)
+    self.assertGreater(p.basic_power_timer, 0)
+
+  def test_flinch_also_blocks_card_mode_skills(self):
+    p = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
+    p.booom_flinch_timer = game.BOOOM_FLINCH_DURATION
+    p.use_skill(1, self.ball)
+    self.assertEqual(p.power_timer, 0)
+    self.assertEqual(p.skill_cooldown, 0)
+
+
+if __name__ == "__main__":
+  unittest.main()

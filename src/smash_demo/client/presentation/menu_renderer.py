@@ -18,6 +18,7 @@ from smash_demo.client.presentation.theme import (
 from smash_demo.shared.rules import (
     BASIC_HEAL_AMOUNT,
     BASIC_POWER_ATK_BONUS,
+    BOOOM_BASIC_REGEN_DELAY_MULTIPLIER,
     CENTER_X,
     DOUBLES_BASIC_STAMINA_RECOVERY,
     FIXED_COOLDOWNS,
@@ -466,7 +467,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
         "Speed": (
-            f"入力方向へダッシュ / ST-{15 if is_local_doubles else 10} / 回数無制限",
+            f"移動速度に応じてダッシュ / ST-{15 if is_local_doubles else 10}",
             "速度2倍 / 4秒（Break解除なし）",
         ),
         "Giant": (
@@ -479,6 +480,10 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒",
             "裂け目を設置、3秒後に帰還して斬撃",
         ),
+        "Booom": (
+            f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒",
+            "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
+        ),
     }
   else:
     descriptions = {
@@ -488,7 +493,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
         "Speed": (
-            f"Dash / ST -{15 if is_local_doubles else 10} / unlimited",
+            f"Speed-based dash / ST -{15 if is_local_doubles else 10}",
             "Speed x2 / 4s",
         ),
         "Giant": (
@@ -500,6 +505,10 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Haste": (
             f"Smash damage +{HASTE_MAG_BONUS} / 4s",
             "Set rift; after 3s return and launch a slash",
+        ),
+        "Booom": (
+            f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s",
+            "1 charge +1/4s; press again after 1s to detonate",
         ),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu

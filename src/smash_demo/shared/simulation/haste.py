@@ -10,6 +10,8 @@ from smash_demo.shared.rules.constants import (
     HASTE_SLASH_HALF_HEIGHT,
     HASTE_SLASH_INITIAL_SIZE,
     HASTE_SLASH_LIFETIME,
+    HASTE_SLASH_MIN_STEER_STRENGTH,
+    HASTE_SLASH_TIP_OFFSET,
 )
 
 
@@ -34,6 +36,11 @@ def haste_steer_velocity(vx: float, vy: float, direction: int, strength: float) 
   angle = math.atan2(vy, abs(vx))
   angle *= 1.0 - (1.0 - HASTE_SLASH_ANGLE_RATIO) * amount
   return direction * speed * math.cos(angle), speed * math.sin(angle)
+
+
+def haste_slash_steer_strength(contact_strength: float) -> float:
+  edge_fraction = max(0.0, min(1.0, (1.0 - contact_strength) / 0.75))
+  return 1.0 - (1.0 - HASTE_SLASH_MIN_STEER_STRENGTH) * edge_fraction
 
 
 def haste_reflect_velocity(
@@ -72,7 +79,9 @@ def haste_slash_contact(
   if offset > half_height + ball_radius:
     return 0.0
   fraction = min(1.0, offset / half_height)
-  curve = direction * HASTE_SLASH_CURVE * scale * (1.0 - fraction * fraction)
+  curve = direction * scale * (
+      HASTE_SLASH_TIP_OFFSET - HASTE_SLASH_CURVE * fraction * fraction
+  )
   left, right = sorted((start_x + curve, end_x + curve))
   if left - ball_radius <= ball_x <= right + ball_radius:
     falloff = max(

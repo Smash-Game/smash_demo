@@ -9,7 +9,7 @@ from smash_demo.shared.rules import (
 
 
 def predict_online_player(player, move, dt: float) -> None:
-  if player.dash_timer > 0:
+  if player.booom_flinch_timer > 0 or player.dash_timer > 0:
     return
   dx, dy = move
   length = math.hypot(dx, dy)

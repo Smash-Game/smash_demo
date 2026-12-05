@@ -16,29 +16,22 @@ def player(pid, health=None, health_limit=None, shields=None):
 
 
 class CorrosionTests(unittest.TestCase):
-  def test_countdown_before_penalty_and_reset(self):
+  def test_hold_resets_before_penalty(self):
     left, right = player(1), player(2)
     ball = main.Ball(None)
     ball.x = main.FIELD_LEFT + 100
-    ball.advance_zone_corrosion(4.19, left, right)
-    self.assertIsNone(main.corrosion_countdown(ball.zone_hold_time[0]))
-    ball.advance_zone_corrosion(0.01, left, right)
-    self.assertEqual(main.corrosion_countdown(ball.zone_hold_time[0]), 3)
-    ball.advance_zone_corrosion(0.6, left, right)
-    self.assertEqual(main.corrosion_countdown(ball.zone_hold_time[0]), 2)
-    ball.advance_zone_corrosion(0.6, left, right)
-    self.assertEqual(main.corrosion_countdown(ball.zone_hold_time[0]), 1)
+    ball.advance_zone_corrosion(5.49, left, right)
+    self.assertEqual(left.max_hp, main.MAX_HP)
     ball.x = main.CENTER_X
     ball.advance_zone_corrosion(0.01, left, right)
-    self.assertIsNone(main.corrosion_countdown(ball.zone_hold_time[0]))
+    self.assertEqual(ball.zone_hold_time[0], 0)
     self.assertEqual(left.max_hp, main.MAX_HP)
-    self.assertIsNone(main.corrosion_countdown(main.CORROSION_HOLD_SECONDS))
 
   def test_threshold_continuous_loss_and_warning(self):
     left, right = player(1), player(2)
     ball = main.Ball(None)
     ball.x = main.FIELD_LEFT + 100
-    ball.advance_zone_corrosion(5.99, left, right)
+    ball.advance_zone_corrosion(5.49, left, right)
     self.assertEqual(left.max_hp, main.MAX_HP)
     ball.advance_zone_corrosion(0.01, left, right)
     self.assertAlmostEqual(left.max_hp, 100.0)
@@ -52,11 +45,11 @@ class CorrosionTests(unittest.TestCase):
     left, right = player(1), player(2)
     ball = main.Ball(None)
     ball.x = main.FIELD_LEFT + 100
-    ball.advance_zone_corrosion(6.0, left, right)
+    ball.advance_zone_corrosion(5.5, left, right)
     ball.x = main.CENTER_X
     ball.advance_zone_corrosion(0.1, left, right)
     ball.x = main.FIELD_LEFT + 100
-    ball.advance_zone_corrosion(5.9, left, right)
+    ball.advance_zone_corrosion(5.4, left, right)
     self.assertEqual(left.max_hp, 100)
     ball.advance_zone_corrosion(0.1, left, right)
     self.assertEqual(left.max_hp, 80)
@@ -65,7 +58,7 @@ class CorrosionTests(unittest.TestCase):
     left, right = player(1), player(2)
     ball = main.Ball(None)
     ball.x = main.FIELD_RIGHT - 100
-    ball.advance_zone_corrosion(6.0, left, right)
+    ball.advance_zone_corrosion(5.5, left, right)
     self.assertEqual(left.max_hp, 120)
     self.assertEqual(right.max_hp, 100)
 
@@ -73,7 +66,7 @@ class CorrosionTests(unittest.TestCase):
     left, right = player(1), player(2)
     ball = main.Ball(None)
     ball.x, ball.y, ball.vx, ball.vy = 300, 450, 0, 0
-    for _ in range(121):
+    for _ in range(111):
       ball.update(0.05, left, right)
     self.assertAlmostEqual(left.max_hp, 100 - 0.05 * main.CORROSION_PER_SECOND)
     self.assertEqual(right.max_hp, 120)
@@ -107,7 +100,7 @@ class CorrosionTests(unittest.TestCase):
     opponent = player(2)
     ball = main.Ball(None)
     ball.x = main.FIELD_LEFT + 100
-    ball.advance_zone_corrosion(6, first, opponent)
+    ball.advance_zone_corrosion(5.5, first, opponent)
     self.assertEqual((first.max_hp, teammate.max_hp), (100, 100))
     self.assertEqual((first.hp, teammate.hp), (100, 100))
     self.assertEqual(player(1).max_hp, 120)
@@ -125,7 +118,7 @@ class CorrosionTests(unittest.TestCase):
     self.assertEqual(target.max_hp, 108)
     self.assertEqual(target.hp, 108)
     self.assertGreater(target.corrosion_flash, 0)
-    self.assertEqual(main.corrosion_countdown(target_ball.zone_hold_time[0]), 2)
+    self.assertEqual(target_ball.zone_hold_time[0], 4.8)
 
 
 if __name__ == "__main__":

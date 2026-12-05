@@ -22,7 +22,7 @@ class SnapshotManager:
       "power_timer", "speed_timer", "skill_cooldown", "sp", "sp_flash_timer",
       "base_speed", "vx", "vy", "basic_power_timer", "heal_timer",
       "giant_timer", "radius", "dash_timer", "haste_mag_timer", "max_hp",
-      "corrosion_flash",
+      "corrosion_flash", "booom_flinch_timer",
   ))
 
   @staticmethod
@@ -68,6 +68,8 @@ class SnapshotManager:
         [float(value) for value in popup]
         for popup in ball["damage_popups"][-4:]
     ]
+    if ball["booom_blast"] is not None:
+      ball["booom_blast"] = [float(value) for value in ball["booom_blast"]]
     return {
         "match_id": room["match_id"],
         "server_tick": tick,

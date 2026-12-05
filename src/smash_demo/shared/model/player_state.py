@@ -7,7 +7,7 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "fixed_team", "slot_cooldowns", "basic_power_timer", "heal_timer",
     "giant_timer", "radius", "dash_timer", "dash_direction", "basic_uses", "shields",
     "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail",
-    "max_hp", "corrosion_flash",
+    "max_hp", "corrosion_flash", "booom_stacks", "booom_flinch_timer",
 )
 
 

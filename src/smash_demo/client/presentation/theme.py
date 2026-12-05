@@ -23,6 +23,7 @@ SKILL_COLORS = {
     "Speed": CYAN,
     "Giant": (190, 145, 240),
     "Haste": (200, 115, 255),
+    "Booom": (255, 150, 55),
 }
 
 

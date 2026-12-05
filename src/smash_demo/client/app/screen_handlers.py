@@ -77,7 +77,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       proceed_to_setup(app_state, assets, pygame_mod)
   elif stage == "cpu_team":
     if cursor == 0:
-      app_state.cpu_team = ["Power", "Rainbless", "Giant"]
+      app_state.cpu_team = random.sample(CHARACTERS, 3)
       proceed_to_setup(app_state, assets, pygame_mod)
     else:
       app_state.menu_stage = "cpu_custom"

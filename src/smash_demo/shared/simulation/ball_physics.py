@@ -12,6 +12,17 @@ from smash_demo.shared.rules.constants import (
     BALL_RADIUS,
     BALL_SPEED_PER_HIT,
     BALL_SPEED_PER_SECOND,
+    BOOOM_BASIC_REGEN_DELAY_MULTIPLIER,
+    BOOOM_BASIC_DURATION,
+    BOOOM_BLAST_DURATION,
+    BOOOM_BLAST_RADIUS_PER_STACK,
+    BOOOM_CASTLE_ATK_RATIO_PER_STACK,
+    BOOOM_FLINCH_DURATION,
+    BOOOM_MAX_KNOCKBACK,
+    BOOOM_MAX_STACKS,
+    BOOOM_MAX_STACK_BLAST_MULTIPLIER,
+    BOOOM_STACK_EFFECT_RATIO,
+    BOOOM_STAMINA_DAMAGE_PER_STACK,
     CORROSION_INITIAL,
     CORROSION_HOLD_SECONDS,
     CORROSION_PER_SECOND,
@@ -25,8 +36,6 @@ from smash_demo.shared.rules.constants import (
     MAX_BALL_SPEED,
     MIN_SPIN_RATE,
     MIN_SPIN_TURN_RADIUS,
-    PLAYER_SPEED_GROWTH_RATIO,
-    PLAYER_SPEED_MARGIN,
     POWER_EXTRA_STAMINA_DMG,
     SMASH_EXTRA_STAMINA_COST,
     SPIN_DELAY,
@@ -41,6 +50,7 @@ from smash_demo.shared.simulation.haste import (
     haste_slash_contact,
     haste_slash_effect_factor,
     haste_slash_size,
+    haste_slash_steer_strength,
     haste_steer_velocity,
 )
 
@@ -72,6 +82,12 @@ class Ball:
     self.spin_elapsed = 0.0
     self.damage_popups = []
     self.zone_hold_time = [0.0, 0.0]
+    self.booom_owner = None
+    self.booom_side = None
+    self.booom_stacks = 0
+    self.booom_basic_events = []
+    self.booom_blast = None
+    self.booom_remote_requested = False
     self.reset()
 
   @property
@@ -219,7 +235,9 @@ class Ball:
           self.vx, self.vy = haste_reflect_velocity(
               self.vx, self.vy, self.y, slash_y, direction, slash_scale
           )
-        self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, strength)
+        self.vx, self.vy = haste_steer_velocity(
+            self.vx, self.vy, direction, haste_slash_steer_strength(strength)
+        )
         self.spin_elapsed = 0.0
         adjust_haste_speed = True
         already_hit = True
@@ -248,8 +266,13 @@ class Ball:
       self.aura_locked[p.pid] = False
       return
 
-    p.stamina_regen_delay = STAMINA_REGEN_DELAY * (
-        DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0
+    if self.booom_owner is not None and p.side != self.booom_side:
+      self.detonate_booom(players)
+
+    p.stamina_regen_delay = (
+        STAMINA_REGEN_DELAY
+        * (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0)
+        * (BOOOM_BASIC_REGEN_DELAY_MULTIPLIER if p.booom_debuff_timer > 0 else 1.0)
     )
     self.clear_haste_boost()
     if not self.in_aura[p.pid]:
@@ -325,6 +348,18 @@ class Ball:
     self.advance_damage_popups(dt)
     self.elapsed += dt
     players = (p1, p2, *extra_players)
+    if self.booom_blast is not None:
+      self.booom_blast[3] -= dt
+      if self.booom_blast[3] <= 0:
+        self.booom_blast = None
+    if self.booom_remote_requested:
+      self.booom_remote_requested = False
+      self.detonate_booom(players)
+    for side in self.booom_basic_events:
+      for player in players:
+        if player.side != side:
+          player.booom_debuff_timer = BOOOM_BASIC_DURATION
+    self.booom_basic_events.clear()
     for player in players:
       self.aura_timers.setdefault(player.pid, 0.0)
       self.aura_locked.setdefault(player.pid, False)
@@ -332,11 +367,10 @@ class Ball:
       self.rubbing.setdefault(player.pid, 0.0)
     normal_speed = self.normal_speed
     for player in players:
-      player.base_speed = (
-          BALL_BASE_SPEED
-          + PLAYER_SPEED_MARGIN
-          + (normal_speed / self.scale - BALL_BASE_SPEED) * PLAYER_SPEED_GROWTH_RATIO
-      ) * player.scale
+      growth = max(0.0, normal_speed / self.scale - BALL_BASE_SPEED)
+      convergence_scale = PLAYER_SPEED_MARGIN / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
+      speed_margin = PLAYER_SPEED_MARGIN * math.exp(-growth / convergence_scale)
+      player.base_speed = (normal_speed / self.scale + speed_margin) * player.scale
       player.attack_growth = (
           int(self.elapsed * self.level_growth / ATTACK_GROWTH_INTERVAL)
           * ATTACK_GROWTH_AMOUNT
@@ -394,6 +428,7 @@ class Ball:
         self._collide_player(p, players, step, steps, dt, step_dt)
 
       if self.x - self.radius <= geom.field_left:
+        self.detonate_booom(players)
         self.x = geom.field_left + self.radius
         self.vx = abs(self.vx)
         attacker = next(
@@ -405,6 +440,7 @@ class Ball:
         self.curve_rate = 0.0
         self.rubbing = {p.pid: 0.0 for p in players}
       elif self.x + self.radius >= geom.field_right:
+        self.detonate_booom(players)
         self.x = geom.field_right - self.radius
         self.vx = -abs(self.vx)
         attacker = next(
@@ -417,6 +453,49 @@ class Ball:
         self.rubbing = {p.pid: 0.0 for p in players}
 
       self.advance_zone_corrosion(step_dt, p1, p2)
+
+  def detonate_booom(self, players):
+    if self.booom_owner is None:
+      return
+    stacks, side, owner = self.booom_stacks, self.booom_side, self.booom_owner
+    ratio = BOOOM_STACK_EFFECT_RATIO[stacks]
+    radius = BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS * ratio * self.scale
+    if stacks == BOOOM_MAX_STACKS:
+      radius *= BOOOM_MAX_STACK_BLAST_MULTIPLIER
+    self.booom_owner = self.booom_side = None
+    self.booom_stacks = 0
+    self.booom_remote_requested = False
+    self.booom_blast = [self.x, self.y, radius, BOOOM_BLAST_DURATION]
+    for player in players:
+      if player.side == side:
+        continue
+      dx, dy = player.x - self.x, player.y - self.y
+      distance = math.hypot(dx, dy)
+      if distance <= radius + player.radius:
+        player.consume_stamina(BOOOM_STAMINA_DAMAGE_PER_STACK * BOOOM_MAX_STACKS * ratio)
+        player.booom_forced_delay = max(
+            player.booom_forced_delay, STAMINA_REGEN_DELAY * 2
+        )
+        player.booom_flinch_timer = max(player.booom_flinch_timer, BOOOM_FLINCH_DURATION)
+        nx, ny = (
+            (dx / distance, dy / distance)
+            if distance
+            else ((1.0 if side == 1 else -1.0), 0.0)
+        )
+        player.booom_knockback_x += nx * BOOOM_MAX_KNOCKBACK * ratio * self.scale
+        player.booom_knockback_y += ny * BOOOM_MAX_KNOCKBACK * ratio * self.scale
+    castle_x = self.geometry.field_right if side == 1 else self.geometry.field_left
+    target = next((player for player in players if player.side != side), None)
+    attacker = next((player for player in players if player.pid == owner), None)
+    if target is not None and attacker is not None and abs(castle_x - self.x) <= radius:
+      damage = math.ceil(
+          attacker.current_atk * BOOOM_CASTLE_ATK_RATIO_PER_STACK * BOOOM_MAX_STACKS * ratio
+      )
+      damage = target.absorb_damage(damage)
+      if damage > 0 and target.hp > 0:
+        popup_x = castle_x - 80 if side == 1 else castle_x + 80
+        self.damage_popups.append([popup_x, self.y, damage, 0.0])
+      target.hp = max(0, target.hp - damage)
 
   def _damage_castle(self, target_player, attacker):
     apply_castle_damage(self, target_player, attacker)
