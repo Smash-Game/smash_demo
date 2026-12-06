@@ -26,6 +26,26 @@ MatchState
   -> MatchSimulation
 ```
 
+### 現行コードへの対応
+
+上の図は責務の概念図であり、同名のクラスがすべて実装済みという意味ではない。現在の主な配置は次のとおり。
+
+| 責務 | 現在の配置 | 現状 |
+|---|---|---|
+| フィールド・バランス定数 | `shared/rules/constants.py` | 複数カテゴリの定数をまとめている |
+| キャラクターID・クールダウン・チーム検証 | `shared/rules/characters.py` | 定義用データクラスではなく、定数と検証関数で管理している |
+| 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
+| Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
+| Ball実体と物理 | `shared/simulation/ball_physics.py` | ボール状態、サブステップ更新、接触処理を持つ |
+| スキル | `shared/simulation/skills.py`、`haste.py` | 共通スキル処理とHaste固有処理に分かれている |
+| ダメージ・勝敗・腐食補助 | `shared/simulation/damage.py` | 試合ロジックと表示用ポップアップ関連の関数を含む |
+| CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断を行う |
+| Snapshot状態モデル | `shared/model/` | Player/Ball同期状態の直列化ヘルパーとMatchStateコンテナを持つ。Player/Ballの実体クラスはsimulation側にある |
+| オンライン試合更新 | `server/match/match_manager.py` | 共有Player/Ballを使い、サーバー入力を適用する |
+| ローカル試合更新 | `client/app/match_session.py` | ローカルとオンラインのセッション接続を担う |
+
+キャラクターやスキルの定義を独立したデータモデルとして扱うこと、各Simulationをさらに分けることは今後の整理候補である。
+
 ## 3. フィールド・座標仕様
 
 現行の値を初期ルール定数として保持する。

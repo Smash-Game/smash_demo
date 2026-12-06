@@ -4,7 +4,7 @@
 
 テストは、現行ルールの維持、サーバー権威性、通信の堅牢性、負荷制約の4本柱とする。
 
-現行の `test_haste.py` は削除せず、移行中は互換回帰テストとして維持する。
+現行のHaste回帰テストは `tests/unit/simulation/test_haste.py` に置き、ゲームロジック移行中も回帰テストとして維持する。
 
 ## 2. テスト環境
 
@@ -140,7 +140,7 @@ Phase 3では`test_server_components.py`で接続セッション、sequence wrap
 
 ## 9. 通信統合テスト
 
-`test_server_protocol.py`はローカルUDPサーバーに接続し、MessagePackのhandshake、room作成/参加、role割当、team選択、match開始、Snapshot、離脱時の勝敗、異常パケット受信後の応答、旧JSONクライアント接続を検証する。また4ルーム・8接続を維持した状態でping/pongを確認するが、これは軽量な同時接続スモークテストであり性能ベンチマークではない。`test_online_net.py`は`OnlineClient`を2つ起動したサーバーへ接続し、room作成/参加、role割当、team選択、移動入力による状態更新、Snapshot受信、切断時の試合終了表示まで検証する。
+`test_server_protocol.py`はローカルUDPサーバーに接続し、MessagePackのhandshake、room作成/参加、role割当、team選択、match開始、Snapshot、離脱時の勝敗、異常パケット受信後の応答を検証する。旧JSON形式の要求は応答せず無視されることを確認する。また4ルーム・8接続を維持した状態でping/pongを確認するが、これは軽量な同時接続スモークテストであり性能ベンチマークではない。`test_online_net.py`は`OnlineClient`を2つ起動したサーバーへ接続し、room作成/参加、role割当、team選択、移動入力による状態更新、Snapshot受信、切断時の試合終了表示まで検証する。
 
 - Pythonクライアントとサーバーの接続・ロビー・試合
 - UDP packet loss
@@ -183,12 +183,11 @@ Phase 3では`test_server_components.py`で接続セッション、sequence wrap
 
 初期目標値は実装後の計測で確定する。現時点での仮開始点は単一ルームでのテストから、5ルーム、同時観戦者を段階的に増やすことである。
 
-## 12. `test_haste.py`の扱い
+## 12. Haste回帰テストの扱い
 
-- ファイルを削除しない。
-- 初期フェーズでは同じテスト名と期待値を維持する。
-- `Player`、`Ball`移管時に新モジュールへimportを切り替える。
-- 最終フェーズでは `tests/unit/simulation/test_haste.py`へ移し、ルートの互換ラップまたは互換テストを残す。
+- `tests/unit/simulation/test_haste.py` を基準テストとして維持する。
+- ゲームロジックの配置を変更するときは、新しいモジュール経由で同じ期待値を確認する。
+- 旧ルートAPIがなくなっても、ルートに互換テストを残すことは必須としない。
 - Haste以外のスキルを移した段階で、同じテスト階層に新規ファイルを追加する。
 
 ## 13. VPS実測状況

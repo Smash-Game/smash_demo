@@ -1,150 +1,114 @@
-# Smash Demo システム全体構成
+# Smash Demo システム構成
 
-## 1. 目的
+## 1. 目的と適用範囲
 
-本資料は、Python/pygame版の実装を、将来のUnity/C#移行を妨げない責務分離構成へ移行するための全体設計を定義する。
+本書は、現在のPython実装のパッケージ構成と、クライアント・共有ゲームロジック・サーバー間の実行時のつながりを記録する。目標だけでなく、現在の配置と未分離の責務も明示する。
 
-最重要要件は以下である。
+ゲームルールの詳細は `game-logic.md`、現在と目標のファイル配置は `directory-structure.md`、オンライン通信の実装仕様は `protocol-specification.md`、今後の分割候補は `game-development-architecture.md` を参照する。
 
-- サーバー権威型を維持する。
-- クライアントの座標・HP・ダメージを確定状態として採用しない。
-- pygameをサーバー側から排除する。
-- ゲームルールと描画を分離する。
-- 現行の固定スキル、カード、ダブルス、ルーム、対戦挙動を段階的に移行する。
-
-## 2. 現行構成と移行後構成
-
-現行の主要な依存は次のとおりである。
+## 2. 現在のパッケージ構成
 
 ```text
-main.py
-  ├─ pygame：ウィンドウ、入力、描画、画像、コントローラー
-  ├─ Player / Ball / Physics / Skills：ゲームロジック
-  ├─ メニュー、ローカル対戦、CPU、ダブルス、オンライン画面
-  └─ online_net.py：UDP通信
-
-server.py
-  ├─ pygame：キー定数とサーバー起動時の直接参照
-  ├─ main.Player / main.Ball：ゲームロジック
-  └─ UDP、ルーム、入力、試合、Snapshot配信
-
-test_haste.py
-  ├─ main.Player / main.Ball
-  └─ server.pyのSnapshot変換関数
+main.py / server.py                 # 起動口・互換ファサード
+  └─ src/smash_demo/
+       ├─ client/
+       │    ├─ app/                  # 起動、状態、画面入力、試合セッション
+       │    ├─ input/                # コントローラー、マウス、文字入力
+       │    ├─ net/                  # オンラインクライアント、ロビー変換
+       │    ├─ prediction/           # Snapshot適用、予測、補間
+       │    └─ presentation/         # フィールド、HUD、メニュー、素材
+       ├─ server/
+       │    ├─ app/                  # GameServer、CLI、統計
+       │    ├─ match/                # 試合管理、入力検証
+       │    ├─ net/                  # UDP transport、接続・セッション
+       │    ├─ room/                 # ルームとロール
+       │    └─ snapshot/             # 状態変換と配信データ生成
+       └─ shared/
+            ├─ model/                # プレイヤー、ボール、試合状態
+            ├─ protocol/             # MessagePack codec、型、検証
+            ├─ rules/                # 定数、キャラクター、幾何
+            └─ simulation/           # Player、Ball、スキル、ダメージ、CPU
 ```
 
-移行後は次の方向とする。
+ルートの `main.py`、`server.py`、`online_net.py`、`protocol.py`、`game_logic.py`、`server_components.py` は、パッケージ内実装への起動口または互換ファサードである。実装本体として扱うのは `src/smash_demo/` 以下。
+
+## 3. 依存の方向
 
 ```text
-Client Presentation
-  └─ Client Application
-       ├─ Input Adapter
-       ├─ Network Adapter
-       └─ Client Simulation/Prediction
-            └─ Shared Protocol / Snapshot Models
+Client Input ──> Client App ──> Shared Simulation / Rules
+                       │                   │
+                       ├──> Client Net      └──> Match State
+                       ├──> Prediction              │
+                       └──> Presentation <──────────┘
 
-Server Transport
-  └─ Server Application
-       ├─ ConnectionManager
-       ├─ RoomManager
-       ├─ MatchManager
-       └─ Match Simulation
-            ├─ Shared Rule Definitions
-            ├─ Player / Ball
-            ├─ Physics / Collision
-            └─ Skills / GameRules
+Server UDP ──> Server App ──> Room / Match / Snapshot
+                                  │
+                                  └──> Shared Simulation / Rules
 ```
 
-依存方向は、プレゼンテーションがアプリケーションと共有モデルに依存し、サーバーが共有シミュレーションに依存する方向とする。共有シミュレーションはpygame、socket、Unity APIに依存しない。
+- `shared/` は、クライアントとサーバーから利用する状態、ルール、プロトコル、ゲーム処理を置く。
+- `client/presentation/` はpygameを使った描画と素材を扱う。共有シミュレーションはpygameに依存しない。
+- `server/` はUDP接続、ルーム、入力検証、試合進行、Snapshot生成を担当する。サーバーの起動経路にpygameを必要としない。
+- ルートの互換ファサードは内部パッケージへ依存する。パッケージ側からルートファイルへ依存しない。
 
-## 3. レイヤー責務
+## 4. 現在の実行フロー
 
-### 3.1 Shared
+### 4.1 ローカル対戦
 
-- キャラクター定義、ルール定数、ゲーム状態型、入力型を保持する。
-- サーバーとクライアントで共通の検証条件を提供する。
-- Python固有の型や実装をUnity移植仕様に混在させない。
+1. `client/app/runner.py` がpygameと画面ループを起動する。
+2. `client/input/` と `client/app/screen_handlers.py` が入力に応じて画面・試合状態を更新する。
+3. `client/app/match_session.py` がローカル試合のPlayer、Ball、CPUを進行させる。
+4. `shared/simulation/` のPlayer、Ball、スキル等を使って状態を更新する。
+5. `client/presentation/` が状態を描画する。
 
-### 3.2 Server
-
-- 接続とセッションを管理する。
-- ルーム、役割、チーム選択、試合フェーズを管理する。
-- クライアント入力を検証し、サーバーのみが最終状態を更新する。
-- 60Hzの固定tickで試合を進行し、状態とackを含むSnapshotを配信する。
-
-### 3.3 Client
-
-- キーボード、コントローラー、マウスを共通入力へ変換する。
-- プロトコルを送受信し、ローカルプレイヤーを予測する。
-- サーバーSnapshotを補間し、表示状態を更新する。
-- pygame画像、フォント、画面、アニメーション、サウンドを描画層に限定する。
-
-## 4. データフロー
-
-### 4.1 サーバー権威フロー
+### 4.2 オンライン対戦
 
 ```text
-Client input
-  -> Input adapter
-  -> Network message
-  -> Connection/session validation
-  -> InputValidator
-  -> Server match queue
-  -> Player update
-  -> Ball/Physics update
-  -> Win/damage rules
-  -> Snapshot
-  -> UDP delivery
-  -> Client apply/interpolate
+client input
+  -> client/app
+  -> client/net/online_client.py
+  -> UDP + MessagePack
+  -> server/net/udp_transport.py
+  -> server/app/game_server.py
+  -> connection / room / input validation / match management
+  -> shared simulation
+  -> snapshot builder
+  -> UDP Snapshot
+  -> client prediction/interpolation
+  -> client presentation
 ```
 
-クライアントは、サーバーから受領した状態をローカル予測の基準に使う。サーバーSnapshotが到着したときに、ローカル予測との差分を再調整する。
+サーバーは60Hzの試合tickで状態を更新し、勝敗とSnapshotの基準状態を確定する。クライアントは入力意図を送信し、Snapshotを描画状態へ適用する。ローカル予測と補間は応答性と表示のためのクライアント処理である。
 
-### 4.2 ロビー・試合フェーズ
+### 4.3 現在のオンライン範囲
 
-現行フェーズを概念的に維持する。
+- オンライン試合は固定スキルの1対1を対象とする。
+- ロビーには参加者、オーナー、観戦者、チーム選択、再戦、ポーズ関連の制御がある。
+- カードとダブルスはローカルモードとして扱う。
+- 通信の詳細なフィールド、再送、ACK、Snapshot形式は `protocol-specification.md` に記載する。
 
-```text
-LOBBY
-  -> TEAM_SELECT
-  -> PLAYING
-  -> FINISHED
-  -> LOBBY
-```
+## 5. 権威境界
 
-- `LOBBY`：ルーム参加者、オーナー、役割割当を管理する。
-- `TEAM_SELECT`：1P、2Pの固定スキルチームを選択する。
-- `PLAYING`：サーバーが物理、スキル、ダメージ、勝敗を更新する。
-- `FINISHED`：現在の試合結果を配信し、終了遅延後にロビーへ戻る。
+オンラインではサーバーが試合の確定状態を保持する。
 
-現行の終了後約3秒のロビー復帰と、試合結果後のロール維持は移行時に維持する。
+- サーバーが更新・確定するもの：プレイヤーとボールの状態、HP・スタミナ・スキル効果、城ダメージ、勝敗、試合tick。
+- クライアントが送るもの：移動入力とスキル操作イベント、ロビー制御要求。
+- クライアントが描画するもの：Snapshot由来の状態、ローカル予測、補間、演出。
 
-## 5. サーバー権威境界
+クライアント側の予測状態をサーバーの確定状態として採用しない。
 
-サーバーが最終決定する項目は以下である。
+## 6. 現状の分割状況と次の境界
 
-- プレイヤーとボールの座標・速度
-- HP、シールド、スタミナ、SP
-- スキル発動可否と残り時間
-- ボール衝突、反射、スピン、スマッシュ
-- 城へのダメージ
-- 勝敗
-- 試合tickとフェーズ
+レイヤー分割と主要パッケージは実装済みだが、一部モジュールには複数の変更理由が残っている。
 
-クライアントが送れる情報は、移動意図とスキルedgeに限定する。座標、HP、ダメージ、勝敗、スキル発動済み状態を確定パケットとしてサーバーへ送らない。
+- `client/app/screen_handlers.py` は複数画面の入力と遷移を扱う。
+- `client/presentation/menu_renderer.py` は複数メニューとオーバーレイを描画する。
+- `shared/simulation/player_sim.py` と `ball_physics.py` は状態と更新処理を同じモジュールに持つ。
+- `shared/simulation/skills.py` は複数のスキル処理を集約し、Hasteは別モジュールにある。
+- `shared/rules/constants.py` は複数種類のゲーム定数をまとめている。
 
-## 6. Unity移行境界
+これらはすべて分割する前提ではない。機能追加時に独立した変更理由が生じた箇所を `game-development-architecture.md` の判断基準で分ける。
 
-移行対象は言語非依存の仕様と状態遷移であり、Pythonのクラス階層ではない。
+## 7. 移植性について
 
-- PythonとC#が同じフィールド名、型、列挙、単位、tickを共有する。
-- 物理量の単位は、座標をpx相当のゲーム単位、速度をゲーム単位/秒、時刻を秒またはtickとして明確化する。
-- Python固有の辞書、set、配列順序、float型の暗黙変換は移行対象の仕様に含めない。
-- Unity側は描画と入力、サーバーから受け取った状態の再構築を担当する。
-
-## 7. セキュリティと運用境界
-
-- 現行は暗号化・アカウント認証を持たない。これは維持できる現行機能ではなく、本番移行前に別途決定が必要な未確定事項である。
-- セッション、ルーム、役割、チーム選択はサーバーで検証する。
-- エンドポイントベースの認識だけで接続を許可せず、セッションIDと参加者の紐付けを導入する。
-- 不正パケット、切断、タイムアウト、レート制限を監視可能にする。
+共有ロジックはpygameから分離されているが、これは現時点でPython実装からUnity/C#へ自動移行できることを意味しない。Unity移植時は、ゲーム単位、浮動小数点差、乱数、tick、状態シリアライズを別途照合し、言語非依存仕様として確定する。
