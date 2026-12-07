@@ -1,4 +1,4 @@
-"""城へのダメージ計算・腐食カウントダウン・ポップアップ装飾・勝敗判定。"""
+"""城へのダメージ計算と勝敗判定。"""
 import math
 
 from smash_demo.shared.rules.ball import (
@@ -6,9 +6,6 @@ from smash_demo.shared.rules.ball import (
 )
 from smash_demo.shared.rules.modes import (
     DOUBLES_DAMAGE_MULTIPLIER,
-)
-from smash_demo.shared.rules.player import (
-    CORROSION_HOLD_SECONDS,
 )
 from smash_demo.shared.rules.skills import (
     HASTE_DAMAGE_BONUS,
@@ -38,20 +35,6 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
     ball.damage_popups.append([popup_x, ball.y, dmg, 0.0])
   target_player.hp = max(0, target_player.hp - dmg)
   ball.castle_damage_cooldowns[target_player.pid] = CASTLE_DAMAGE_COOLDOWN
-
-
-def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
-  size = (0.78 + min(max(damage, 0.0), 150.0) / 150.0) * 0.5
-  color = (
-      (255, 95, 175)
-      if damage >= 100
-      else (255, 145, 65)
-      if damage >= 60
-      else (255, 225, 105)
-      if damage >= 35
-      else (245, 250, 255)
-  )
-  return size, color
 
 
 def determine_winner(p1, p2) -> int | None:

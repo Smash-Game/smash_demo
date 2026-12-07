@@ -15,7 +15,6 @@ from smash_demo.shared.rules import MatchGeometry
 from smash_demo.shared.simulation import (
     Ball,
     Player,
-    damage_popup_style,
     determine_winner,
     haste_reflect_velocity,
     haste_slash_contact,
@@ -24,6 +23,7 @@ from smash_demo.shared.simulation import (
     haste_slash_steer_strength,
     haste_steer_velocity,
 )
+from smash_demo.client.presentation import damage_popup_style
 
 
 def set_match_geometry(doubles):

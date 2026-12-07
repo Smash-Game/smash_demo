@@ -39,7 +39,8 @@ MatchState
 | Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
 | Ball実体と物理 | `shared/simulation/ball_physics.py` | ボール状態、サブステップ更新、接触処理を持つ |
 | スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Hasteの斬撃計算に分かれている |
-| ダメージ・勝敗・腐食補助 | `shared/simulation/damage.py` | 試合ロジックと表示用ポップアップ関連の関数を含む |
+| 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |
+| ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |
 | CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断を行う |
 | Snapshot状態モデル | `shared/model/` | Player/Ball同期状態の直列化ヘルパーとMatchStateコンテナを持つ。Player/Ballの実体クラスはsimulation側にある |
 | オンライン試合更新 | `server/match/match_manager.py` | 共有Player/Ballを使い、サーバー入力を適用する |
@@ -146,7 +147,7 @@ MatchState
 - `apply_haste_slash(strength, owner)`
 - `damage_castle(target, attacker)`
 
-Ballは描画用画像を状態から分離する。
+Ballは描画用画像を状態から分離する。ダメージポップアップの数値イベントは同期対象のBall状態として保持し、色・サイズはクライアントのHUDで決める。
 
 ## 7. Physics
 

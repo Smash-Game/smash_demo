@@ -121,7 +121,7 @@
 | `shared/simulation/ball_physics.py` | Ball状態、物理、接触、城ダメージ等 | Ball状態と、物理ステップ・衝突・城へのダメージの境界を調べて分ける |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
 | `shared/simulation/haste.py` | Haste固有効果 | 能力固有処理を置く配置の先行例とする。既存の呼び出し箇所を確認してから移動する |
-| `shared/simulation/damage.py` | ダメージ計算と表示用通知の関係 | ルール上のダメージ計算と、クライアント表示用ポップアップ通知を別の責務として保つ |
+| `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |
 | `client/presentation/menu_renderer.py`、`client/presentation/ui/` | `menu_renderer.py` がルーターと互換入口を持ち、描画は共通部品、メインメニュー、ロビー、システムオーバーレイへ分割済み | 各グループ内で独立した変更理由が出た場合に限り、さらに画面別へ分ける |

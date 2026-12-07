@@ -27,7 +27,21 @@ from smash_demo.shared.rules import (
     MAX_STAMINA,
     SP_READY_FLASH_DURATION,
 )
-from smash_demo.shared.simulation import damage_popup_style
+
+
+def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
+  """Return HUD-only size and color for a damage popup."""
+  size = (0.78 + min(max(damage, 0.0), 150.0) / 150.0) * 0.5
+  color = (
+      (255, 95, 175)
+      if damage >= 100
+      else (255, 145, 65)
+      if damage >= 60
+      else (255, 225, 105)
+      if damage >= 35
+      else (245, 250, 255)
+  )
+  return size, color
 
 
 def doubles_player_label(player) -> str:

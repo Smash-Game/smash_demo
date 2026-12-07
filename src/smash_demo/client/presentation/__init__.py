@@ -5,6 +5,7 @@ from smash_demo.client.presentation.field_renderer import (
     draw_special_effect,
 )
 from smash_demo.client.presentation.hud_renderer import (
+    damage_popup_style,
     doubles_player_label,
     draw_damage_popups,
     draw_doubles_sp_gauge,
@@ -48,6 +49,7 @@ __all__ = [
     "WHITE",
     "YELLOW",
     "doubles_player_label",
+    "damage_popup_style",
     "draw_damage_popups",
     "draw_doubles_sp_gauge",
     "draw_doubles_stamina",
