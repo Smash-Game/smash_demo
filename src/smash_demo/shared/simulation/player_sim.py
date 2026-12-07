@@ -1,4 +1,4 @@
-"""プレイヤーエンティティ（Player）のステータス管理・移動更新・スタミナ/Break 処理。"""
+"""Player状態、タイマー、入力意図、スキル、スタミナ/Break処理。"""
 import math
 import random
 
@@ -15,9 +15,7 @@ from smash_demo.shared.rules.player import (
     MAX_SMASH_STOCK,
     MAX_SP,
     MAX_STAMINA,
-    MOUSE_MAX_SPEED_MULTIPLIER,
     PLAYER_BASE_SPEED,
-    PLAYER_CASTLE_CORE_GAP,
     PLAYER_CORE_RADIUS,
     PLAYER_RADIUS,
     SP_READY_FLASH_DURATION,
@@ -29,9 +27,6 @@ from smash_demo.shared.rules.skills import (
     BASIC_SKILL_USES,
     BOOOM_MAX_STACKS,
     BOOOM_STACK_INTERVAL,
-    DASH_DISTANCE,
-    DASH_DURATION,
-    DASH_SPEED_GROWTH_RATIO,
     HASTE_MAG_BONUS,
     HEAL_AMOUNT,
     POWER_ATK_BONUS,
@@ -48,6 +43,7 @@ from smash_demo.shared.simulation.cpu_ai import (
     update_doubles_formation,
 )
 from smash_demo.shared.simulation.skills import draw_card, execute_skill
+from smash_demo.shared.simulation.player_movement import apply_player_movement
 
 
 class Player:
@@ -235,7 +231,6 @@ class Player:
     return "∞" if self.slots[slot_idx] == "Speed" else str(self.basic_uses[slot_idx])
 
   def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
-    geom = self.geometry
     old_x, old_y = self.x, self.y
     self.corrosion_flash = max(0.0, self.corrosion_flash - dt)
     if not self.doubles:
@@ -325,51 +320,9 @@ class Player:
       dy += stick[1]
 
     self.move_input = (dx, dy)
-
-    self.x += self.booom_knockback_x
-    self.y += self.booom_knockback_y
-    self.booom_knockback_x = self.booom_knockback_y = 0.0
-
-    if self.is_broken or flinch > 0:
-      self.dash_timer = 0.0
-    movement_dt = max(0.0, dt - flinch)
-    dash_dt = min(movement_dt, self.dash_timer)
-    if dash_dt > 0:
-      speed_ratio = self.current_speed / (PLAYER_BASE_SPEED * self.scale)
-      dash_distance = DASH_DISTANCE * self.scale * (
-          1.0 + DASH_SPEED_GROWTH_RATIO * (speed_ratio - 1.0)
-      )
-      dash_speed = dash_distance / DASH_DURATION
-      self.x += self.dash_direction[0] * dash_speed * dash_dt
-      self.y += self.dash_direction[1] * dash_speed * dash_dt
-      self.dash_timer = max(0.0, self.dash_timer - dash_dt)
-
-    if dash_dt == 0 and (dx != 0 or dy != 0):
-      length = math.hypot(dx, dy)
-      max_length = MOUSE_MAX_SPEED_MULTIPLIER if move_override is not None else 1.0
-      if length > max_length:
-        dx *= max_length / length
-        dy *= max_length / length
-      self.x += dx * self.current_speed * movement_dt
-      self.y += dy * self.current_speed * movement_dt
-
-    base_radius = PLAYER_RADIUS * self.scale
-    self.y = max(geom.field_top + base_radius, min(geom.field_bottom - base_radius, self.y))
-    if self.side == 1:
-      self.x = max(
-          geom.field_left + self.core_radius + PLAYER_CASTLE_CORE_GAP * self.scale,
-          min(geom.left_move_limit - self.core_radius, self.x),
-      )
-    else:
-      self.x = max(
-          geom.right_move_limit + self.core_radius,
-          min(
-              geom.field_right - self.core_radius - PLAYER_CASTLE_CORE_GAP * self.scale,
-              self.x,
-          ),
-      )
-    self.vx = (self.x - old_x) / dt if dt else 0.0
-    self.vy = (self.y - old_y) / dt if dt else 0.0
+    apply_player_movement(
+        self, dt, dx, dy, move_override, flinch, (old_x, old_y)
+    )
 
   def _cpu_get_move(self, ball):
     return compute_cpu_move(self, ball)

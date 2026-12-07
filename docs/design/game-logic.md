@@ -36,7 +36,8 @@ MatchState
 | 互換定数API | `shared/rules/constants.py` | 用途別ルールモジュールから全定数を再公開する。新規内部コードでは所有モジュールを直接参照する |
 | キャラクターID・チーム検証 | `shared/rules/characters.py` | キャラクターIDとチーム検証を持つ。クールダウンとカード一覧は互換再公開し、定義元は `skills.py` |
 | 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
-| Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
+| Player実体・状態更新 | `shared/simulation/player_sim.py` | Player状態、タイマー、CPU/キー入力からの移動意図、ダメージ・スキル状態を持つ |
+| Player移動適用 | `shared/simulation/player_movement.py` | ノックバック、ダッシュ、速度移動、フィールド境界制限を行う |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態、サブステップ進行、スピン、壁反射を持つ |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
 | スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Hasteの斬撃計算に分かれている |

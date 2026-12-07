@@ -88,6 +88,7 @@
 │     │  └─ geometry.py
 │     └─ simulation/
 │        ├─ player_sim.py
+│        ├─ player_movement.py
 │        ├─ ball_physics.py
 │        ├─ collision.py
 │        ├─ skills.py
@@ -118,7 +119,7 @@
 | `shared/rules/field.py`、`player.py`、`ball.py` | フィールド、Player、Ballの基礎値と物理値 | 所有責務ごとの定義モジュールとして使用する |
 | `shared/rules/skills.py`、`modes.py` | スキル定義とモード固有値 | キャラクター・モード追加時は、既存定義の再利用可否を確認して追加する |
 | `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
-| `shared/simulation/player_sim.py` | Player状態と複数の更新・スキル関連処理 | Playerの状態更新と移動・状態効果などの独立した処理を分ける。Playerの公開APIは移行中維持する |
+| `shared/simulation/player_sim.py`、`player_movement.py` | Player状態・タイマー・入力意図と、移動・ダッシュ・フィールド制限 | 移動適用は `player_movement.py` に分離済み。`Player.update()` は入力意図を作り公開APIを保ったまま委譲する |
 | `shared/simulation/ball_physics.py`、`collision.py` | Ball状態、サブステップ物理、Player接触応答 | 接触応答は `collision.py` に分離済み。壁反射・サブステップ進行は `ball_physics.py` が担当する |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
 | `shared/simulation/haste.py` | Haste固有効果 | 能力固有処理を置く配置の先行例とする。既存の呼び出し箇所を確認してから移動する |
