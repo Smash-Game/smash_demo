@@ -3,8 +3,6 @@ import math
 import random
 
 from smash_demo.shared.rules.player import (
-    BASE_ATK,
-    BREAK_SPEED_MULTIPLIER,
     HIT_COOLDOWN,
     MAX_HP,
     MAX_STAMINA,
@@ -14,11 +12,7 @@ from smash_demo.shared.rules.player import (
     STAMINA_COST_ON_HIT,
 )
 from smash_demo.shared.rules.skills import (
-    BASIC_POWER_ATK_BONUS,
     BASIC_SKILL_USES,
-    HASTE_MAG_BONUS,
-    POWER_ATK_BONUS,
-    SPEED_MULTIPLIER,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
@@ -39,6 +33,7 @@ from smash_demo.shared.simulation.player_stamina import (
     consume_stamina,
 )
 from smash_demo.shared.simulation import player_health
+from smash_demo.shared.simulation import player_stats
 
 
 class Player:
@@ -173,25 +168,15 @@ class Player:
 
   @property
   def current_atk(self):
-    atk = BASE_ATK + self.attack_growth
-    if self.power_timer > 0:
-      atk += POWER_ATK_BONUS
-    if self.basic_power_timer > 0:
-      atk += BASIC_POWER_ATK_BONUS
-    return atk
+    return player_stats.current_atk(self)
 
   @property
   def current_mag(self):
-    return HASTE_MAG_BONUS if self.haste_mag_timer > 0 else 0
+    return player_stats.current_mag(self)
 
   @property
   def current_speed(self):
-    spd = self.base_speed
-    if self.is_broken:
-      spd *= BREAK_SPEED_MULTIPLIER
-    elif self.speed_timer > 0:
-      spd *= SPEED_MULTIPLIER
-    return spd
+    return player_stats.current_speed(self)
 
   def has_basic_uses(self, slot_idx):
     return self.slots[slot_idx] == "Speed" or self.basic_uses[slot_idx] > 0

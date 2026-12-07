@@ -41,6 +41,7 @@ MatchState
 | Playerタイマー進行 | `shared/simulation/player_timers.py` | シールド・強化・回復・クールダウン・Booomの時間効果を進める |
 | Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
 | Player体力・シールド | `shared/simulation/player_health.py` | HP回復、ダメージ吸収、シールド管理、腐食を適用する |
+| Player派生ステータス | `shared/simulation/player_stats.py` | 強化状態とタイマーに基づく攻撃力、魔力、移動速度を算出する |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態とサブステップ進行を調整し、専用処理を呼び出す |
 | Ball tick準備 | `shared/simulation/ball_tick.py` | 経過時間、Booomイベント、Aura状態初期化、Playerの成長由来値を更新する |
 | Ball移動計算 | `shared/simulation/ball_motion.py` | 速度正規化、スピン適用、相対速度に応じたサブステップ数を計算する |
