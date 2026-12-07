@@ -9,10 +9,6 @@ from smash_demo.shared.rules.ball import (
     BALL_SPEED_PER_SECOND,
     MAX_BALL_SPEED,
 )
-from smash_demo.shared.rules.skills import (
-    HASTE_BOOST_DISTANCE,
-)
-
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
 from smash_demo.shared.simulation.ball_motion import (
@@ -29,6 +25,9 @@ from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
 from smash_demo.shared.simulation.haste import (
     advance_haste_slashes,
+    apply_haste_slash,
+    clear_haste_boost,
+    haste_strength,
     haste_reflect_velocity,
     haste_slash_contact,
     haste_slash_effect_factor,
@@ -121,25 +120,13 @@ class Ball:
       self.smash_mag_bonus = 0
 
   def haste_strength(self):
-    return self.haste_boost * max(
-        0.0, 1.0 - self.haste_distance / (HASTE_BOOST_DISTANCE * self.scale)
-    )
+    return haste_strength(self)
 
   def apply_haste_slash(self, strength, owner_pid):
-    self.haste_boost = strength
-    self.haste_distance = 0.0
-    self.last_touch_pid = owner_pid
+    return apply_haste_slash(self, strength, owner_pid)
 
   def clear_haste_boost(self):
-    if self.haste_boost <= 0:
-      return
-    self.haste_boost = 0.0
-    self.haste_distance = 0.0
-    speed = math.hypot(self.vx, self.vy)
-    if speed:
-      target = self.normal_speed * (2.0 if self.is_smashed else 1.0)
-      self.vx *= target / speed
-      self.vy *= target / speed
+    return clear_haste_boost(self)
 
   def advance_damage_popups(self, dt):
     advance_damage_popups(self, dt)

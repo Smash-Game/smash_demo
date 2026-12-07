@@ -133,7 +133,7 @@
 | `shared/simulation/player_sim.py`、`player_control.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py`、`player_health.py`、`player_stats.py` | Player状態更新、入力源から移動意図を生成、移動適用、時間効果、スタミナ、HP、派生ステータス | 制御入力、移動、タイマー、スタミナ・接触時コスト、HP、戦闘ステータス計算は専用モジュールへ分離済み。Playerの公開APIは維持する |
 | `shared/simulation/ball_physics.py`、`ball_tick.py`、`ball_motion.py`、`ball_timers.py`、`ball_boundaries.py`、`zone_corrosion.py`、`collision.py` | Ball状態、tick準備、移動計算、時間効果、境界、腐食、Player接触 | tick準備は `ball_tick.py`、移動計算は `ball_motion.py`、一時表示とクールダウンは `ball_timers.py`、境界は `ball_boundaries.py`、腐食は `zone_corrosion.py`、Player接触は `collision.py` に分離済み |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通発動・クールダウン・カード処理と個別効果 | 固定スキル発動は `fixed_skills.py`、Booom爆発の適用は `booom.py` に分けている |
-| `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |
+| `shared/simulation/haste.py` | Hasteブースト状態、斬撃計算、サブステップ中の状態進行・ヒット適用 | Ballの既存メソッドはこのモジュールへ委譲する |
 | `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
 | `shared/simulation/cpu_ai.py` | CPUの行動意図、陣形、スキル、低スタミナ時の回避 | CPU固有の判断を集約し、Player側の既存メソッドは委譲口として維持する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |

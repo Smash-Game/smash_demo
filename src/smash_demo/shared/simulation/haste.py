@@ -94,6 +94,30 @@ def haste_slash_contact(
   return 0.0
 
 
+def haste_strength(ball) -> float:
+  return ball.haste_boost * max(
+      0.0, 1.0 - ball.haste_distance / (HASTE_BOOST_DISTANCE * ball.scale)
+  )
+
+
+def apply_haste_slash(ball, strength, owner_pid) -> None:
+  ball.haste_boost = strength
+  ball.haste_distance = 0.0
+  ball.last_touch_pid = owner_pid
+
+
+def clear_haste_boost(ball) -> None:
+  if ball.haste_boost <= 0:
+    return
+  ball.haste_boost = 0.0
+  ball.haste_distance = 0.0
+  speed = math.hypot(ball.vx, ball.vy)
+  if speed:
+    target = ball.normal_speed * (2.0 if ball.is_smashed else 1.0)
+    ball.vx *= target / speed
+    ball.vy *= target / speed
+
+
 def advance_haste_slashes(
     ball,
     players,
