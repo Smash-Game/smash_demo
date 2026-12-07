@@ -25,10 +25,7 @@ from smash_demo.shared.rules.player import (
 from smash_demo.shared.rules.skills import (
     BASIC_POWER_ATK_BONUS,
     BASIC_SKILL_USES,
-    BOOOM_MAX_STACKS,
-    BOOOM_STACK_INTERVAL,
     HASTE_MAG_BONUS,
-    HEAL_AMOUNT,
     POWER_ATK_BONUS,
     SPEED_MULTIPLIER,
 )
@@ -44,6 +41,7 @@ from smash_demo.shared.simulation.cpu_ai import (
 )
 from smash_demo.shared.simulation.skills import draw_card, execute_skill
 from smash_demo.shared.simulation.player_movement import apply_player_movement
+from smash_demo.shared.simulation.player_timers import advance_player_timers
 
 
 class Player:
@@ -232,49 +230,7 @@ class Player:
 
   def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
     old_x, old_y = self.x, self.y
-    self.corrosion_flash = max(0.0, self.corrosion_flash - dt)
-    if not self.doubles:
-      self.update_shields(dt)
-    if self.hit_cooldown_timer > 0:
-      self.hit_cooldown_timer = max(0.0, self.hit_cooldown_timer - dt)
-    if self.power_timer > 0:
-      self.power_timer = max(0.0, self.power_timer - dt)
-    if self.speed_timer > 0:
-      self.speed_timer = max(0.0, self.speed_timer - dt)
-    self.basic_power_timer = max(0.0, self.basic_power_timer - dt)
-    self.haste_mag_timer = max(0.0, self.haste_mag_timer - dt)
-    if self.haste_warp_trail is not None:
-      self.haste_warp_trail[4] = max(0.0, self.haste_warp_trail[4] - dt)
-      if self.haste_warp_trail[4] <= 0:
-        self.haste_warp_trail = None
-    self.giant_timer = max(0.0, self.giant_timer - dt)
-    self.radius = max(
-        1, round(PLAYER_RADIUS * self.scale * (3 if self.giant_timer > 0 else 1))
-    )
-    if self.heal_timer > 0:
-      heal_dt = min(dt, self.heal_timer)
-      self.restore_hp(HEAL_AMOUNT * heal_dt / 5.0)
-      self.heal_timer = max(0.0, self.heal_timer - dt)
-    old_special_cooldown = self.slot_cooldowns[2]
-    self.slot_cooldowns = [max(0.0, cd - dt) for cd in self.slot_cooldowns]
-    if self.fixed_team and self.fixed_team[2] == "Booom" and self.booom_stacks < BOOOM_MAX_STACKS:
-      if old_special_cooldown > 0 and self.slot_cooldowns[2] == 0:
-        self.booom_stacks = max(1, self.booom_stacks)
-      self.booom_charge += max(0.0, dt - old_special_cooldown)
-      while self.booom_charge >= BOOOM_STACK_INTERVAL and self.booom_stacks < BOOOM_MAX_STACKS:
-        self.booom_charge -= BOOOM_STACK_INTERVAL
-        self.booom_stacks += 1
-      if self.booom_stacks == BOOOM_MAX_STACKS:
-        self.booom_charge = 0.0
-    self.booom_debuff_timer = max(0.0, self.booom_debuff_timer - dt)
-    forced_delay = self.booom_forced_delay
-    self.booom_forced_delay = max(0.0, forced_delay - dt)
-    flinch = self.booom_flinch_timer
-    self.booom_flinch_timer = max(0.0, flinch - dt)
-    if self.skill_cooldown > 0:
-      self.skill_cooldown = max(0.0, self.skill_cooldown - dt)
-    if self.sp_flash_timer > 0:
-      self.sp_flash_timer = max(0.0, self.sp_flash_timer - dt)
+    forced_delay, flinch = advance_player_timers(self, dt)
 
     if self.is_cpu:
       if self.doubles:
