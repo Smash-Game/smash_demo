@@ -40,7 +40,7 @@ MatchState
 | Player制御入力 | `shared/simulation/player_control.py` | CPU、キー、スティック、移動オーバーライドを共通の移動意図へ変換する |
 | Player移動適用 | `shared/simulation/player_movement.py` | ノックバック、ダッシュ、速度移動、フィールド境界制限を行う |
 | Playerタイマー進行 | `shared/simulation/player_timers.py` | シールド・強化・回復・クールダウン・Booomの時間効果を進める |
-| Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
+| Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、接触時クールダウン・コスト・SP加算を行う |
 | Player体力・シールド | `shared/simulation/player_health.py` | HP回復、ダメージ吸収、シールド管理、腐食を適用する |
 | Player派生ステータス | `shared/simulation/player_stats.py` | 強化状態とタイマーに基づく攻撃力、魔力、移動速度を算出する |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態とサブステップ進行を調整し、専用処理を呼び出す |

@@ -3,11 +3,13 @@
 from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
 from smash_demo.shared.rules.player import (
     BREAK_DURATION,
+    HIT_COOLDOWN,
     MAX_SMASH_STOCK,
     MAX_SP,
     MAX_STAMINA,
     SP_READY_FLASH_DURATION,
     STAMINA_REGEN_PER_SEC,
+    STAMINA_COST_ON_HIT,
 )
 
 
@@ -17,6 +19,16 @@ def calculate_stamina_cost(player, amount):
   if player.giant_timer > 0:
     amount *= 0.75
   return max(0.0, amount)
+
+
+def register_ball_hit(player, extra_stamina_cost=0.0):
+  if player.hit_cooldown_timer > 0 or player.is_broken:
+    return False
+  player.hit_cooldown_timer = HIT_COOLDOWN
+  player.consume_stamina(
+      STAMINA_COST_ON_HIT + extra_stamina_cost, ball_contact=True
+  )
+  return True
 
 
 def consume_stamina(player, amount, ball_contact=False):

@@ -1,13 +1,11 @@
 """Player状態、タイマー、入力意図、スキル、スタミナ/Break処理。"""
 
 from smash_demo.shared.rules.player import (
-    HIT_COOLDOWN,
     MAX_HP,
     MAX_STAMINA,
     PLAYER_BASE_SPEED,
     PLAYER_CORE_RADIUS,
     PLAYER_RADIUS,
-    STAMINA_COST_ON_HIT,
 )
 from smash_demo.shared.rules.skills import (
     BASIC_SKILL_USES,
@@ -30,6 +28,7 @@ from smash_demo.shared.simulation.player_stamina import (
     advance_stamina,
     calculate_stamina_cost,
     consume_stamina,
+    register_ball_hit,
 )
 from smash_demo.shared.simulation import player_health
 from smash_demo.shared.simulation import player_stats
@@ -224,11 +223,7 @@ class Player:
     update_doubles_cpu_skills(self, dt, ball)
 
   def on_ball_hit(self, extra_stamina_cost=0.0):
-    if self.hit_cooldown_timer > 0 or self.is_broken:
-      return False
-    self.hit_cooldown_timer = HIT_COOLDOWN
-    self.consume_stamina(STAMINA_COST_ON_HIT + extra_stamina_cost, ball_contact=True)
-    return True
+    return register_ball_hit(self, extra_stamina_cost)
 
   def stamina_cost(self, amount):
     return calculate_stamina_cost(self, amount)
