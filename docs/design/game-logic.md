@@ -42,6 +42,7 @@ MatchState
 | Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態、サブステップ進行、速度・スピン更新を持つ |
 | フィールド境界応答 | `shared/simulation/ball_boundaries.py` | 上下壁と左右の城側境界で反射し、城ダメージとBall効果解除を行う |
+| ゾーン腐食 | `shared/simulation/zone_corrosion.py` | Ballの城側ゾーン滞在時間を進め、Playerの最大HPを腐食させる |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
 | スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Haste斬撃の計算とサブステップ中のヒット適用に分かれている |
 | 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |

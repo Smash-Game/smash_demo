@@ -1,4 +1,4 @@
-"""Ball状態とサブステップ物理更新。接触応答はcollisionモジュールへ委譲する。"""
+"""Ball状態とサブステップ進行。境界・接触・腐食処理は専用モジュールへ委譲する。"""
 import math
 import random
 
@@ -16,9 +16,6 @@ from smash_demo.shared.rules.ball import (
     SPIN_RAMP_DURATION,
 )
 from smash_demo.shared.rules.player import (
-    CORROSION_HOLD_SECONDS,
-    CORROSION_INITIAL,
-    CORROSION_PER_SECOND,
     PLAYER_SPEED_GROWTH_RATIO,
     PLAYER_SPEED_MARGIN,
     STAMINA_REGEN_DELAY,
@@ -54,6 +51,7 @@ from smash_demo.shared.simulation.haste import (
     haste_slash_steer_strength,
     haste_steer_velocity,
 )
+from smash_demo.shared.simulation.zone_corrosion import advance_zone_corrosion
 
 
 class Ball:
@@ -163,28 +161,7 @@ class Ball:
     ]
 
   def advance_zone_corrosion(self, dt, p1, p2):
-    geom = self.geometry
-    in_zone = (
-        geom.field_left <= self.x <= geom.left_move_limit,
-        geom.right_move_limit <= self.x <= geom.field_right,
-    )
-    for index, player in enumerate((p1, p2)):
-      if not in_zone[index]:
-        self.zone_hold_time[index] = 0.0
-        continue
-      previous = self.zone_hold_time[index]
-      current = previous + dt
-      self.zone_hold_time[index] = current
-      crossed = previous < CORROSION_HOLD_SECONDS <= current
-      before = max(0.0, previous - CORROSION_HOLD_SECONDS)
-      after = max(0.0, current - CORROSION_HOLD_SECONDS)
-      amount = (
-          (CORROSION_INITIAL if crossed else 0.0)
-          + (after - before) * CORROSION_PER_SECOND
-      )
-      pulse = crossed or math.floor(after + 1e-9) > math.floor(before + 1e-9)
-      if amount > 0:
-        player.apply_corrosion(amount, flash=pulse)
+    advance_zone_corrosion(self, dt, p1, p2)
 
   def _apply_spin(self, step_dt: float) -> None:
     if not self.curve_rate:
