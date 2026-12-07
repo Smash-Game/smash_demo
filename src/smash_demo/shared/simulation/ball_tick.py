@@ -11,15 +11,13 @@ from smash_demo.shared.rules.player import (
     PLAYER_SPEED_MARGIN,
 )
 from smash_demo.shared.rules.skills import BOOOM_BASIC_DURATION
+from smash_demo.shared.simulation.ball_timers import advance_blast_lifetime
 
 
 def prepare_ball_tick(ball, dt, players) -> float:
   """Advance start-of-tick Ball events and update derived Player growth values."""
   ball.elapsed += dt
-  if ball.booom_blast is not None:
-    ball.booom_blast[3] -= dt
-    if ball.booom_blast[3] <= 0:
-      ball.booom_blast = None
+  advance_blast_lifetime(ball, dt)
   if ball.booom_remote_requested:
     ball.booom_remote_requested = False
     ball.detonate_booom(players)

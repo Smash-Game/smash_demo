@@ -7,7 +7,6 @@ from smash_demo.shared.rules.ball import (
     BALL_RADIUS,
     BALL_SPEED_PER_HIT,
     BALL_SPEED_PER_SECOND,
-    DAMAGE_POPUP_DURATION,
     MAX_BALL_SPEED,
 )
 from smash_demo.shared.rules.skills import (
@@ -38,6 +37,10 @@ from smash_demo.shared.simulation.haste import (
     haste_steer_velocity,
 )
 from smash_demo.shared.simulation.zone_corrosion import advance_zone_corrosion
+from smash_demo.shared.simulation.ball_timers import (
+    advance_castle_damage_cooldowns,
+    advance_damage_popups,
+)
 
 class Ball:
   def __init__(
@@ -139,11 +142,7 @@ class Ball:
       self.vy *= target / speed
 
   def advance_damage_popups(self, dt):
-    for popup in self.damage_popups:
-      popup[3] += dt
-    self.damage_popups = [
-        popup for popup in self.damage_popups if popup[3] < DAMAGE_POPUP_DURATION
-    ]
+    advance_damage_popups(self, dt)
 
   def advance_zone_corrosion(self, dt, p1, p2):
     advance_zone_corrosion(self, dt, p1, p2)
@@ -173,10 +172,7 @@ class Ball:
         self, players, dt, normal_speed, target_speed
     )
     for step in range(steps):
-      for pid in self.castle_damage_cooldowns:
-        self.castle_damage_cooldowns[pid] = max(
-            0.0, self.castle_damage_cooldowns[pid] - step_dt
-        )
+      advance_castle_damage_cooldowns(self, step_dt)
       self._apply_spin(step_dt)
       self.x += self.vx * step_dt
       self.y += self.vy * step_dt
