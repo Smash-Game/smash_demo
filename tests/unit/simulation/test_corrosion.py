@@ -1,4 +1,4 @@
-"""Checks the ball-holding penalty and irreversible health cap."""
+"""ボール保持によるペナルティと不可逆な最大HP減少の確認。"""
 import json
 import unittest
 

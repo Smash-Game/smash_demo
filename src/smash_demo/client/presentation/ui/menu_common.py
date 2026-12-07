@@ -1,4 +1,4 @@
-"""Shared menu drawing helpers and the how-to panel."""
+"""共通メニュー描画ヘルパーと遊び方パネル。"""
 from smash_demo.client.presentation.theme import CYAN, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.shared.rules import CENTER_X
 

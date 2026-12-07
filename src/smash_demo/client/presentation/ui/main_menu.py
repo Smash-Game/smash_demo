@@ -1,4 +1,4 @@
-"""Username, title, and local team setup screens."""
+"""ユーザー名入力・タイトル・ローカル編成画面。"""
 from smash_demo.client.app.state import lobby_leave_choices, menu_choices
 from smash_demo.client.presentation.theme import BLUE, CYAN, GRAY, GREEN, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.client.presentation.ui.menu_common import _make_overlay

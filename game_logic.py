@@ -23,7 +23,6 @@ from smash_demo.shared.simulation import (
     haste_slash_steer_strength,
     haste_steer_velocity,
 )
-from smash_demo.client.presentation import damage_popup_style
 
 
 def set_match_geometry(doubles):
@@ -50,6 +49,5 @@ __all__ = [
         "haste_reflect_velocity",
         "haste_slash_contact",
         "determine_winner",
-        "damage_popup_style",
     }
 ]

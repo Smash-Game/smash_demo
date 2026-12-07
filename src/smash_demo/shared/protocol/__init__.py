@@ -1,4 +1,4 @@
-"""Versioned, language-neutral MessagePack protocol primitives."""
+"""バージョン管理された言語非依存のMessagePackプロトコル基盤。"""
 from smash_demo.shared.protocol.codec import (
     _decode_wire_payload,
     _encode_wire_payload,

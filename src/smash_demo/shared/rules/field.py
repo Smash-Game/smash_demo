@@ -1,4 +1,4 @@
-"""Field gameplay rule constants."""
+"""フィールドのゲームルール定数。"""
 
 WIDTH = 1200  # 画面基準幅 (px相当)
 HEIGHT = 720  # シングルス時の画面基準高さ (px相当)

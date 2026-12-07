@@ -1,4 +1,4 @@
-"""Room creation, room code, lobby, and connection screens."""
+"""ルーム作成・ルームコード・ロビー・接続画面。"""
 from smash_demo.client.app.state import lobby_leave_choices
 from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, WHITE, YELLOW
 from smash_demo.client.presentation.ui.menu_common import _make_overlay

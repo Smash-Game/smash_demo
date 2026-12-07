@@ -1,4 +1,4 @@
-"""Tests for the versioned MessagePack wire format."""
+"""バージョン管理されたMessagePackワイヤーフォーマットのテスト。"""
 import math
 import unittest
 

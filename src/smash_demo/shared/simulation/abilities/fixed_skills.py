@@ -1,4 +1,4 @@
-"""Effects for the fixed-character skill mode."""
+"""固定スキルモードのキャラクター効果処理。"""
 import math
 
 from smash_demo.shared.rules.modes import (

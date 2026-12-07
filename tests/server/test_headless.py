@@ -1,4 +1,4 @@
-"""Verify that simulation and server imports work without pygame installed."""
+"""pygameなしでシミュレーションとサーバーのインポートが動作することを確認する。"""
 import socket
 import subprocess
 import sys

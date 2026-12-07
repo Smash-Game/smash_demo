@@ -1,4 +1,4 @@
-"""Checks for damage popups, shield handling and online snapshots."""
+"""ダメージポップアップ・シールド処理・オンラインSnapshotの確認。"""
 import json
 import unittest
 

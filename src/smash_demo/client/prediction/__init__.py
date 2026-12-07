@@ -1,4 +1,4 @@
-"""Client-side snapshot interpolation and local player prediction."""
+"""クライアント側のSnapshotの補間とローカルプレイヤーの予測処理。"""
 from smash_demo.client.prediction.interpolator import (
     apply_online_snapshot,
     interpolate_online_state,

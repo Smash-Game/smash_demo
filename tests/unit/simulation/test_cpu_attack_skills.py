@@ -1,4 +1,4 @@
-"""CPU decisions for attack skills when the ball is deep in the enemy area."""
+"""ボールが敵陣深くにある場合のCPU攻撃スキル判断のテスト。"""
 import unittest
 from unittest.mock import patch
 

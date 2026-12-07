@@ -1,4 +1,4 @@
-"""Regression checks for Haste's two-stage skill and ball effects."""
+"""Hasteの2段階スキルとボール効果のリグレッションテスト。"""
 import unittest
 import math
 from unittest import mock

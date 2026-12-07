@@ -1,1 +1,1 @@
-"""Shared pygame-independent rules, models, simulation, and protocol."""
+"""pygame非依存の共有ルール・モデル・シミュレーション・プロトコル。"""

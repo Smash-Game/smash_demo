@@ -1,4 +1,4 @@
-"""Modes gameplay rule constants."""
+"""モードのゲームルール定数。"""
 from smash_demo.shared.rules.player import MAX_STAMINA
 from smash_demo.shared.rules.skills import HEAL_AMOUNT
 

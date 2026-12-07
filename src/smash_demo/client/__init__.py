@@ -1,1 +1,1 @@
-"""Client application, input, networking, prediction, and presentation."""
+"""クライアントアプリケーション、入力、ネットワーク、予測、表示。"""

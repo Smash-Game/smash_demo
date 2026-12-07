@@ -1,1 +1,1 @@
-"""Smash Demo modular package."""
+"""Smash Demo モジュールパッケージ。"""

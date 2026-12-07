@@ -1,4 +1,4 @@
-"""Booom charge, debuff and explosion behavior."""
+"""Booomのチャージ・デバフ・爆発挙動のテスト。"""
 import unittest
 
 import game_logic as game

@@ -1,4 +1,4 @@
-"""Help, options, pairing, pause, and game-over screens."""
+"""ヘルプ・設定・ペアリング・ポーズ・ゲームオーバー画面。"""
 from smash_demo.client.app.state import (
     current_online_gameover_choices,
     lobby_leave_choices,

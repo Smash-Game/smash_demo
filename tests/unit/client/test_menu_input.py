@@ -1,4 +1,4 @@
-"""Checks for held-stick menu navigation and wrap behaviour."""
+"""スティック長押しメニューナビゲーションと折り返し動作の確認。"""
 import unittest
 
 import main

@@ -1,1 +1,1 @@
-"""Client scene transition and action handlers."""
+"""クライアント画面遷移とアクションハンドラー。"""

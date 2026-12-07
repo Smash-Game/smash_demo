@@ -1,4 +1,4 @@
-"""CPU stamina conservation must not interfere with incoming defense."""
+"""CPUのスタミナ温存が守備時の受け入れを妨げないことの確認。"""
 import unittest
 
 import game_logic as game

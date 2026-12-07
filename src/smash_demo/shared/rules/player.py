@@ -1,4 +1,4 @@
-"""Player gameplay rule constants."""
+"""Playerのゲームルール定数。"""
 
 MAX_HP = 120
 CORROSION_HOLD_SECONDS = 5.5

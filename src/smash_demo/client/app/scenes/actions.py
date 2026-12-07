@@ -1,4 +1,4 @@
-"""Screen transitions and menu, pause, and result actions."""
+"""画面遷移およびメニュー・ポーズ・結果操作。"""
 import random
 
 from smash_demo.client.app.online_session import (

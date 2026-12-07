@@ -1,4 +1,4 @@
-"""Authoritative simulation components."""
+"""権威シミュレーションコンポーネント。"""
 from smash_demo.shared.simulation.ball_physics import Ball
 from smash_demo.shared.simulation.damage import (
     apply_castle_damage,

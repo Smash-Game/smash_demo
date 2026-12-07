@@ -1,4 +1,4 @@
-"""Client application orchestration and screen handlers."""
+"""クライアントアプリケーションの統括と画面ハンドラー。"""
 from smash_demo.client.app.state import (
     ClientAppState,
     cycle_doubles_roles,

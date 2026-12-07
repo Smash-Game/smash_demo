@@ -1,4 +1,4 @@
-"""Tests for authoritative server helpers and protocol state conversion."""
+"""権威サーバーヘルパーとプロトコル状態変換のテスト。"""
 import unittest
 
 from smash_demo.server.match import InputValidator, make_match

@@ -1,4 +1,4 @@
-"""Loopback integration tests for the MessagePack authoritative server path."""
+"""MessagePack権威サーバー経路のループバック統合テスト。"""
 import json
 import socket
 import subprocess

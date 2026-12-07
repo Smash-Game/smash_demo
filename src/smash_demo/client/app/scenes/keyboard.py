@@ -1,4 +1,4 @@
-"""Keyboard event handling for client screens."""
+"""クライアント画面のキーボードイベント処理。"""
 import random
 import time
 

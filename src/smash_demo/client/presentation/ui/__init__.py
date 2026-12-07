@@ -1,1 +1,1 @@
-"""Presentation components for menu and status screens."""
+"""メニューと状態画面の表示コンポーネント。"""

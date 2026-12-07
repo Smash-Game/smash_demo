@@ -1,4 +1,4 @@
-"""Character-specific fixed skill effects."""
+"""キャラクター固有の固定スキル効果。"""
 from smash_demo.shared.simulation.abilities.fixed_skills import (
     apply_fixed_skill,
     request_remote_skill,

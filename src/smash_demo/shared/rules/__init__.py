@@ -1,4 +1,4 @@
-"""Shared gameplay rule definitions and geometry."""
+"""共有ゲームルール定義と幾何情報。"""
 from smash_demo.shared.rules.characters import CHARACTERS, team_is_valid
 from smash_demo.shared.rules.constants import *  # noqa: F401,F403
 from smash_demo.shared.rules.geometry import (

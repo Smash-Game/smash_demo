@@ -1,4 +1,4 @@
-"""Controller event handling for client screens."""
+"""クライアント画面のコントローラーイベント処理。"""
 import random
 import time
 

@@ -1,4 +1,4 @@
-"""Booom remote blast damage and player impact effects."""
+"""Booomのリモート爆発ダメージとプレイヤーへの衝撃効果。"""
 import math
 
 from smash_demo.shared.rules.skills import (

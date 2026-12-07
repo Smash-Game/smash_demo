@@ -1,4 +1,4 @@
-"""Server snapshot serialization helpers."""
+"""サーバーのSnapshot直列化ヘルパー。"""
 from smash_demo.server.snapshot.snapshot_builder import (
     SnapshotManager,
     ball_state,

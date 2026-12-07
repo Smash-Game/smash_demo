@@ -1,4 +1,4 @@
-"""Compatibility router for client overlay and how-to rendering."""
+"""クライアントオーバーレイと遊び方表示の互換ルーター。"""
 from smash_demo.client.presentation.theme import CYAN, GRAY, PANEL_BG, WHITE, YELLOW
 from smash_demo.client.presentation.ui.lobby import (
     _draw_connecting,

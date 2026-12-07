@@ -1,4 +1,4 @@
-"""Client keyboard, mouse, controller, and text input adapters."""
+"""クライアントのキーボード・マウス・コントローラー・テキスト入力アダプター。"""
 from smash_demo.client.input.controller import (
     CONTROLLER_DEADZONE,
     MENU_STICK_REPEAT_DELAY,

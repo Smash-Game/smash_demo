@@ -1,4 +1,4 @@
-"""Compatibility imports for client screen handlers and actions."""
+"""クライアント画面ハンドラーとアクションの互換インポート。"""
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
     _cycle_character,

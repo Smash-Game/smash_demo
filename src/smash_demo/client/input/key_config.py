@@ -1,4 +1,4 @@
-"""Keyboard and per-controller skill binding configuration."""
+"""キーボードとコントローラーごとのスキル割当設定。"""
 
 
 class KeyConfig:

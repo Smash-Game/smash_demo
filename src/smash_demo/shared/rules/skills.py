@@ -1,4 +1,4 @@
-"""Skills gameplay rule constants."""
+"""スキルのゲームルール定数。"""
 from smash_demo.shared.rules.player import PLAYER_RADIUS
 
 FIXED_COOLDOWNS = (8.0, 8.0, 14.0)  # 固定スキル（基礎1, 基礎2, 特殊）のクールダウン秒数

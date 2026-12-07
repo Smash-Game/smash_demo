@@ -1,4 +1,4 @@
-"""Unit tests for explicit MatchGeometry isolation (singles vs doubles)."""
+"""シングルスとダブルスの明示的なMatchGeometry分離の単体テスト。"""
 import unittest
 
 from smash_demo.shared.rules import DOUBLES_FIELD_BOTTOM, BASE_FIELD_BOTTOM, MatchGeometry

@@ -1,4 +1,4 @@
-"""Ball gameplay rule constants."""
+"""Ballのゲームルール定数。"""
 from smash_demo.shared.rules.field import BASE_FIELD_BOTTOM, FIELD_TOP
 
 BALL_RADIUS = 32

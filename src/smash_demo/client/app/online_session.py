@@ -379,5 +379,3 @@ def step_online_session(
     app_state.online_message = f"Connection error: {exc}"
     leave_online_session(app_state)
     app_state.state = "title"
-
-\r\n

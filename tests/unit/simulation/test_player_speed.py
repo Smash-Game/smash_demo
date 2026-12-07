@@ -1,4 +1,4 @@
-"""Checks normal ball and player speed progression."""
+"""通常のボールとプレイヤーの速度成長の確認。"""
 import unittest
 
 import game_logic as game

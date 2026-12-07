@@ -1,4 +1,4 @@
-"""Client UDP networking and lobby state mapping."""
+"""クライアントのUDPネットワークとロビー状態マッピング。"""
 from smash_demo.client.net.lobby_mapper import (
     format_winner_label,
     map_room_status_message,

@@ -1,4 +1,4 @@
-"""Client presentation layer (pygame rendering, HUD, menus, theme)."""
+"""クライアント表示層（pygame描画、HUD、メニュー、テーマ）。"""
 from smash_demo.client.presentation.field_renderer import (
     draw_field,
     draw_power_ball_effect,

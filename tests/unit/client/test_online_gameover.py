@@ -1,4 +1,4 @@
-"""Tests for online post-match choice generation (rematch vs lobby)."""
+"""オンライン試合後の選択肢生成（再戦とロビー）のテスト。"""
 import unittest
 
 import main

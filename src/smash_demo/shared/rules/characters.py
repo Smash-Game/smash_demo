@@ -1,4 +1,4 @@
-"""Character identifiers and team validation."""
+"""キャラクターIDとチーム検証。"""
 from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
 
 

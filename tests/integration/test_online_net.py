@@ -1,4 +1,4 @@
-"""Loopback tests for the MessagePack online client."""
+"""MessagePackオンラインクライアントのループバックテスト。"""
 import socket
 import subprocess
 import sys

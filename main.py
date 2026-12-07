@@ -97,6 +97,7 @@ from smash_demo.client.presentation import (
     SKILL_COLORS,
     WHITE,
     YELLOW,
+    damage_popup_style,
     doubles_player_label,
     draw_damage_popups as _draw_damage_popups,
     draw_health_bar as _draw_health_bar,

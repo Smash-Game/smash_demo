@@ -1,4 +1,4 @@
-"""Tests for startup username validation, server display names, and lobby leave confirmation."""
+"""起動時ユーザー名検証・サーバー表示名・ロビー離脱確認のテスト。"""
 import socket
 import subprocess
 import sys

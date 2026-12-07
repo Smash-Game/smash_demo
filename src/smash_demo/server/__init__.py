@@ -1,1 +1,1 @@
-"""Authoritative UDP server package."""
+"""権威UDPサーバーパッケージ。"""

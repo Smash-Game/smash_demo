@@ -1,4 +1,4 @@
-"""Server room and lobby management."""
+"""サーバーのルームとロビー管理。"""
 from smash_demo.server.room.room_manager import (
     MAX_ROOM_MEMBERS,
     ROOM_ALPHABET,

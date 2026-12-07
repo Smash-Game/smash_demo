@@ -1,4 +1,4 @@
-"""Server match lifecycle and input validation."""
+"""サーバーの試合ライフサイクルと入力検証。"""
 from smash_demo.server.match.input_validator import InputValidator
 from smash_demo.server.match.match_manager import MatchManager, make_match
 
