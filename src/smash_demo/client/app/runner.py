@@ -7,9 +7,9 @@ import time
 from smash_demo.client.app.match_session import (
     create_match_entities,
     leave_online_session,
-    step_local_match,
     step_online_session,
 )
+from smash_demo.client.app.local_match import step_local_match
 from smash_demo.client.app.screen_handlers import (
     handle_controller_inputs,
     handle_keydown,

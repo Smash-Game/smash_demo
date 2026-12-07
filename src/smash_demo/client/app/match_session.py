@@ -1,7 +1,8 @@
-"""ローカル対戦・ダブルス対戦の生成/更新とオンラインセッションの1フレーム進行制御。"""
+"""試合エンティティ生成とオンラインセッションのライフサイクルを担当する。"""
 import math
 import time
 
+from smash_demo.client.app.local_match import step_local_match
 from smash_demo.client.input import mouse_move_input
 from key_config import KeyConfig
 from smash_demo.client.net import SNAPSHOT_TICK_RATE, OnlineClient
@@ -21,7 +22,7 @@ from smash_demo.shared.rules import (
     MatchGeometry,
     team_is_valid,
 )
-from smash_demo.shared.simulation import Ball, Player, determine_winner
+from smash_demo.shared.simulation import Ball, Player
 
 
 def create_match_entities(pygame_mod, app_state, assets) -> None:
@@ -541,42 +542,4 @@ def step_online_session(
     leave_online_session(app_state)
     app_state.state = "title"
 
-
-def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos) -> None:
-  app_state.match_elapsed += dt
-  keys = pygame_mod.key.get_pressed()
-  if app_state.doubles_mode:
-    app_state.p1.update_shields(dt)
-    app_state.p2.update_shields(dt)
-    for player in (app_state.p1, app_state.p2, *app_state.extra_players):
-      player_stick = (
-          sticks[player.control_id - 1] if player.control_id else (0.0, 0.0)
-      )
-      mouse_move = (
-          mouse_move_input((player.x, player.y), mouse_canvas_pos)
-          if mouse_canvas_pos is not None and player.control_id == 1
-          else None
-      )
-      player.update(dt, keys, app_state.ball, player_stick, move_override=mouse_move)
-  else:
-    mouse_move = (
-        mouse_move_input((app_state.p1.x, app_state.p1.y), mouse_canvas_pos)
-        if mouse_canvas_pos is not None
-        else None
-    )
-    app_state.p1.update(dt, keys, app_state.ball, sticks[0], move_override=mouse_move)
-    app_state.p2.update(dt, keys, app_state.ball, sticks[1])
-  app_state.ball.update(
-      dt, app_state.p1, app_state.p2, app_state.extra_players
-  )
-
-  winner_pid = determine_winner(app_state.p1, app_state.p2)
-  if winner_pid is not None:
-    if app_state.doubles_mode:
-      app_state.winner = "RED TEAM WIN!" if winner_pid == 2 else "BLUE TEAM WIN!"
-    elif winner_pid == 2 and app_state.p2.is_cpu:
-      app_state.winner = "2P (CPU) WIN!"
-    else:
-      app_state.winner = f"{winner_pid}P WIN!"
-    app_state.gameover_selection = 0
-    app_state.state = "gameover"
+\r\n
