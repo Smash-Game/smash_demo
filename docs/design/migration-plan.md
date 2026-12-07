@@ -41,6 +41,7 @@
 
 - 完了：共通の発動条件・使用枠・クールダウン・カードスキルを `simulation/skills.py` に置いた。
 - 完了：固定キャラクター固有の効果を `simulation/abilities/fixed_skills.py` に分けた。
+- 完了：Booomの爆発ダメージ、ノックバック、城ダメージを `simulation/abilities/booom.py` に分け、Ballから能力処理を呼び出す。
 - 継続：Haste斬撃計算は既存の `haste.py` に維持し、能力効果をさらに分ける場合は独立した変更理由を確認する。
 - 新しいスキルの追加手順を `game-development-architecture.md` に沿って適用する。
 

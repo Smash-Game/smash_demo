@@ -10,19 +10,7 @@ from smash_demo.shared.rules.ball import (
     DAMAGE_POPUP_DURATION,
     MAX_BALL_SPEED,
 )
-from smash_demo.shared.rules.player import (
-    STAMINA_REGEN_DELAY,
-)
 from smash_demo.shared.rules.skills import (
-    BOOOM_BLAST_DURATION,
-    BOOOM_BLAST_RADIUS_PER_STACK,
-    BOOOM_CASTLE_ATK_RATIO_PER_STACK,
-    BOOOM_FLINCH_DURATION,
-    BOOOM_MAX_KNOCKBACK,
-    BOOOM_MAX_STACKS,
-    BOOOM_MAX_STACK_BLAST_MULTIPLIER,
-    BOOOM_STACK_EFFECT_RATIO,
-    BOOOM_STAMINA_DAMAGE_PER_STACK,
     HASTE_BOOST_DISTANCE,
 )
 
@@ -33,6 +21,7 @@ from smash_demo.shared.simulation.ball_motion import (
     calculate_ball_substeps,
     normalize_ball_speed,
 )
+from smash_demo.shared.simulation.abilities import detonate_booom
 from smash_demo.shared.simulation.ball_boundaries import (
     resolve_horizontal_boundary,
     resolve_vertical_boundary,
@@ -205,47 +194,7 @@ class Ball:
       self.advance_zone_corrosion(step_dt, p1, p2)
 
   def detonate_booom(self, players):
-    if self.booom_owner is None:
-      return
-    stacks, side, owner = self.booom_stacks, self.booom_side, self.booom_owner
-    ratio = BOOOM_STACK_EFFECT_RATIO[stacks]
-    radius = BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS * ratio * self.scale
-    if stacks == BOOOM_MAX_STACKS:
-      radius *= BOOOM_MAX_STACK_BLAST_MULTIPLIER
-    self.booom_owner = self.booom_side = None
-    self.booom_stacks = 0
-    self.booom_remote_requested = False
-    self.booom_blast = [self.x, self.y, radius, BOOOM_BLAST_DURATION]
-    for player in players:
-      if player.side == side:
-        continue
-      dx, dy = player.x - self.x, player.y - self.y
-      distance = math.hypot(dx, dy)
-      if distance <= radius + player.radius:
-        player.consume_stamina(BOOOM_STAMINA_DAMAGE_PER_STACK * BOOOM_MAX_STACKS * ratio)
-        player.booom_forced_delay = max(
-            player.booom_forced_delay, STAMINA_REGEN_DELAY * 2
-        )
-        player.booom_flinch_timer = max(player.booom_flinch_timer, BOOOM_FLINCH_DURATION)
-        nx, ny = (
-            (dx / distance, dy / distance)
-            if distance
-            else ((1.0 if side == 1 else -1.0), 0.0)
-        )
-        player.booom_knockback_x += nx * BOOOM_MAX_KNOCKBACK * ratio * self.scale
-        player.booom_knockback_y += ny * BOOOM_MAX_KNOCKBACK * ratio * self.scale
-    castle_x = self.geometry.field_right if side == 1 else self.geometry.field_left
-    target = next((player for player in players if player.side != side), None)
-    attacker = next((player for player in players if player.pid == owner), None)
-    if target is not None and attacker is not None and abs(castle_x - self.x) <= radius:
-      damage = math.ceil(
-          attacker.current_atk * BOOOM_CASTLE_ATK_RATIO_PER_STACK * BOOOM_MAX_STACKS * ratio
-      )
-      damage = target.absorb_damage(damage)
-      if damage > 0 and target.hp > 0:
-        popup_x = castle_x - 80 if side == 1 else castle_x + 80
-        self.damage_popups.append([popup_x, self.y, damage, 0.0])
-      target.hp = max(0, target.hp - damage)
+    detonate_booom(self, players)
 
   def _damage_castle(self, target_player, attacker):
     apply_castle_damage(self, target_player, attacker)

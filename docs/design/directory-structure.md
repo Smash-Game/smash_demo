@@ -99,7 +99,8 @@
 │        ├─ collision.py
 │        ├─ skills.py
 │        ├─ abilities/
-│        │  └─ fixed_skills.py
+│        │  ├─ fixed_skills.py
+│        │  └─ booom.py
 │        ├─ haste.py
 │        ├─ damage.py
 │        └─ cpu_ai.py
@@ -127,7 +128,7 @@
 | `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
 | `shared/simulation/player_sim.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py` | Player状態・入力意図、移動適用、時間効果、スタミナとBreak | 移動・タイマー・スタミナ処理は専用モジュールへ分離済み。Playerの公開メソッドは委譲口として維持する |
 | `shared/simulation/ball_physics.py`、`ball_tick.py`、`ball_motion.py`、`ball_boundaries.py`、`zone_corrosion.py`、`collision.py` | Ball状態、tick準備、速度・スピン・サブステップ計算、境界、腐食、Player接触 | tick準備は `ball_tick.py`、速度・スピン・サブステップ計算は `ball_motion.py`、境界は `ball_boundaries.py`、腐食は `zone_corrosion.py`、Player接触は `collision.py` に分離済み |
-| `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
+| `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通発動・クールダウン・カード処理と個別効果 | 固定スキル発動は `fixed_skills.py`、Booom爆発の適用は `booom.py` に分けている |
 | `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |
 | `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
