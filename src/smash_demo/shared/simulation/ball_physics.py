@@ -1,10 +1,8 @@
-"""Ball状態とサブステップ進行。境界・接触・腐食処理は専用モジュールへ委譲する。"""
+"""Ball状態とサブステップ進行の調整役。個別処理は専用モジュールへ委譲する。"""
 import math
 import random
 
 from smash_demo.shared.rules.ball import (
-    ATTACK_GROWTH_AMOUNT,
-    ATTACK_GROWTH_INTERVAL,
     BALL_BASE_SPEED,
     BALL_RADIUS,
     BALL_SPEED_PER_HIT,
@@ -16,12 +14,9 @@ from smash_demo.shared.rules.ball import (
     SPIN_RAMP_DURATION,
 )
 from smash_demo.shared.rules.player import (
-    PLAYER_SPEED_GROWTH_RATIO,
-    PLAYER_SPEED_MARGIN,
     STAMINA_REGEN_DELAY,
 )
 from smash_demo.shared.rules.skills import (
-    BOOOM_BASIC_DURATION,
     BOOOM_BLAST_DURATION,
     BOOOM_BLAST_RADIUS_PER_STACK,
     BOOOM_CASTLE_ATK_RATIO_PER_STACK,
@@ -36,6 +31,7 @@ from smash_demo.shared.rules.skills import (
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
+from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
 from smash_demo.shared.simulation.ball_boundaries import (
     resolve_horizontal_boundary,
     resolve_vertical_boundary,
@@ -52,7 +48,6 @@ from smash_demo.shared.simulation.haste import (
     haste_steer_velocity,
 )
 from smash_demo.shared.simulation.zone_corrosion import advance_zone_corrosion
-
 
 class Ball:
   def __init__(
@@ -198,35 +193,8 @@ class Ball:
 
   def update(self, dt, p1, p2, extra_players=()):
     self.advance_damage_popups(dt)
-    self.elapsed += dt
     players = (p1, p2, *extra_players)
-    if self.booom_blast is not None:
-      self.booom_blast[3] -= dt
-      if self.booom_blast[3] <= 0:
-        self.booom_blast = None
-    if self.booom_remote_requested:
-      self.booom_remote_requested = False
-      self.detonate_booom(players)
-    for side in self.booom_basic_events:
-      for player in players:
-        if player.side != side:
-          player.booom_debuff_timer = BOOOM_BASIC_DURATION
-    self.booom_basic_events.clear()
-    for player in players:
-      self.aura_timers.setdefault(player.pid, 0.0)
-      self.aura_locked.setdefault(player.pid, False)
-      self.in_aura.setdefault(player.pid, False)
-      self.rubbing.setdefault(player.pid, 0.0)
-    normal_speed = self.normal_speed
-    for player in players:
-      growth = max(0.0, normal_speed / self.scale - BALL_BASE_SPEED)
-      convergence_scale = PLAYER_SPEED_MARGIN / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
-      speed_margin = PLAYER_SPEED_MARGIN * math.exp(-growth / convergence_scale)
-      player.base_speed = (normal_speed / self.scale + speed_margin) * player.scale
-      player.attack_growth = (
-          int(self.elapsed * self.level_growth / ATTACK_GROWTH_INTERVAL)
-          * ATTACK_GROWTH_AMOUNT
-      )
+    normal_speed = prepare_ball_tick(self, dt, players)
 
     speed = math.hypot(self.vx, self.vy)
     target_speed = (

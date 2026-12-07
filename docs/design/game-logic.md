@@ -41,6 +41,7 @@ MatchState
 | Playerタイマー進行 | `shared/simulation/player_timers.py` | シールド・強化・回復・クールダウン・Booomの時間効果を進める |
 | Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態、サブステップ進行、速度・スピン更新を持つ |
+| Ball tick準備 | `shared/simulation/ball_tick.py` | 経過時間、Booomイベント、Aura状態初期化、Playerの成長由来値を更新する |
 | フィールド境界応答 | `shared/simulation/ball_boundaries.py` | 上下壁と左右の城側境界で反射し、城ダメージとBall効果解除を行う |
 | ゾーン腐食 | `shared/simulation/zone_corrosion.py` | Ballの城側ゾーン滞在時間を進め、Playerの最大HPを腐食させる |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
