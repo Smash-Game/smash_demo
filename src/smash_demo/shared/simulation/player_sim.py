@@ -1,6 +1,5 @@
 """Player状態、タイマー、入力意図、スキル、スタミナ/Break処理。"""
 import math
-import random
 
 from smash_demo.shared.rules.player import (
     HIT_COOLDOWN,
@@ -34,6 +33,7 @@ from smash_demo.shared.simulation.player_stamina import (
 )
 from smash_demo.shared.simulation import player_health
 from smash_demo.shared.simulation import player_stats
+from smash_demo.shared.simulation.player_control import resolve_move_input
 
 
 class Player:
@@ -195,30 +195,7 @@ class Player:
 
     advance_stamina(self, dt, forced_delay)
 
-    if self.is_cpu:
-      self.cpu_move_timer -= dt
-      if self.cpu_move_timer <= 0:
-        self.cpu_move_timer = (0.30, 0.20, 0.10, 0.0)[self.cpu_level - 1]
-        dx, dy = self._cpu_get_move(ball)
-        if self.cpu_level < 4:
-          dy += random.uniform(-1, 1) * (45, 28, 12)[self.cpu_level - 1]
-        self.cpu_move = (dx, dy)
-      dx, dy = self.cpu_move
-      dx, dy = self._cpu_conserve_stamina(ball, dx, dy)
-    elif move_override is not None:
-      dx, dy = move_override
-    else:
-      dx, dy = 0.0, 0.0
-      if keys[self.key_map["up"]]:
-        dy -= 1.0
-      if keys[self.key_map["down"]]:
-        dy += 1.0
-      if keys[self.key_map["left"]]:
-        dx -= 1.0
-      if keys[self.key_map["right"]]:
-        dx += 1.0
-      dx += stick[0]
-      dy += stick[1]
+    dx, dy = resolve_move_input(self, dt, keys, ball, stick, move_override)
 
     self.move_input = (dx, dy)
     apply_player_movement(

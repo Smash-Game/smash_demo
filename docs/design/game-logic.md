@@ -37,6 +37,7 @@ MatchState
 | キャラクターID・チーム検証 | `shared/rules/characters.py` | キャラクターIDとチーム検証を持つ。クールダウンとカード一覧は互換再公開し、定義元は `skills.py` |
 | 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
 | Player実体・状態更新 | `shared/simulation/player_sim.py` | Player状態、タイマー、CPU/キー入力からの移動意図、ダメージ・スキル状態を持つ |
+| Player制御入力 | `shared/simulation/player_control.py` | CPU、キー、スティック、移動オーバーライドを共通の移動意図へ変換する |
 | Player移動適用 | `shared/simulation/player_movement.py` | ノックバック、ダッシュ、速度移動、フィールド境界制限を行う |
 | Playerタイマー進行 | `shared/simulation/player_timers.py` | シールド・強化・回復・クールダウン・Booomの時間効果を進める |
 | Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
