@@ -1,7 +1,7 @@
 """Haste スキルの斬撃サイズ・寿命減衰・曲面反射・ステアリング計算。"""
 import math
 
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.skills import (
     HASTE_SLASH_ANGLE_RATIO,
     HASTE_SLASH_CENTER_PEAK,
     HASTE_SLASH_CURVE,
@@ -13,6 +13,7 @@ from smash_demo.shared.rules.constants import (
     HASTE_SLASH_MIN_STEER_STRENGTH,
     HASTE_SLASH_TIP_OFFSET,
 )
+
 
 
 def haste_slash_size(remaining: float) -> float:

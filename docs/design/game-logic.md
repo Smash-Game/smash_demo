@@ -32,8 +32,9 @@ MatchState
 
 | 責務 | 現在の配置 | 現状 |
 |---|---|---|
-| フィールド・バランス定数 | `shared/rules/constants.py` | 複数カテゴリの定数をまとめている |
-| キャラクターID・クールダウン・チーム検証 | `shared/rules/characters.py` | 定義用データクラスではなく、定数と検証関数で管理している |
+| ルール定義 | `shared/rules/field.py`、`player.py`、`ball.py`、`skills.py`、`modes.py` | フィールド、Player、Ball、スキル、モード固有値を用途別に保持する |
+| 互換定数API | `shared/rules/constants.py` | 用途別ルールモジュールから全定数を再公開する。新規内部コードでは所有モジュールを直接参照する |
+| キャラクターID・チーム検証 | `shared/rules/characters.py` | キャラクターIDとチーム検証を持つ。クールダウンとカード一覧は互換再公開し、定義元は `skills.py` |
 | 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
 | Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
 | Ball実体と物理 | `shared/simulation/ball_physics.py` | ボール状態、サブステップ更新、接触処理を持つ |

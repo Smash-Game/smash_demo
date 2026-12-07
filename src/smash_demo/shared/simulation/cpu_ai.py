@@ -2,14 +2,19 @@
 import math
 import random
 
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.modes import (
     BASIC_HEAL_AMOUNT,
-    HEAL_AMOUNT,
+)
+from smash_demo.shared.rules.player import (
     MAX_HP,
     MAX_SP,
     MAX_STAMINA,
     PLAYER_CASTLE_CORE_GAP,
 )
+from smash_demo.shared.rules.skills import (
+    HEAL_AMOUNT,
+)
+
 
 
 def compute_cpu_move(player, ball) -> tuple[float, float]:

@@ -47,6 +47,8 @@ src/smash_demo/
     model/                   # PlayerState、BallState、MatchState等
     rules/
       field.py               # フィールド寸法、境界
+      player.py              # Playerの基本値、スタミナ、移動
+      ball.py                # Ballの基本値、物理
       characters.py          # キャラクター定義と基礎値
       skills.py              # スキル定義、クールダウン、使用条件の定義
       modes.py               # 固定スキル、カード、ダブルスのルール設定

@@ -4,7 +4,7 @@
 """
 from dataclasses import dataclass
 
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.field import (
     BASE_FIELD_BOTTOM,
     BASE_HEIGHT,
     CENTER_X,
@@ -17,6 +17,7 @@ from smash_demo.shared.rules.constants import (
     RIGHT_MOVE_LIMIT,
     WIDTH,
 )
+
 
 
 @dataclass(frozen=True)

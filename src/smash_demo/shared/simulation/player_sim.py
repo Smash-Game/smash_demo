@@ -2,21 +2,14 @@
 import math
 import random
 
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.modes import (
+    DOUBLES_STAMINA_MULTIPLIER,
+)
+from smash_demo.shared.rules.player import (
     BASE_ATK,
-    BASIC_POWER_ATK_BONUS,
-    BASIC_SKILL_USES,
-    BOOOM_MAX_STACKS,
-    BOOOM_STACK_INTERVAL,
     BREAK_DURATION,
     BREAK_SPEED_MULTIPLIER,
     CORROSION_FLASH_DURATION,
-    DASH_DISTANCE,
-    DASH_DURATION,
-    DASH_SPEED_GROWTH_RATIO,
-    DOUBLES_STAMINA_MULTIPLIER,
-    HASTE_MAG_BONUS,
-    HEAL_AMOUNT,
     HIT_COOLDOWN,
     MAX_HP,
     MAX_SMASH_STOCK,
@@ -27,12 +20,24 @@ from smash_demo.shared.rules.constants import (
     PLAYER_CASTLE_CORE_GAP,
     PLAYER_CORE_RADIUS,
     PLAYER_RADIUS,
-    POWER_ATK_BONUS,
     SP_READY_FLASH_DURATION,
-    SPEED_MULTIPLIER,
     STAMINA_COST_ON_HIT,
     STAMINA_REGEN_PER_SEC,
 )
+from smash_demo.shared.rules.skills import (
+    BASIC_POWER_ATK_BONUS,
+    BASIC_SKILL_USES,
+    BOOOM_MAX_STACKS,
+    BOOOM_STACK_INTERVAL,
+    DASH_DISTANCE,
+    DASH_DURATION,
+    DASH_SPEED_GROWTH_RATIO,
+    HASTE_MAG_BONUS,
+    HEAL_AMOUNT,
+    POWER_ATK_BONUS,
+    SPEED_MULTIPLIER,
+)
+
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.cpu_ai import (
     compute_cpu_move,

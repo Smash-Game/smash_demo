@@ -1,12 +1,19 @@
 """城へのダメージ計算・腐食カウントダウン・ポップアップ装飾・勝敗判定。"""
 import math
 
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.ball import (
     CASTLE_DAMAGE_COOLDOWN,
-    CORROSION_HOLD_SECONDS,
+)
+from smash_demo.shared.rules.modes import (
     DOUBLES_DAMAGE_MULTIPLIER,
+)
+from smash_demo.shared.rules.player import (
+    CORROSION_HOLD_SECONDS,
+)
+from smash_demo.shared.rules.skills import (
     HASTE_DAMAGE_BONUS,
 )
+
 
 
 def apply_castle_damage(ball, target_player, attacker) -> None:

@@ -78,7 +78,12 @@
 │     │  ├─ validators.py
 │     │  └─ codec.py
 │     ├─ rules/
-│     │  ├─ constants.py
+│     │  ├─ field.py
+│     │  ├─ player.py
+│     │  ├─ ball.py
+│     │  ├─ skills.py
+│     │  ├─ modes.py
+│     │  ├─ constants.py             # 互換ファサード
 │     │  ├─ characters.py
 │     │  └─ geometry.py
 │     └─ simulation/
@@ -106,8 +111,10 @@
 
 | 現在 | 現状の責務 | 目標・扱い |
 |---|---|---|
-| `shared/rules/constants.py` | 物理値、フィールド、クールダウン等の定数 | `rules/field.py`、`rules/skills.py` 等へ、独立した変更理由が確認できた定義から分ける |
-| `shared/rules/characters.py` | キャラクター定義の公開口 | キャラクター能力値とスキル定義の責務を整理し、キャラクター追加時に変更箇所が局所化する形にする |
+| `shared/rules/constants.py` | 分割後の定義を再公開する互換ファサード | 新規コードは `field.py`、`player.py`、`ball.py`、`skills.py`、`modes.py` から所有する定義を直接importする |
+| `shared/rules/field.py`、`player.py`、`ball.py` | フィールド、Player、Ballの基礎値と物理値 | 所有責務ごとの定義モジュールとして使用する |
+| `shared/rules/skills.py`、`modes.py` | スキル定義とモード固有値 | キャラクター・モード追加時は、既存定義の再利用可否を確認して追加する |
+| `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
 | `shared/simulation/player_sim.py` | Player状態と複数の更新・スキル関連処理 | Playerの状態更新と移動・状態効果などの独立した処理を分ける。Playerの公開APIは移行中維持する |
 | `shared/simulation/ball_physics.py` | Ball状態、物理、接触、城ダメージ等 | Ball状態と、物理ステップ・衝突・城へのダメージの境界を調べて分ける |
 | `shared/simulation/skills.py` | 複数キャラクターのスキル発動処理 | 共通発動判定と能力効果を分け、能力固有処理を `abilities/` に配置する候補とする |

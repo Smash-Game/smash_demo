@@ -2,26 +2,31 @@
 import math
 import random
 
-from smash_demo.shared.rules.characters import FIXED_COOLDOWNS
-from smash_demo.shared.rules.constants import (
+from smash_demo.shared.rules.modes import (
     BASIC_HEAL_AMOUNT,
+    DOUBLES_BASIC_STAMINA_RECOVERY,
+)
+from smash_demo.shared.rules.player import (
+    MAX_SP,
+    MAX_STAMINA,
+)
+from smash_demo.shared.rules.skills import (
     BASIC_HEAL_SHIELD_DURATION,
     BOOOM_REMOTE_DELAY,
     DASH_DURATION,
-    DOUBLES_BASIC_STAMINA_RECOVERY,
+    FIXED_COOLDOWNS,
     HASTE_BASIC_DURATION,
     HASTE_RIFT_DELAY,
     HASTE_SLASH_LIFETIME,
     HASTE_SPECIAL_COOLDOWN,
     HASTE_WARP_TRAIL_DURATION,
     HEAL_AMOUNT,
-    MAX_SP,
-    MAX_STAMINA,
     POWER_DURATION,
     SKILL_COOLDOWN,
     SMASH_COOLDOWN,
     SPEED_DURATION,
 )
+
 
 
 def draw_card(player) -> str:
