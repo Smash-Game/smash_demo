@@ -39,6 +39,7 @@ from smash_demo.shared.rules.skills import (
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
+from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary
 from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
 from smash_demo.shared.simulation.haste import (
@@ -299,30 +300,7 @@ class Ball:
       for p in players:
         self._collide_player(p, players, step, steps, dt, step_dt)
 
-      if self.x - self.radius <= geom.field_left:
-        self.detonate_booom(players)
-        self.x = geom.field_left + self.radius
-        self.vx = abs(self.vx)
-        attacker = next(
-            (p for p in players if p.pid == self.last_touch_pid and p.side == 2), p2
-        )
-        self._damage_castle(target_player=p1, attacker=attacker)
-        self.clear_haste_boost()
-        self.clear_smash()
-        self.curve_rate = 0.0
-        self.rubbing = {p.pid: 0.0 for p in players}
-      elif self.x + self.radius >= geom.field_right:
-        self.detonate_booom(players)
-        self.x = geom.field_right - self.radius
-        self.vx = -abs(self.vx)
-        attacker = next(
-            (p for p in players if p.pid == self.last_touch_pid and p.side == 1), p1
-        )
-        self._damage_castle(target_player=p2, attacker=attacker)
-        self.clear_haste_boost()
-        self.clear_smash()
-        self.curve_rate = 0.0
-        self.rubbing = {p.pid: 0.0 for p in players}
+      resolve_horizontal_boundary(self, players, p1, p2)
 
       self.advance_zone_corrosion(step_dt, p1, p2)
 

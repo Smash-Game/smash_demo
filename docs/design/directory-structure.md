@@ -92,6 +92,7 @@
 │        ├─ player_timers.py
 │        ├─ player_stamina.py
 │        ├─ ball_physics.py
+│        ├─ ball_boundaries.py
 │        ├─ collision.py
 │        ├─ skills.py
 │        ├─ abilities/
@@ -122,7 +123,7 @@
 | `shared/rules/skills.py`、`modes.py` | スキル定義とモード固有値 | キャラクター・モード追加時は、既存定義の再利用可否を確認して追加する |
 | `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
 | `shared/simulation/player_sim.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py` | Player状態・入力意図、移動適用、時間効果、スタミナとBreak | 移動・タイマー・スタミナ処理は専用モジュールへ分離済み。Playerの公開メソッドは委譲口として維持する |
-| `shared/simulation/ball_physics.py`、`collision.py` | Ball状態、サブステップ物理、Player接触応答 | 接触応答は `collision.py` に分離済み。壁反射・サブステップ進行は `ball_physics.py` が担当する |
+| `shared/simulation/ball_physics.py`、`ball_boundaries.py`、`collision.py` | Ball状態、サブステップ進行、城境界、Player接触応答 | Player接触は `collision.py`、城境界反射と城ダメージ呼び出しは `ball_boundaries.py` に分離済み |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
 | `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |
 | `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
