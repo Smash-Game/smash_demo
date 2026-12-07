@@ -9,9 +9,6 @@ from smash_demo.shared.rules.ball import (
     BALL_SPEED_PER_SECOND,
     DAMAGE_POPUP_DURATION,
     MAX_BALL_SPEED,
-    MIN_SPIN_TURN_RADIUS,
-    SPIN_DELAY,
-    SPIN_RAMP_DURATION,
 )
 from smash_demo.shared.rules.player import (
     STAMINA_REGEN_DELAY,
@@ -27,11 +24,15 @@ from smash_demo.shared.rules.skills import (
     BOOOM_STACK_EFFECT_RATIO,
     BOOOM_STAMINA_DAMAGE_PER_STACK,
     HASTE_BOOST_DISTANCE,
-    HASTE_SPEED_BONUS,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
+from smash_demo.shared.simulation.ball_motion import (
+    apply_ball_spin,
+    calculate_ball_substeps,
+    normalize_ball_speed,
+)
 from smash_demo.shared.simulation.ball_boundaries import (
     resolve_horizontal_boundary,
     resolve_vertical_boundary,
@@ -159,25 +160,7 @@ class Ball:
     advance_zone_corrosion(self, dt, p1, p2)
 
   def _apply_spin(self, step_dt: float) -> None:
-    if not self.curve_rate:
-      return
-    start_time = self.spin_elapsed
-    self.spin_elapsed += step_dt
-    active_dt = max(0.0, self.spin_elapsed - max(start_time, SPIN_DELAY))
-    start_strength = min(
-        1.0, max(0.0, (start_time - SPIN_DELAY) / SPIN_RAMP_DURATION)
-    )
-    end_strength = min(
-        1.0, max(0.0, (self.spin_elapsed - SPIN_DELAY) / SPIN_RAMP_DURATION)
-    )
-    max_turn_rate = math.hypot(self.vx, self.vy) / (MIN_SPIN_TURN_RADIUS * self.scale)
-    turn_rate = max(-max_turn_rate, min(max_turn_rate, self.curve_rate))
-    angle = turn_rate * (start_strength + end_strength) * 0.5 * active_dt
-    cosine, sine = math.cos(angle), math.sin(angle)
-    self.vx, self.vy = (
-        self.vx * cosine - self.vy * sine,
-        self.vx * sine + self.vy * cosine,
-    )
+    apply_ball_spin(self, step_dt)
 
   def _step_haste_slashes(self, players, step_dt: float) -> bool:
     return advance_haste_slashes(
@@ -196,28 +179,10 @@ class Ball:
     players = (p1, p2, *extra_players)
     normal_speed = prepare_ball_tick(self, dt, players)
 
-    speed = math.hypot(self.vx, self.vy)
-    target_speed = (
-        normal_speed
-        * (2.0 if self.is_smashed else 1.0)
-        * (1.0 + HASTE_SPEED_BONUS * self.haste_strength())
+    target_speed = normalize_ball_speed(self, normal_speed)
+    steps, step_dt = calculate_ball_substeps(
+        self, players, dt, normal_speed, target_speed
     )
-    if speed:
-      self.vx *= target_speed / speed
-      self.vy *= target_speed / speed
-
-    collision_speed = target_speed
-    if any(
-        p.haste_slash is not None and (len(p.haste_slash) < 4 or not p.haste_slash[3])
-        for p in players
-    ):
-      collision_speed = max(
-          collision_speed,
-          normal_speed * (2.0 if self.is_smashed else 1.0) * (1.0 + HASTE_SPEED_BONUS),
-      )
-    relative_speed = collision_speed + max(math.hypot(p.vx, p.vy) for p in players)
-    steps = max(1, math.ceil(relative_speed * dt / (self.radius / 2)))
-    step_dt = dt / steps
     for step in range(steps):
       for pid in self.castle_damage_cooldowns:
         self.castle_damage_cooldowns[pid] = max(
@@ -227,15 +192,8 @@ class Ball:
       self.x += self.vx * step_dt
       self.y += self.vy * step_dt
       adjust_haste_speed = self._step_haste_slashes(players, step_dt)
-      speed = math.hypot(self.vx, self.vy)
-      if speed and adjust_haste_speed:
-        adjusted = (
-            self.normal_speed
-            * (2.0 if self.is_smashed else 1.0)
-            * (1.0 + HASTE_SPEED_BONUS * self.haste_strength())
-        )
-        self.vx *= adjusted / speed
-        self.vy *= adjusted / speed
+      if adjust_haste_speed and math.hypot(self.vx, self.vy):
+        normalize_ball_speed(self, self.normal_speed)
 
       resolve_vertical_boundary(self)
 
