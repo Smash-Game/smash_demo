@@ -1,25 +1,16 @@
 """固定スキルおよびカードスキルの発動・山札ドロー処理。"""
-import math
 import random
 
-from smash_demo.shared.rules.modes import (
-    BASIC_HEAL_AMOUNT,
-    DOUBLES_BASIC_STAMINA_RECOVERY,
+from smash_demo.shared.simulation.abilities import (
+    apply_fixed_skill,
+    request_remote_skill,
 )
 from smash_demo.shared.rules.player import (
     MAX_SP,
     MAX_STAMINA,
 )
 from smash_demo.shared.rules.skills import (
-    BASIC_HEAL_SHIELD_DURATION,
-    BOOOM_REMOTE_DELAY,
-    DASH_DURATION,
     FIXED_COOLDOWNS,
-    HASTE_BASIC_DURATION,
-    HASTE_RIFT_DELAY,
-    HASTE_SLASH_LIFETIME,
-    HASTE_SPECIAL_COOLDOWN,
-    HASTE_WARP_TRAIL_DURATION,
     HEAL_AMOUNT,
     POWER_DURATION,
     SKILL_COOLDOWN,
@@ -42,66 +33,13 @@ def _execute_fixed_skill(player, slot_idx: int, skill: str, ball) -> None:
   if slot_idx < 2 and not player.has_basic_uses(slot_idx):
     return
   special = slot_idx == 2
-  if skill == "Power":
-    if special:
-      player.power_timer = POWER_DURATION
-    else:
-      player.basic_power_timer = 4.0
-  elif skill == "Rainbless":
-    if special:
-      player.heal_timer = 5.0
-    else:
-      player.restore_hp(BASIC_HEAL_AMOUNT)
-      player.add_shield(BASIC_HEAL_AMOUNT, BASIC_HEAL_SHIELD_DURATION)
-  elif skill == "Speed":
-    if special:
-      player.speed_timer = SPEED_DURATION
-    else:
-      dx, dy = player.move_input
-      length = math.hypot(dx, dy)
-      if length < 0.1 or player.stamina <= player.stamina_cost(10):
-        return
-      player.dash_direction = (dx / length, dy / length)
-      player.dash_timer = DASH_DURATION
-      player.consume_stamina(10)
-  elif skill == "Giant":
-    if special:
-      player.giant_timer = 4.0
-    else:
-      amount = DOUBLES_BASIC_STAMINA_RECOVERY if player.doubles else MAX_STAMINA / 4
-      player.stamina = min(MAX_STAMINA, player.stamina + amount)
-  elif skill == "Haste":
-    if not special:
-      player.haste_mag_timer = HASTE_BASIC_DURATION
-    elif player.haste_rift is None:
-      player.haste_rift = [player.x, player.y]
-      player.slot_cooldowns[2] = HASTE_RIFT_DELAY
-      return
-    else:
-      warp_x, warp_y = player.x, player.y
-      player.x, player.y = player.haste_rift
-      player.haste_rift = None
-      player.haste_warp_trail = [
-          warp_x, warp_y, player.x, player.y, HASTE_WARP_TRAIL_DURATION
-      ]
-      player.vx = player.vy = 0.0
-      player.dash_timer = 0.0
-      player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
-      player.slot_cooldowns[2] = HASTE_SPECIAL_COOLDOWN
-      return
-  elif skill == "Booom":
-    if special:
-      if player.booom_stacks == 0 or ball.booom_owner is not None:
-        return
-      ball.booom_owner = player.pid
-      ball.booom_side = player.side
-      ball.booom_stacks = player.booom_stacks
-      player.booom_stacks = 0
-      player.booom_charge = 0.0
-    else:
-      ball.booom_basic_events.append(player.side)
+  activated, cooldown_override = apply_fixed_skill(player, slot_idx, skill, ball)
+  if not activated:
+    return
   if special:
-    player.slot_cooldowns[2] = FIXED_COOLDOWNS[2]
+    player.slot_cooldowns[2] = (
+        cooldown_override if cooldown_override is not None else FIXED_COOLDOWNS[2]
+    )
   else:
     if skill != "Speed":
       player.basic_uses[slot_idx] -= 1
@@ -118,9 +56,7 @@ def execute_skill(player, slot_idx: int, ball) -> None:
     return
 
   if player.fixed_team and slot_idx < 3:
-    if slot_idx == 2 and skill == "Booom" and ball.booom_owner == player.pid:
-      if not player.is_broken and player.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY:
-        ball.booom_remote_requested = True
+    if request_remote_skill(player, slot_idx, skill, ball):
       return
     _execute_fixed_skill(player, slot_idx, skill, ball)
     return

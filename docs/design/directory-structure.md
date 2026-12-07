@@ -90,6 +90,8 @@
 │        ├─ player_sim.py
 │        ├─ ball_physics.py
 │        ├─ skills.py
+│        ├─ abilities/
+│        │  └─ fixed_skills.py
 │        ├─ haste.py
 │        ├─ damage.py
 │        └─ cpu_ai.py
@@ -117,7 +119,7 @@
 | `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
 | `shared/simulation/player_sim.py` | Player状態と複数の更新・スキル関連処理 | Playerの状態更新と移動・状態効果などの独立した処理を分ける。Playerの公開APIは移行中維持する |
 | `shared/simulation/ball_physics.py` | Ball状態、物理、接触、城ダメージ等 | Ball状態と、物理ステップ・衝突・城へのダメージの境界を調べて分ける |
-| `shared/simulation/skills.py` | 複数キャラクターのスキル発動処理 | 共通発動判定と能力効果を分け、能力固有処理を `abilities/` に配置する候補とする |
+| `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
 | `shared/simulation/haste.py` | Haste固有効果 | 能力固有処理を置く配置の先行例とする。既存の呼び出し箇所を確認してから移動する |
 | `shared/simulation/damage.py` | ダメージ計算と表示用通知の関係 | ルール上のダメージ計算と、クライアント表示用ポップアップ通知を別の責務として保つ |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |

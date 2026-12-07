@@ -39,9 +39,10 @@
 
 ### Step 3：スキル処理を整理する
 
-- 共通の発動条件・使用枠・クールダウンと、能力固有の効果を分ける。
-- 既存の `haste.py` を能力固有処理の配置候補として評価する。
-- 新しいスキルの追加手順を `game-development-architecture.md` の手順に沿って確認できる状態にする。
+- 完了：共通の発動条件・使用枠・クールダウン・カードスキルを `simulation/skills.py` に置いた。
+- 完了：固定キャラクター固有の効果を `simulation/abilities/fixed_skills.py` に分けた。
+- 継続：Haste斬撃計算は既存の `haste.py` に維持し、能力効果をさらに分ける場合は独立した変更理由を確認する。
+- 新しいスキルの追加手順を `game-development-architecture.md` に沿って適用する。
 
 ### Step 4：Player、Ball、試合更新の境界を整理する
 

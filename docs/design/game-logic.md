@@ -38,7 +38,7 @@ MatchState
 | 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
 | Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
 | Ball実体と物理 | `shared/simulation/ball_physics.py` | ボール状態、サブステップ更新、接触処理を持つ |
-| スキル | `shared/simulation/skills.py`、`haste.py` | 共通スキル処理とHaste固有処理に分かれている |
+| スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Hasteの斬撃計算に分かれている |
 | ダメージ・勝敗・腐食補助 | `shared/simulation/damage.py` | 試合ロジックと表示用ポップアップ関連の関数を含む |
 | CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断を行う |
 | Snapshot状態モデル | `shared/model/` | Player/Ball同期状態の直列化ヘルパーとMatchStateコンテナを持つ。Player/Ballの実体クラスはsimulation側にある |

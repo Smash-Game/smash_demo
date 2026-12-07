@@ -56,7 +56,7 @@ src/smash_demo/
       player/                # 移動、状態更新、スタミナ等
       ball/                  # ボール状態と物理更新
       systems/               # 衝突、ダメージ、勝敗、試合進行
-      abilities/             # スキル効果の実行処理
+      abilities/             # スキル効果の実行処理（固定スキル効果を実装済み）
       cpu/                   # CPUの判断と行動意図
   client/
     app/                     # 起動、画面遷移、セッション組み立て
@@ -73,7 +73,7 @@ src/smash_demo/
   server/                    # server-architecture.mdに従う
 ```
 
-現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。`player_sim.py`、`ball_physics.py`、`skills.py`、`haste.py` は今後の分割候補だが、責務と依存を調査してから移す。
+現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。固定キャラクターのスキル効果は `shared/simulation/abilities/fixed_skills.py` にあり、発動条件、クールダウン、カードスキルは `shared/simulation/skills.py` が扱う。`player_sim.py` と `ball_physics.py` は今後の分割候補だが、責務と依存を調査してから移す。
 
 ## 5. ゲームルールと処理の境界
 
