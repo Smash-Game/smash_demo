@@ -5,7 +5,6 @@ import random
 from smash_demo.shared.rules.player import (
     BASE_ATK,
     BREAK_SPEED_MULTIPLIER,
-    CORROSION_FLASH_DURATION,
     HIT_COOLDOWN,
     MAX_HP,
     MAX_STAMINA,
@@ -39,6 +38,7 @@ from smash_demo.shared.simulation.player_stamina import (
     calculate_stamina_cost,
     consume_stamina,
 )
+from smash_demo.shared.simulation import player_health
 
 
 class Player:
@@ -149,49 +149,23 @@ class Player:
     self.health_limit[0] = max(0.0, min(MAX_HP, value))
 
   def apply_corrosion(self, amount, flash=False):
-    if amount <= 0 or self.max_hp <= 0:
-      return
-    self.max_hp = self.max_hp - amount
-    self.hp = min(self.hp, self.max_hp)
-    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
-    if overflow:
-      self.absorb_damage(overflow)
-    if flash:
-      self.corrosion_flash = CORROSION_FLASH_DURATION
+    return player_health.apply_corrosion(self, amount, flash)
 
   @property
   def shield_amount(self):
-    return sum(shield["amount"] for shield in self.shields)
+    return player_health.shield_amount(self)
 
   def update_shields(self, dt):
-    for shield in self.shields:
-      shield["remaining"] -= dt
-    self.shields[:] = [
-        shield for shield in self.shields
-        if shield["remaining"] > 0 and shield["amount"] > 0
-    ]
+    return player_health.update_shields(self, dt)
 
   def absorb_damage(self, damage):
-    for shield in self.shields:
-      absorbed = min(damage, shield["amount"])
-      shield["amount"] -= absorbed
-      damage -= absorbed
-      if damage <= 0:
-        break
-    self.shields[:] = [shield for shield in self.shields if shield["amount"] > 0]
-    return damage
+    return player_health.absorb_damage(self, damage)
 
   def restore_hp(self, amount):
-    self.hp = min(self.max_hp, self.hp + max(0.0, amount))
-    overflow = max(0.0, self.hp + self.shield_amount - self.max_hp)
-    if overflow:
-      self.absorb_damage(overflow)
+    return player_health.restore_hp(self, amount)
 
   def add_shield(self, amount, duration):
-    capacity = max(0.0, self.max_hp - self.hp - self.shield_amount)
-    amount = min(max(0.0, amount), capacity)
-    if amount > 0:
-      self.shields.append({"amount": amount, "remaining": duration})
+    return player_health.add_shield(self, amount, duration)
 
   @property
   def is_broken(self):

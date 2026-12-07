@@ -91,6 +91,7 @@
 │        ├─ player_movement.py
 │        ├─ player_timers.py
 │        ├─ player_stamina.py
+│        ├─ player_health.py
 │        ├─ ball_physics.py
 │        ├─ ball_tick.py
 │        ├─ ball_motion.py
@@ -127,7 +128,7 @@
 | `shared/rules/field.py`、`player.py`、`ball.py` | フィールド、Player、Ballの基礎値と物理値 | 所有責務ごとの定義モジュールとして使用する |
 | `shared/rules/skills.py`、`modes.py` | スキル定義とモード固有値 | キャラクター・モード追加時は、既存定義の再利用可否を確認して追加する |
 | `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
-| `shared/simulation/player_sim.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py` | Player状態・入力意図、移動適用、時間効果、スタミナとBreak | 移動・タイマー・スタミナ処理は専用モジュールへ分離済み。Playerの公開メソッドは委譲口として維持する |
+| `shared/simulation/player_sim.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py`、`player_health.py` | Player状態・入力意図、移動適用、時間効果、スタミナとBreak、HPとシールド | 移動・タイマー・スタミナ・HP処理は専用モジュールへ分離済み。Playerの公開メソッドは委譲口として維持する |
 | `shared/simulation/ball_physics.py`、`ball_tick.py`、`ball_motion.py`、`ball_timers.py`、`ball_boundaries.py`、`zone_corrosion.py`、`collision.py` | Ball状態、tick準備、移動計算、時間効果、境界、腐食、Player接触 | tick準備は `ball_tick.py`、移動計算は `ball_motion.py`、一時表示とクールダウンは `ball_timers.py`、境界は `ball_boundaries.py`、腐食は `zone_corrosion.py`、Player接触は `collision.py` に分離済み |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通発動・クールダウン・カード処理と個別効果 | 固定スキル発動は `fixed_skills.py`、Booom爆発の適用は `booom.py` に分けている |
 | `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |

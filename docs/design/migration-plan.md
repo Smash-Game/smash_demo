@@ -54,6 +54,7 @@
 - 完了：Playerのノックバック・ダッシュ・移動・フィールド制限を `player_movement.py` に分離した。`Player.update()` は入力意図を決めてから委譲し、公開APIと処理順を維持する。
 - 完了：シールド、強化、回復、クールダウン、Booomタイマーの進行を `player_timers.py` に分離した。`Player.update()` は同じ処理順でタイマー更新結果を受け取り、後続のCPU判断・スタミナ回復・移動へ渡す。
 - 完了：スタミナ消費・回復、Break処理、Ball接触時のSP加算を `player_stamina.py` に分離した。既存の `Player.stamina_cost()` と `consume_stamina()` は委譲口として維持する。
+- 完了：HP・シールド・腐食による最大HP変化を `player_health.py` に分離した。既存の `Player` プロパティとメソッドは公開口として維持する。
 - 完了：Hasteブースト距離、斬撃移動、接触、反射・ステアリング適用を `haste.py` にまとめた。`Ball._step_haste_slashes()` は既存テストの差し替え点を保ちながら委譲する。
 - 完了：左右の城側境界反射、攻撃者選択、城ダメージ、Ball効果の解除を `ball_boundaries.py` に分離した。`Ball.update()` は従来のサブステップ順で境界応答を呼び出す。
 - 完了：上下壁反射も `ball_boundaries.py` に移した。上下反射はPlayer接触前、左右境界応答はPlayer接触後というサブステップ順を維持した。
