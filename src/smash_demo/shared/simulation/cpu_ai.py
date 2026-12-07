@@ -166,6 +166,37 @@ def compute_doubles_cpu_move(player, ball) -> tuple[float, float]:
   return (0.0 if abs(dx) < 10 else dx, 0.0 if abs(dy) < 10 else dy)
 
 
+def conserve_stamina(player, ball, dx, dy):
+  """Bias CPU movement away from an incoming Ball at low stamina."""
+  if player.cpu_level < 3 or player.stamina >= MAX_STAMINA * 0.5:
+    return dx, dy
+  moving_away = ball.vx > 0 if player.side == 1 else ball.vx < 0
+  if not moving_away:
+    return dx, dy
+  away_x, away_y = player.x - ball.x, player.y - ball.y
+  distance = math.hypot(away_x, away_y)
+  buffer = (15.0 if player.cpu_level == 3 else 45.0) * player.scale
+  if distance >= player.radius + ball.radius + buffer:
+    return dx, dy
+  if distance == 0:
+    away_x, away_y, distance = (-1.0 if player.side == 1 else 1.0), 0.0, 1.0
+  nx, ny = away_x / distance, away_y / distance
+  length = math.hypot(dx, dy)
+  if length > 1.0:
+    dx, dy = dx / length, dy / length
+  inward = dx * nx + dy * ny
+  if inward < 0:
+    dx -= inward * nx
+    dy -= inward * ny
+  if distance < player.radius + ball.radius:
+    retreat = 0.2 if player.cpu_level == 3 else 0.35
+    outward = dx * nx + dy * ny
+    if outward < retreat:
+      dx += (retreat - outward) * nx
+      dy += (retreat - outward) * ny
+  return dx, dy
+
+
 def update_cpu_skills(player, dt: float, ball) -> None:
   if player.doubles:
     update_doubles_cpu_skills(player, dt, ball)

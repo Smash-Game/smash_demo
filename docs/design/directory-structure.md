@@ -135,7 +135,7 @@
 | `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通発動・クールダウン・カード処理と個別効果 | 固定スキル発動は `fixed_skills.py`、Booom爆発の適用は `booom.py` に分けている |
 | `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |
 | `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
-| `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
+| `shared/simulation/cpu_ai.py` | CPUの行動意図、陣形、スキル、低スタミナ時の回避 | CPU固有の判断を集約し、Player側の既存メソッドは委譲口として維持する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |
 | `client/presentation/menu_renderer.py`、`client/presentation/ui/` | `menu_renderer.py` がルーターと互換入口を持ち、描画は共通部品、メインメニュー、ロビー、システムオーバーレイへ分割済み | 各グループ内で独立した変更理由が出た場合に限り、さらに画面別へ分ける |
 | `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |

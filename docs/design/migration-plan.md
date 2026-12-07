@@ -57,6 +57,7 @@
 - 完了：HP・シールド・腐食による最大HP変化を `player_health.py` に分離した。既存の `Player` プロパティとメソッドは公開口として維持する。
 - 完了：攻撃力、魔力、実効移動速度の派生計算を `player_stats.py` に分離した。既存の `Player.current_atk`、`current_mag`、`current_speed` プロパティを維持する。
 - 完了：CPU、キー、スティック、移動オーバーライドから移動意図を作る処理を `player_control.py` に分離した。`Player.update()` の呼び出し形式と、状態更新・スタミナ回復後に意図を決める順序を維持した。
+- 完了：低スタミナ時のCPU回避移動を `cpu_ai.py` に集約し、`Player._cpu_conserve_stamina()` は委譲口として維持した。
 - 完了：Hasteブースト距離、斬撃移動、接触、反射・ステアリング適用を `haste.py` にまとめた。`Ball._step_haste_slashes()` は既存テストの差し替え点を保ちながら委譲する。
 - 完了：左右の城側境界反射、攻撃者選択、城ダメージ、Ball効果の解除を `ball_boundaries.py` に分離した。`Ball.update()` は従来のサブステップ順で境界応答を呼び出す。
 - 完了：上下壁反射も `ball_boundaries.py` に移した。上下反射はPlayer接触前、左右境界応答はPlayer接触後というサブステップ順を維持した。

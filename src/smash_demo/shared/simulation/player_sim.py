@@ -1,5 +1,4 @@
 """Player状態、タイマー、入力意図、スキル、スタミナ/Break処理。"""
-import math
 
 from smash_demo.shared.rules.player import (
     HIT_COOLDOWN,
@@ -16,6 +15,7 @@ from smash_demo.shared.rules.skills import (
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.cpu_ai import (
+    conserve_stamina,
     compute_cpu_move,
     compute_doubles_cpu_move,
     formation_score,
@@ -206,33 +206,7 @@ class Player:
     return compute_cpu_move(self, ball)
 
   def _cpu_conserve_stamina(self, ball, dx, dy):
-    if self.cpu_level < 3 or self.stamina >= MAX_STAMINA * 0.5:
-      return dx, dy
-    moving_away = ball.vx > 0 if self.side == 1 else ball.vx < 0
-    if not moving_away:
-      return dx, dy
-    away_x, away_y = self.x - ball.x, self.y - ball.y
-    distance = math.hypot(away_x, away_y)
-    buffer = (15.0 if self.cpu_level == 3 else 45.0) * self.scale
-    if distance >= self.radius + ball.radius + buffer:
-      return dx, dy
-    if distance == 0:
-      away_x, away_y, distance = (-1.0 if self.side == 1 else 1.0), 0.0, 1.0
-    nx, ny = away_x / distance, away_y / distance
-    length = math.hypot(dx, dy)
-    if length > 1.0:
-      dx, dy = dx / length, dy / length
-    inward = dx * nx + dy * ny
-    if inward < 0:
-      dx -= inward * nx
-      dy -= inward * ny
-    if distance < self.radius + ball.radius:
-      retreat = 0.2 if self.cpu_level == 3 else 0.35
-      outward = dx * nx + dy * ny
-      if outward < retreat:
-        dx += (retreat - outward) * nx
-        dy += (retreat - outward) * ny
-    return dx, dy
+    return conserve_stamina(self, ball, dx, dy)
 
   def _formation_score(self, ball):
     return formation_score(self, ball)
