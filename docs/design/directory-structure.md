@@ -46,8 +46,13 @@
 │  │  └─ presentation/
 │  │     ├─ field_renderer.py
 │  │     ├─ hud_renderer.py
-│  │     ├─ menu_renderer.py
-│  │     └─ theme.py
+│  │     ├─ menu_renderer.py         # 画面状態から描画先を選ぶ互換ルーター
+│  │     ├─ theme.py
+│  │     └─ ui/
+│  │        ├─ menu_common.py        # 共通描画部品、遊び方パネル
+│  │        ├─ main_menu.py          # 名前、タイトル、編成画面
+│  │        ├─ lobby.py              # ルーム・ロビー画面
+│  │        └─ system_overlays.py    # ヘルプ、設定、ポーズ、結果
 │  ├─ server/
 │  │  ├─ app/
 │  │  │  ├─ cli.py
@@ -110,7 +115,7 @@
 | `shared/simulation/damage.py` | ダメージ計算と表示用通知の関係 | ルール上のダメージ計算と、クライアント表示用ポップアップ通知を別の責務として保つ |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |
-| `client/presentation/menu_renderer.py` | 多数のメニュー画面とオーバーレイ描画 | 画面単位またはUI部品単位の描画責務へ分ける。画面状態遷移は含めない |
+| `client/presentation/menu_renderer.py`、`client/presentation/ui/` | `menu_renderer.py` がルーターと互換入口を持ち、描画は共通部品、メインメニュー、ロビー、システムオーバーレイへ分割済み | 各グループ内で独立した変更理由が出た場合に限り、さらに画面別へ分ける |
 | `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |
 | `client/app/match_session.py` | ローカル・オンライン試合セッションの接続 | ローカル試合、オンライン試合、共通試合ループの変更理由を調査してから分ける |
 | `server/app/game_server.py` | サーバー起動後のオーケストレーション | サーバー設計書に従う。クライアント構造変更とは別の移行単位として扱う |

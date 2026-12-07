@@ -71,7 +71,7 @@ src/smash_demo/
   server/                    # server-architecture.mdに従う
 ```
 
-現行の `client/app/scenes/` では、画面操作、キーボード、コントローラーの処理を分け、`screen_handlers.py` は互換ファサードとして残している。`player_sim.py`、`ball_physics.py`、`skills.py`、`haste.py`、`menu_renderer.py` は今後の分割候補だが、責務と依存を調査してから移す。ファイル名や配置を先に合わせるのではなく、変更理由を確認する。
+現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。`player_sim.py`、`ball_physics.py`、`skills.py`、`haste.py` は今後の分割候補だが、責務と依存を調査してから移す。
 
 ## 5. ゲームルールと処理の境界
 
