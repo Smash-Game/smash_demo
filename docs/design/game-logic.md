@@ -56,9 +56,10 @@ MatchState
 | ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |
 | CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断と低スタミナ時のBall回避を行う |
 | Snapshot状態モデル | `shared/model/` | Player/Ball同期状態の直列化ヘルパーとMatchStateコンテナを持つ。Player/Ballの実体クラスはsimulation側にある |
+| 試合エンティティ生成 | `client/app/match_factory.py` | モード設定からPlayer、Ball、フィールド形状を構成する |
 | オンライン試合更新 | `server/match/match_manager.py` | 共有Player/Ballを使い、サーバー入力を適用する |
 | ローカル試合更新 | `client/app/local_match.py` | ローカルPlayer/Ballの更新と勝敗状態の反映を行う |
-| オンライン試合セッション | `client/app/match_session.py` | オンライン接続の開始・終了・Snapshot反映を扱う。旧import向けにローカル更新関数も再公開する |
+| オンライン試合セッション | `client/app/match_session.py` | オンライン接続の開始・終了・Snapshot反映を扱う。旧import向けに生成・ローカル更新関数も再公開する |
 
 キャラクターやスキルの定義を独立したデータモデルとして扱うこと、各Simulationをさらに分けることは今後の整理候補である。
 

@@ -28,6 +28,7 @@
 │  │  │  ├─ runner.py
 │  │  │  ├─ state.py
 │  │  │  ├─ local_match.py
+│  │  │  ├─ match_factory.py
 │  │  │  ├─ match_session.py
 │  │  │  ├─ screen_handlers.py       # 互換ファサード
 │  │  │  └─ scenes/
@@ -143,7 +144,8 @@
 | `client/presentation/menu_renderer.py`、`client/presentation/ui/` | `menu_renderer.py` がルーターと互換入口を持ち、描画は共通部品、メインメニュー、ロビー、システムオーバーレイへ分割済み | 各グループ内で独立した変更理由が出た場合に限り、さらに画面別へ分ける |
 | `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |
 | `client/app/local_match.py` | ローカル対戦の1フレーム更新、勝敗反映 | `runner.py` から呼び出す。共有Player/Ball更新後のローカル試合状態を管理する |
-| `client/app/match_session.py` | 試合エンティティ生成とオンラインセッションの開始・終了・更新 | 既存import向けに `step_local_match` を再公開しつつ、ローカル更新本体は `local_match.py` に委譲する |
+| `client/app/match_factory.py` | ローカル・オンライン試合で使うPlayer/Ballとフィールド形状の生成 | 試合モード設定から初期エンティティを構成する |
+| `client/app/match_session.py` | オンラインセッションの開始・終了・更新 | 既存import向けに `create_match_entities` と `step_local_match` を再公開する |
 | `client/input/key_config.py` | キーボードとコントローラーのスキル割当設定 | `client.input` パッケージから公開する。ルートの `key_config.py` は旧import向けに再公開する |
 | `server/app/game_server.py` | サーバー起動後のオーケストレーション | サーバー設計書に従う。クライアント構造変更とは別の移行単位として扱う |
 | ルート互換ファイル | 既存起動・import API | パッケージ実装への薄い委譲口として維持し、参照がなくなった場合のみ整理を検討する |

@@ -3,13 +3,13 @@ import random
 import time
 
 from smash_demo.client.app.match_session import (
-    create_match_entities,
     cycle_lobby_role,
     leave_online_session,
     start_lobby_match,
     start_online_session,
     submit_online_team,
 )
+from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.state import (
     current_online_gameover_choices,
     cycle_doubles_roles,

@@ -56,7 +56,7 @@ Server UDP ──> Server App ──> Room / Match / Snapshot
 ### 4.1 ローカル対戦
 
 1. `client/app/runner.py` がpygameと画面ループを起動する。
-2. `client/input/` と `client/app/screen_handlers.py` が入力に応じて画面・試合状態を更新する。
+2. `client/input/` と `client/app/scenes/` が入力を画面操作へ変換し、`client/app/match_factory.py` が試合用エンティティを生成する。
 3. `client/app/local_match.py` がローカル試合のPlayer、Ball、CPUを進行させる。`match_session.py` はオンラインセッションを扱う。
 4. `shared/simulation/` のPlayer、Ball、スキル等を使って状態を更新する。
 5. `client/presentation/` が状態を描画する。

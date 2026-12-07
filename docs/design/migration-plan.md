@@ -68,7 +68,8 @@
 - 完了：速度正規化、曲線スピン適用、速度とPlayer移動量に基づくサブステップ数を `ball_motion.py` に分離した。衝突・境界処理との順序は `Ball.update()` に維持した。
 - 完了：ポップアップ寿命、Booom爆発表示時間、城ダメージクールダウンの進行を `ball_timers.py` にまとめた。tick単位とサブステップ単位それぞれの既存更新位置を保った。
 - 完了：ローカル対戦の1フレーム更新を `client/app/local_match.py` に分離した。既存import向けの `match_session.step_local_match` を再公開し、オンラインセッション管理との責務境界を明確にした。
-- 次の候補：Player/Ball更新の残る初期化・時間進行を確認する。公開APIとサブステップ順を保ち、独立性のあるまとまりから移す。
+- 完了：試合モード別のPlayer/Ball生成を `client/app/match_factory.py` に分離した。画面とrunnerから直接呼び出し、`match_session.create_match_entities` は互換再公開として維持する。
+- 次の候補：Player/Ball更新の調整役に残る処理を再確認する。独立した責務がなければ、処理順を担う既存の調整役として維持する。
 - サーバーとローカル対戦の両方が同じ共有ルールを使う経路を維持する。
 
 ### Step 5：互換ファサードの利用状況を確認する

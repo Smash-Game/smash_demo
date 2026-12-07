@@ -2,10 +2,10 @@
 import random
 
 from smash_demo.client.app.match_session import (
-    create_match_entities,
     leave_online_session,
     start_lobby_match,
 )
+from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.state import (
     current_online_gameover_choices,
     online_roster_has_matchup,
