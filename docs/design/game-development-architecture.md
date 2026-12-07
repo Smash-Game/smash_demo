@@ -71,7 +71,7 @@ src/smash_demo/
   server/                    # server-architecture.mdに従う
 ```
 
-現行の `player_sim.py`、`ball_physics.py`、`skills.py`、`haste.py`、`screen_handlers.py`、`menu_renderer.py` は、役割を調査してから上記の責務へ分割する。ファイル名や配置を先に合わせるのではなく、依存関係と変更理由を確認してから移す。
+現行の `client/app/scenes/` では、画面操作、キーボード、コントローラーの処理を分け、`screen_handlers.py` は互換ファサードとして残している。`player_sim.py`、`ball_physics.py`、`skills.py`、`haste.py`、`menu_renderer.py` は今後の分割候補だが、責務と依存を調査してから移す。ファイル名や配置を先に合わせるのではなく、変更理由を確認する。
 
 ## 5. ゲームルールと処理の境界
 

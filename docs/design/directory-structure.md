@@ -28,7 +28,11 @@
 │  │  │  ├─ runner.py
 │  │  │  ├─ state.py
 │  │  │  ├─ match_session.py
-│  │  │  └─ screen_handlers.py
+│  │  │  ├─ screen_handlers.py       # 互換ファサード
+│  │  │  └─ scenes/
+│  │  │     ├─ actions.py            # 画面遷移・メニュー・ポーズ・結果操作
+│  │  │     ├─ keyboard.py           # キーボードイベント処理
+│  │  │     └─ controller.py         # コントローラーイベント処理
 │  │  ├─ input/
 │  │  │  ├─ controller.py
 │  │  │  ├─ local_input.py
@@ -105,7 +109,7 @@
 | `shared/simulation/haste.py` | Haste固有効果 | 能力固有処理を置く配置の先行例とする。既存の呼び出し箇所を確認してから移動する |
 | `shared/simulation/damage.py` | ダメージ計算と表示用通知の関係 | ルール上のダメージ計算と、クライアント表示用ポップアップ通知を別の責務として保つ |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
-| `client/app/screen_handlers.py` | メニュー、編成、ポーズ、試合結果等の入力と遷移 | タイトル、セットアップ、ロビー、ポーズ、結果など画面単位でハンドラーを分ける候補。共通遷移は共有する |
+| `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |
 | `client/presentation/menu_renderer.py` | 多数のメニュー画面とオーバーレイ描画 | 画面単位またはUI部品単位の描画責務へ分ける。画面状態遷移は含めない |
 | `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |
 | `client/app/match_session.py` | ローカル・オンライン試合セッションの接続 | ローカル試合、オンライン試合、共通試合ループの変更理由を調査してから分ける |
