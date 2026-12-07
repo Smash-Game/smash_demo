@@ -48,6 +48,31 @@ class BooomTests(unittest.TestCase):
     self.assertIsNone(self.ball.booom_blast)
     self.assertGreater(self.ball.vy, 0)
 
+  def test_player_contact_waits_until_ball_is_actually_hit(self):
+    self.target.vx = -1000
+    self.ball.x, self.ball.y = self.target.x - 54, self.target.y
+    self.ball.vx, self.ball.vy = 290, 0
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertEqual(self.ball.booom_owner, 1)
+    self.assertEqual(self.target.booom_flinch_timer, 0)
+    self.assertGreater(self.ball.vx, 0)
+
+    self.ball.aura_timers[self.target.pid] = game.AURA_CONTACT_DELAY
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertIsNone(self.ball.booom_owner)
+    self.assertGreater(self.target.booom_flinch_timer, 0)
+    self.assertLess(self.ball.vx, 0)
+
+  def test_broken_players_core_can_still_detonate_on_reflection(self):
+    self.target.break_timer = 1
+    self.ball.x, self.ball.y = self.target.x - 40, self.target.y
+    self.ball.vx, self.ball.vy = 290, 0
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
+    self.ball.update(0.001, self.attacker, self.target)
+    self.assertIsNone(self.ball.booom_owner)
+    self.assertLess(self.ball.vx, 0)
+
   def test_enemy_castle_still_detonates_bomb(self):
     self.ball.x, self.ball.y = game.FIELD_RIGHT - self.ball.radius - 1, 350
     self.ball.vx, self.ball.vy = 290, 0

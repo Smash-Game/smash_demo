@@ -1034,7 +1034,7 @@ async def main():
     elif menu_stage == "cpu_team":
       choices = ("おすすめ構成", "CPUカスタム") if use_jp else ("Recommended team", "Customize CPU")
     else:
-      choices = tuple(f"{('基礎1', '基礎2', '特殊')[i] if use_jp else ('Basic 1', 'Basic 2', 'Special')[i]}:  < {skill} >" for i, skill in enumerate(cpu_team)) + (("決定" if use_jp else "Confirm"),)
+      choices = tuple(f"{('サブ1', 'サブ2', 'メイン')[i] if use_jp else ('Sub 1', 'Sub 2', 'Main')[i]}:  < {skill} >" for i, skill in enumerate(cpu_team)) + (("決定" if use_jp else "Confirm"),)
     return choices
 
   def proceed_to_setup():
@@ -1985,7 +1985,8 @@ async def main():
 
     b_pos = (int(ball.x), int(ball.y))
     if ball.haste_strength() > 0:
-      pygame.draw.circle(screen, SKILL_COLORS["Haste"], b_pos, ball.radius + 9, 3)
+      haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
+      pygame.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
     draw_power_ball_effect(
         screen, ball, (p1, p2, *extra_players), match_elapsed)
     if ball.curve_rate:
@@ -2195,7 +2196,7 @@ async def main():
 
         if p.fixed_team and i < 3:
           role = font_s.render(
-              "SPECIAL" if i == 2 else f"BASIC {p.basic_uses_label(i)}", True, BLACK)
+              "MAIN" if i == 2 else f"SUB {p.basic_uses_label(i)}", True, BLACK)
           screen.blit(role, (x + 8, y + 59))
         if sk == "Smash Ball":
           for stock in range(online_stock_limit if online_client is not None else MAX_SMASH_STOCK):
@@ -2230,7 +2231,7 @@ async def main():
               skill, GRAY), rect, border_radius=5)
           pygame.draw.rect(screen, WHITE, rect, 2, border_radius=5)
           text_color = BLACK
-          role_text = "SPECIAL" if index == 2 else f"BASIC {player.basic_uses_label(index)}"
+          role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"
           top = (f"[{keys[index]}] " if player.control_id else "") + role_text
           key = font_s.render(top, True, text_color)
           screen.blit(key, (rect.x + 4, rect.y + 2))
@@ -2496,8 +2497,8 @@ async def main():
       heading = "固定スキル編成" if use_jp else "FIXED SKILL TEAM"
       heading_txt = font_l.render(heading, True, WHITE)
       screen.blit(heading_txt, heading_txt.get_rect(center=(CENTER_X, 100)))
-      roles = ("基礎1 / 左ボタン", "基礎2 / 上ボタン", "特殊 / 右ボタン") if use_jp else (
-          "BASIC 1 / LEFT", "BASIC 2 / TOP", "SPECIAL / RIGHT")
+      roles = ("サブ1 / 左ボタン", "サブ2 / 上ボタン", "メイン / 右ボタン") if use_jp else (
+          "SUB 1 / LEFT", "SUB 2 / TOP", "MAIN / RIGHT")
       descriptions = {
           "Power": (f"ATK +{BASIC_POWER_ATK_BONUS} / 4s", f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s"),
           "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
@@ -2572,14 +2573,14 @@ async def main():
         screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
       elif p2_is_cpu and not online_mode:
         cpu_label = font_s.render(
-            f"CPU Lv{cpu_level}: {cpu_team[0]} / {cpu_team[1]} / {cpu_team[2]} (SPECIAL)", True, CYAN)
+            f"CPU Lv{cpu_level}: {cpu_team[0]} / {cpu_team[1]} / {cpu_team[2]} ({'メイン' if use_jp else 'MAIN'})", True, CYAN)
         screen.blit(cpu_label, cpu_label.get_rect(center=(CENTER_X, 590)))
       elif not online_mode:
         keyboard_hint = "キーボード: 1P WASD・1 / 2P IJKL・7　1台操作: 左ボタンで切替" if use_jp else "Keyboard: 1P WASD / 1, 2P IJKL / 7   One pad: X switches player"
         keyboard_text = font_s.render(keyboard_hint, True, WHITE)
         screen.blit(keyboard_text, keyboard_text.get_rect(
             center=(CENTER_X, 590)))
-      cooldown_hint = "基礎スキルはクールタイムを共有" if use_jp else "Basic skills share a cooldown"
+      cooldown_hint = "サブスキルはクールタイムを共有" if use_jp else "Sub skills share a cooldown"
       cooldown_text = font_s.render(cooldown_hint, True, YELLOW)
       screen.blit(cooldown_text, cooldown_text.get_rect(center=(CENTER_X, 620)))
 

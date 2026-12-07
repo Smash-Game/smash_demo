@@ -100,10 +100,10 @@ HASTE_SLASH_CURVE = 41.25
 HASTE_SLASH_CENTER_PEAK = 0.2
 HASTE_SLASH_INITIAL_SIZE = 0.3
 HASTE_SLASH_GROWTH_TIME = 0.4 / 6.0
-HASTE_SLASH_END_STRENGTH = 2.0 / 3.0
-HASTE_SLASH_ANGLE_RATIO = 30.0 / 180.0
-HASTE_SLASH_MIN_STEER_STRENGTH = 0.8
-HASTE_SPEED_BONUS = 6.8
+HASTE_SLASH_END_STRENGTH = 0.4
+HASTE_SLASH_PERFECT_WINDOW = 0.015
+HASTE_SLASH_MAX_LAUNCH_ANGLE = math.radians(15.0)
+HASTE_SPEED_BONUS = 6.0
 HASTE_DAMAGE_BONUS = 2.24
 HASTE_BOOST_DISTANCE = 650.0
 POWER_EXTRA_STAMINA_DMG = 5.0  # power状態中の相手がボールに触れたときの追加スタミナ減少
@@ -138,39 +138,19 @@ def haste_slash_size(remaining):
 
 
 def haste_slash_effect_factor(remaining):
-  remaining_fraction = max(0.0, min(1.0, remaining / HASTE_SLASH_LIFETIME))
+  decay_duration = HASTE_SLASH_LIFETIME - HASTE_SLASH_PERFECT_WINDOW
+  remaining_fraction = max(0.0, min(1.0, remaining / decay_duration))
   return HASTE_SLASH_END_STRENGTH + (1.0 - HASTE_SLASH_END_STRENGTH) * remaining_fraction
 
 
-def haste_steer_velocity(vx, vy, direction, strength):
+def haste_slash_launch_velocity(vx, vy, ball_y, slash_y, direction, scale=1.0):
+  """Aim toward the opposing castle according to the slash contact position."""
   speed = math.hypot(vx, vy)
   if speed == 0:
     return vx, vy
-  amount = max(0.0, min(1.0, strength))
-  if amount == 0:
-    return vx, vy
-  angle = math.atan2(vy, abs(vx))
-  angle *= 1.0 - (1.0 - HASTE_SLASH_ANGLE_RATIO) * amount
+  fraction = max(-1.0, min(1.0, (ball_y - slash_y) / (HASTE_SLASH_HALF_HEIGHT * scale)))
+  angle = HASTE_SLASH_MAX_LAUNCH_ANGLE * fraction
   return direction * speed * math.cos(angle), speed * math.sin(angle)
-
-
-def haste_slash_steer_strength(contact_strength):
-  # Contact strength ranges from 1 at the center to 0.25 at the edge.
-  edge_fraction = max(0.0, min(1.0, (1.0 - contact_strength) / 0.75))
-  return 1.0 - (1.0 - HASTE_SLASH_MIN_STEER_STRENGTH) * edge_fraction
-
-
-def haste_reflect_velocity(vx, vy, ball_y, slash_y, direction, scale=1.0):
-  """Reflect the ball against the local normal of the slash's curved edge."""
-  half_height = HASTE_SLASH_HALF_HEIGHT * scale
-  fraction = max(-1.0, min(1.0, (ball_y - slash_y) / half_height))
-  normal_x = HASTE_SLASH_HALF_HEIGHT
-  normal_y = 2.0 * direction * HASTE_SLASH_CURVE * fraction
-  normal_length = math.hypot(normal_x, normal_y)
-  normal_x /= normal_length
-  normal_y /= normal_length
-  inward = vx * normal_x + vy * normal_y
-  return vx - 2.0 * inward * normal_x, vy - 2.0 * inward * normal_y
 
 
 def haste_slash_contact(ball_x, ball_y, ball_radius, start_x, end_x, slash_y, direction, scale=1.0):
@@ -186,7 +166,7 @@ def haste_slash_contact(ball_x, ball_y, ball_radius, start_x, end_x, slash_y, di
     falloff = max(
         0.0, (fraction - HASTE_SLASH_CENTER_PEAK) /
         (1.0 - HASTE_SLASH_CENTER_PEAK))
-    return 1.0 - 0.75 * falloff
+    return 1.0 - 0.8 * falloff
   return 0.0
 
 
@@ -1074,9 +1054,8 @@ class Ball:
         if strength:
           effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
           self.apply_haste_slash(effect_strength, player.pid)
-          if self.vx * direction <= 0:
-            self.vx, self.vy = haste_reflect_velocity(self.vx, self.vy, self.y, slash_y, direction, slash_scale)
-          self.vx, self.vy = haste_steer_velocity(self.vx, self.vy, direction, haste_slash_steer_strength(strength))
+          self.vx, self.vy = haste_slash_launch_velocity(
+              self.vx, self.vy, self.y, slash_y, direction, slash_scale)
           self.spin_elapsed = 0.0
           adjust_haste_speed = True
           already_hit = True
@@ -1113,9 +1092,6 @@ class Ball:
           self.aura_timers[p.pid] = 0.0
           self.aura_locked[p.pid] = False
           continue
-
-        if self.booom_owner is not None and p.side != self.booom_side:
-          self.detonate_booom(players)
 
         p.stamina_regen_delay = STAMINA_REGEN_DELAY * \
             (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0) * (BOOOM_BASIC_REGEN_DELAY_MULTIPLIER if p.booom_debuff_timer > 0 else 1.0)
@@ -1155,6 +1131,10 @@ class Ball:
         if self.is_smashed and smash_player is not None and smash_player.side != p.side:
           extra_cost += SMASH_EXTRA_STAMINA_COST
         hit = not self.aura_locked[p.pid] and p.on_ball_hit(extra_cost)
+        inward = (self.vx - p.vx) * nx + (self.vy - p.vy) * ny
+        if (self.booom_owner is not None and p.side != self.booom_side
+            and (hit or (core_contact and inward < 0))):
+          self.detonate_booom(players)
         if hit:
           self.clear_smash()
           self.last_touch_pid = p.pid
@@ -1172,7 +1152,6 @@ class Ball:
               self.y = py + ny * (self.radius + p.radius + 0.01)
         if core_contact:
           # Reflect the inward relative velocity against the moving core.
-          inward = (self.vx - p.vx) * nx + (self.vy - p.vy) * ny
           if inward < 0:
             self.vx -= 2 * inward * nx
             self.vy -= 2 * inward * ny
@@ -1288,8 +1267,8 @@ __all__ = [
     name for name, value in globals().items()
     if name.isupper() or name in {
         "Ball", "Player", "set_match_geometry", "haste_slash_size",
-        "haste_slash_effect_factor", "haste_steer_velocity", "haste_slash_steer_strength",
-        "haste_reflect_velocity", "haste_slash_contact", "determine_winner",
+        "haste_slash_effect_factor", "haste_slash_launch_velocity",
+        "haste_slash_contact", "determine_winner",
         "damage_popup_style",
     }
 ]
