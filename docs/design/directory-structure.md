@@ -124,7 +124,7 @@
 | `shared/simulation/player_sim.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py` | Player状態・入力意図、移動適用、時間効果、スタミナとBreak | 移動・タイマー・スタミナ処理は専用モジュールへ分離済み。Playerの公開メソッドは委譲口として維持する |
 | `shared/simulation/ball_physics.py`、`collision.py` | Ball状態、サブステップ物理、Player接触応答 | 接触応答は `collision.py` に分離済み。壁反射・サブステップ進行は `ball_physics.py` が担当する |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/fixed_skills.py` | 共通発動・クールダウン・カード処理と固定キャラクター効果 | スキル追加時は共通条件と個別効果を分ける。効果群が独立して変更される場合にモジュール分割を検討する |
-| `shared/simulation/haste.py` | Haste固有効果 | 能力固有処理を置く配置の先行例とする。既存の呼び出し箇所を確認してから移動する |
+| `shared/simulation/haste.py` | Hasteの斬撃計算とサブステップ中の状態進行・ヒット適用 | BallのサブステップからHaste固有処理を呼び出す |
 | `shared/simulation/damage.py` | 城ダメージ計算と勝敗判定。ポップアップ数値イベントもBall状態へ記録 | 表示上の色・サイズは `client/presentation/hud_renderer.py` に置く |
 | `shared/simulation/cpu_ai.py` | CPUの判断と行動 | CPUの意図生成を共有シミュレーションから分け、ローカル対戦の制御機能として整理する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |

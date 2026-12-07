@@ -35,7 +35,6 @@ from smash_demo.shared.rules.skills import (
     BOOOM_STACK_EFFECT_RATIO,
     BOOOM_STAMINA_DAMAGE_PER_STACK,
     HASTE_BOOST_DISTANCE,
-    HASTE_SLASH_SPEED,
     HASTE_SPEED_BONUS,
 )
 
@@ -43,6 +42,7 @@ from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
 from smash_demo.shared.simulation.haste import (
+    advance_haste_slashes,
     haste_reflect_velocity,
     haste_slash_contact,
     haste_slash_effect_factor,
@@ -204,45 +204,13 @@ class Ball:
     )
 
   def _step_haste_slashes(self, players, step_dt: float) -> bool:
-    adjust_haste_speed = bool(self.haste_boost)
-    if self.haste_boost:
-      self.haste_distance += math.hypot(self.vx, self.vy) * step_dt
-      if self.haste_distance >= HASTE_BOOST_DISTANCE * self.scale:
-        self.haste_boost = 0.0
-    for player in players:
-      if player.haste_slash is None:
-        continue
-      slash_x, slash_y, remaining = player.haste_slash[:3]
-      already_hit = len(player.haste_slash) > 3 and player.haste_slash[3]
-      active_dt = min(step_dt, remaining)
-      direction = 1 if player.side == 1 else -1
-      next_x = slash_x + direction * HASTE_SLASH_SPEED * player.scale * active_dt
-      slash_scale = player.scale * haste_slash_size(remaining - active_dt)
-      strength = (
-          0.0
-          if already_hit
-          else haste_slash_contact(
-              self.x, self.y, self.radius, slash_x, next_x, slash_y, direction, slash_scale
-          )
-      )
-      if strength:
-        effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
-        self.apply_haste_slash(effect_strength, player.pid)
-        if self.vx * direction <= 0:
-          self.vx, self.vy = haste_reflect_velocity(
-              self.vx, self.vy, self.y, slash_y, direction, slash_scale
-          )
-        self.vx, self.vy = haste_steer_velocity(
-            self.vx, self.vy, direction, haste_slash_steer_strength(strength)
-        )
-        self.spin_elapsed = 0.0
-        adjust_haste_speed = True
-        already_hit = True
-      remaining -= active_dt
-      player.haste_slash = (
-          [next_x, slash_y, remaining, already_hit] if remaining > 0 else None
-      )
-    return adjust_haste_speed
+    return advance_haste_slashes(
+        self,
+        players,
+        step_dt,
+        reflect_velocity=haste_reflect_velocity,
+        steer_velocity=haste_steer_velocity,
+    )
 
   def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float) -> None:
     collide_player(self, p, players, step, dt, step_dt)

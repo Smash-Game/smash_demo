@@ -42,7 +42,7 @@ MatchState
 | Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、Ball接触時のSP加算を行う |
 | Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態、サブステップ進行、スピン、壁反射を持つ |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
-| スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Hasteの斬撃計算に分かれている |
+| スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Haste斬撃の計算とサブステップ中のヒット適用に分かれている |
 | 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |
 | ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |
 | CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断を行う |

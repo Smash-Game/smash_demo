@@ -1,7 +1,8 @@
-"""Haste スキルの斬撃サイズ・寿命減衰・曲面反射・ステアリング計算。"""
+"""Haste斬撃の状態進行、接触、曲面反射、ステアリング計算。"""
 import math
 
 from smash_demo.shared.rules.skills import (
+    HASTE_BOOST_DISTANCE,
     HASTE_SLASH_ANGLE_RATIO,
     HASTE_SLASH_CENTER_PEAK,
     HASTE_SLASH_CURVE,
@@ -12,6 +13,7 @@ from smash_demo.shared.rules.skills import (
     HASTE_SLASH_LIFETIME,
     HASTE_SLASH_MIN_STEER_STRENGTH,
     HASTE_SLASH_TIP_OFFSET,
+    HASTE_SLASH_SPEED,
 )
 
 
@@ -90,3 +92,64 @@ def haste_slash_contact(
     )
     return 1.0 - 0.75 * falloff
   return 0.0
+
+
+def advance_haste_slashes(
+    ball,
+    players,
+    step_dt: float,
+    reflect_velocity=None,
+    steer_velocity=None,
+) -> bool:
+  """Advance Haste slash state and apply any hit during one Ball substep."""
+  if reflect_velocity is None:
+    reflect_velocity = haste_reflect_velocity
+  if steer_velocity is None:
+    steer_velocity = haste_steer_velocity
+
+  adjust_haste_speed = bool(ball.haste_boost)
+  if ball.haste_boost:
+    ball.haste_distance += math.hypot(ball.vx, ball.vy) * step_dt
+    if ball.haste_distance >= HASTE_BOOST_DISTANCE * ball.scale:
+      ball.haste_boost = 0.0
+  for player in players:
+    if player.haste_slash is None:
+      continue
+    slash_x, slash_y, remaining = player.haste_slash[:3]
+    already_hit = len(player.haste_slash) > 3 and player.haste_slash[3]
+    active_dt = min(step_dt, remaining)
+    direction = 1 if player.side == 1 else -1
+    next_x = slash_x + direction * HASTE_SLASH_SPEED * player.scale * active_dt
+    slash_scale = player.scale * haste_slash_size(remaining - active_dt)
+    strength = (
+        0.0
+        if already_hit
+        else haste_slash_contact(
+            ball.x,
+            ball.y,
+            ball.radius,
+            slash_x,
+            next_x,
+            slash_y,
+            direction,
+            slash_scale,
+        )
+    )
+    if strength:
+      effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
+      ball.apply_haste_slash(effect_strength, player.pid)
+      if ball.vx * direction <= 0:
+        ball.vx, ball.vy = reflect_velocity(
+            ball.vx, ball.vy, ball.y, slash_y, direction, slash_scale
+        )
+      ball.vx, ball.vy = steer_velocity(
+          ball.vx, ball.vy, direction, haste_slash_steer_strength(strength)
+      )
+      ball.spin_elapsed = 0.0
+      adjust_haste_speed = True
+      already_hit = True
+    remaining -= active_dt
+    player.haste_slash = (
+        [next_x, slash_y, remaining, already_hit] if remaining > 0 else None
+    )
+  return adjust_haste_speed
