@@ -39,7 +39,10 @@ from smash_demo.shared.rules.skills import (
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
-from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary
+from smash_demo.shared.simulation.ball_boundaries import (
+    resolve_horizontal_boundary,
+    resolve_vertical_boundary,
+)
 from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
 from smash_demo.shared.simulation.haste import (
@@ -217,7 +220,6 @@ class Ball:
     collide_player(self, p, players, step, dt, step_dt)
 
   def update(self, dt, p1, p2, extra_players=()):
-    geom = self.geometry
     self.advance_damage_popups(dt)
     self.elapsed += dt
     players = (p1, p2, *extra_players)
@@ -290,12 +292,7 @@ class Ball:
         self.vx *= adjusted / speed
         self.vy *= adjusted / speed
 
-      if self.y - self.radius <= geom.field_top:
-        self.y = geom.field_top + self.radius
-        self.vy = abs(self.vy)
-      elif self.y + self.radius >= geom.field_bottom:
-        self.y = geom.field_bottom - self.radius
-        self.vy = -abs(self.vy)
+      resolve_vertical_boundary(self)
 
       for p in players:
         self._collide_player(p, players, step, steps, dt, step_dt)

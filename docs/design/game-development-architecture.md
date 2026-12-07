@@ -73,7 +73,7 @@ src/smash_demo/
   server/                    # server-architecture.mdに従う
 ```
 
-現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。固定キャラクターのスキル効果は `shared/simulation/abilities/fixed_skills.py` にあり、発動条件、クールダウン、カードスキルは `shared/simulation/skills.py` が扱う。BallとPlayerの接触応答は `shared/simulation/collision.py`、城側境界応答は `ball_boundaries.py`、Haste斬撃処理は `haste.py`、Playerの移動、時間効果、スタミナ・Break処理は `player_movement.py`、`player_timers.py`、`player_stamina.py` に分離済み。残る更新処理は、呼び出し関係を確認しながら段階的に分ける。
+現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。固定キャラクターのスキル効果は `shared/simulation/abilities/fixed_skills.py` にあり、発動条件、クールダウン、カードスキルは `shared/simulation/skills.py` が扱う。BallとPlayerの接触応答は `shared/simulation/collision.py`、全フィールド境界応答は `ball_boundaries.py`、Haste斬撃処理は `haste.py`、Playerの移動、時間効果、スタミナ・Break処理は `player_movement.py`、`player_timers.py`、`player_stamina.py` に分離済み。残る更新処理は、呼び出し関係を確認しながら段階的に分ける。
 
 ## 5. ゲームルールと処理の境界
 

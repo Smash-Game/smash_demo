@@ -55,6 +55,7 @@
 - 完了：スタミナ消費・回復、Break処理、Ball接触時のSP加算を `player_stamina.py` に分離した。既存の `Player.stamina_cost()` と `consume_stamina()` は委譲口として維持する。
 - 完了：Hasteブースト距離、斬撃移動、接触、反射・ステアリング適用を `haste.py` にまとめた。`Ball._step_haste_slashes()` は既存テストの差し替え点を保ちながら委譲する。
 - 完了：左右の城側境界反射、攻撃者選択、城ダメージ、Ball効果の解除を `ball_boundaries.py` に分離した。`Ball.update()` は従来のサブステップ順で境界応答を呼び出す。
+- 完了：上下壁反射も `ball_boundaries.py` に移した。上下反射はPlayer接触前、左右境界応答はPlayer接触後というサブステップ順を維持した。
 - 次の候補：Player/Ball更新の残る初期化・時間進行と試合更新側の呼び出し境界を整理する。公開APIとサブステップ順を保ち、独立性のあるまとまりから移す。
 - サーバーとローカル対戦の両方が同じ共有ルールを使う経路を維持する。
 

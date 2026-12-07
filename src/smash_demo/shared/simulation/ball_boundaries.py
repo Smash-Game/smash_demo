@@ -1,4 +1,15 @@
-"""Ballの城側境界反射と城ダメージ処理。"""
+"""Ballのフィールド境界反射と城ダメージ処理。"""
+
+
+def resolve_vertical_boundary(ball) -> None:
+  """Reflect Ball from the top or bottom field wall."""
+  geom = ball.geometry
+  if ball.y - ball.radius <= geom.field_top:
+    ball.y = geom.field_top + ball.radius
+    ball.vy = abs(ball.vy)
+  elif ball.y + ball.radius >= geom.field_bottom:
+    ball.y = geom.field_bottom - ball.radius
+    ball.vy = -abs(ball.vy)
 
 
 def resolve_horizontal_boundary(ball, players, left_player, right_player) -> None:
