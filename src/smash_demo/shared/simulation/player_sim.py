@@ -2,25 +2,17 @@
 import math
 import random
 
-from smash_demo.shared.rules.modes import (
-    DOUBLES_STAMINA_MULTIPLIER,
-)
 from smash_demo.shared.rules.player import (
     BASE_ATK,
-    BREAK_DURATION,
     BREAK_SPEED_MULTIPLIER,
     CORROSION_FLASH_DURATION,
     HIT_COOLDOWN,
     MAX_HP,
-    MAX_SMASH_STOCK,
-    MAX_SP,
     MAX_STAMINA,
     PLAYER_BASE_SPEED,
     PLAYER_CORE_RADIUS,
     PLAYER_RADIUS,
-    SP_READY_FLASH_DURATION,
     STAMINA_COST_ON_HIT,
-    STAMINA_REGEN_PER_SEC,
 )
 from smash_demo.shared.rules.skills import (
     BASIC_POWER_ATK_BONUS,
@@ -42,6 +34,11 @@ from smash_demo.shared.simulation.cpu_ai import (
 from smash_demo.shared.simulation.skills import draw_card, execute_skill
 from smash_demo.shared.simulation.player_movement import apply_player_movement
 from smash_demo.shared.simulation.player_timers import advance_player_timers
+from smash_demo.shared.simulation.player_stamina import (
+    advance_stamina,
+    calculate_stamina_cost,
+    consume_stamina,
+)
 
 
 class Player:
@@ -237,18 +234,7 @@ class Player:
         self._update_doubles_formation(dt, ball)
       self._cpu_update_skills(dt, ball)
 
-    regen_dt = max(
-        0.0,
-        dt - max(forced_delay, 0.0 if self.giant_timer > 0 else self.stamina_regen_delay),
-    )
-    self.stamina_regen_delay = max(0.0, self.stamina_regen_delay - dt)
-    if self.is_broken:
-      self.break_timer -= dt
-      if self.break_timer <= 0:
-        self.break_timer = 0.0
-        self.stamina = MAX_STAMINA
-    elif self.stamina < MAX_STAMINA:
-      self.stamina = min(MAX_STAMINA, self.stamina + STAMINA_REGEN_PER_SEC * regen_dt)
+    advance_stamina(self, dt, forced_delay)
 
     if self.is_cpu:
       self.cpu_move_timer -= dt
@@ -335,23 +321,10 @@ class Player:
     return True
 
   def stamina_cost(self, amount):
-    if self.doubles:
-      amount *= DOUBLES_STAMINA_MULTIPLIER
-    if self.giant_timer > 0:
-      amount *= 0.75
-    return max(0.0, amount)
+    return calculate_stamina_cost(self, amount)
 
   def consume_stamina(self, amount, ball_contact=False):
-    spent = min(self.stamina, self.stamina_cost(amount))
-    self.stamina -= spent
-    if ball_contact:
-      old_sp = self.sp
-      self.sp = min(MAX_SP * MAX_SMASH_STOCK, self.sp + spent)
-      if int(old_sp // MAX_SP) < int(self.sp // MAX_SP):
-        self.sp_flash_timer = SP_READY_FLASH_DURATION
-    if self.stamina <= 0:
-      self.stamina = 0.0
-      self.break_timer = BREAK_DURATION
+    return consume_stamina(self, amount, ball_contact)
 
   def draw_card(self):
     return draw_card(self)

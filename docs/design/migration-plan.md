@@ -52,7 +52,8 @@
 - 完了：BallとPlayerのオーラ・コア接触応答を `collision.py` に分離し、`Ball._collide_player()` は互換委譲口として維持した。
 - 完了：Playerのノックバック・ダッシュ・移動・フィールド制限を `player_movement.py` に分離した。`Player.update()` は入力意図を決めてから委譲し、公開APIと処理順を維持する。
 - 完了：シールド、強化、回復、クールダウン、Booomタイマーの進行を `player_timers.py` に分離した。`Player.update()` は同じ処理順でタイマー更新結果を受け取り、後続のCPU判断・スタミナ回復・移動へ渡す。
-- 次の候補：Playerスタミナ回復とBreak処理、Ballサブステップと壁反射・Haste効果の境界を調べる。Player/Ballの公開APIを保ち、独立性のあるまとまりから移す。
+- 完了：スタミナ消費・回復、Break処理、Ball接触時のSP加算を `player_stamina.py` に分離した。既存の `Player.stamina_cost()` と `consume_stamina()` は委譲口として維持する。
+- 次の候補：Ballサブステップと壁反射・Haste効果の境界を調べる。Player/Ballの公開APIを保ち、独立性のあるまとまりから移す。
 - サーバーとローカル対戦の両方が同じ共有ルールを使う経路を維持する。
 
 ### Step 5：互換ファサードの利用状況を確認する
