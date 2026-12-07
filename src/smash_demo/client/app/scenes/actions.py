@@ -10,7 +10,7 @@ from smash_demo.client.app.state import (
     current_online_gameover_choices,
     online_roster_has_matchup,
 )
-from smash_demo.client.input.key_config import KeyConfig
+from smash_demo.client.input import KeyConfig
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
 

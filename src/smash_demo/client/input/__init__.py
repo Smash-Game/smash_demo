@@ -12,6 +12,7 @@ from smash_demo.client.input.local_input import (
     MOUSE_CONTROL_DISTANCE,
     mouse_move_input,
 )
+from smash_demo.client.input.key_config import KeyConfig
 from smash_demo.client.input.text_input import (
     append_username_text,
     sanitize_username_text,
@@ -21,6 +22,7 @@ from smash_demo.client.input.text_input import (
 __all__ = [
     "CONTROLLER_DEADZONE",
     "ControllerManager",
+    "KeyConfig",
     "MENU_STICK_REPEAT_DELAY",
     "MENU_STICK_REPEAT_INTERVAL",
     "MOUSE_CONTROL_DISTANCE",
