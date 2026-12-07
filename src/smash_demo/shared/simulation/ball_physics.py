@@ -40,6 +40,11 @@ from smash_demo.shared.simulation.ball_timers import (
     advance_castle_damage_cooldowns,
     advance_damage_popups,
 )
+from smash_demo.shared.simulation.ball_smash import (
+    activate_smash,
+    clear_smash,
+    is_smashed,
+)
 
 class Ball:
   def __init__(
@@ -100,24 +105,13 @@ class Ball:
 
   @property
   def is_smashed(self):
-    return self.smash_owner is not None
+    return is_smashed(self)
 
   def activate_smash(self, owner_pid, mag=0):
-    if not self.is_smashed:
-      self.vx *= 2.0
-      self.vy *= 2.0
-    self.smash_owner = owner_pid
-    self.smash_mag_bonus = mag
-    self.last_touch_pid = owner_pid
+    return activate_smash(self, owner_pid, mag)
 
   def clear_smash(self):
-    if self.is_smashed:
-      speed = math.hypot(self.vx, self.vy)
-      if speed > 0:
-        self.vx = (self.vx / speed) * self.normal_speed
-        self.vy = (self.vy / speed) * self.normal_speed
-      self.smash_owner = None
-      self.smash_mag_bonus = 0
+    return clear_smash(self)
 
   def haste_strength(self):
     return haste_strength(self)

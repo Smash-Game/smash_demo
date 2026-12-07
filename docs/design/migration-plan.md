@@ -60,6 +60,7 @@
 - 完了：低スタミナ時のCPU回避移動を `cpu_ai.py` に集約し、`Player._cpu_conserve_stamina()` は委譲口として維持した。
 - 完了：Ball接触時のクールダウンとスタミナコストを `player_stamina.py` にまとめ、`Player.on_ball_hit()` を委譲口として維持した。
 - 完了：Hasteブースト状態、斬撃移動、接触、反射・ステアリング適用を `haste.py` にまとめた。`Ball._step_haste_slashes()` とHaste関連メソッドは既存テストの差し替え点を保ちながら委譲する。
+- 完了：Smash所有者・MAG状態の発動と解除を `ball_smash.py` に分離した。既存のBallプロパティとメソッドは委譲口として維持する。
 - 完了：左右の城側境界反射、攻撃者選択、城ダメージ、Ball効果の解除を `ball_boundaries.py` に分離した。`Ball.update()` は従来のサブステップ順で境界応答を呼び出す。
 - 完了：上下壁反射も `ball_boundaries.py` に移した。上下反射はPlayer接触前、左右境界応答はPlayer接触後というサブステップ順を維持した。
 - 完了：城側ゾーン滞在時間の蓄積と腐食適用を `zone_corrosion.py` に分離した。`Ball.advance_zone_corrosion()` は既存呼び出し向けの委譲口として残した。

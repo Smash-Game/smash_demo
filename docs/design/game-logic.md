@@ -47,6 +47,7 @@ MatchState
 | Ball tick準備 | `shared/simulation/ball_tick.py` | 経過時間、Booomイベント、Aura状態初期化、Playerの成長由来値を更新する |
 | Ball移動計算 | `shared/simulation/ball_motion.py` | 速度正規化、スピン適用、相対速度に応じたサブステップ数を計算する |
 | Ballタイマー | `shared/simulation/ball_timers.py` | ポップアップ寿命、Booom爆発表示時間、城ダメージクールダウンを進める |
+| Smash状態 | `shared/simulation/ball_smash.py` | Smash所有者・MAG状態の発動と解除、解除時のBall速度復帰を行う |
 | フィールド境界応答 | `shared/simulation/ball_boundaries.py` | 上下壁と左右の城側境界で反射し、城ダメージとBall効果解除を行う |
 | ゾーン腐食 | `shared/simulation/zone_corrosion.py` | Ballの城側ゾーン滞在時間を進め、Playerの最大HPを腐食させる |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
