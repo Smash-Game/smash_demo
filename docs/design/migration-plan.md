@@ -6,8 +6,8 @@
 
 | 領域 | 現在の実装 | 状態 |
 |---|---|---|
-| 共有ゲームロジック | `shared/model`、`rules`、`simulation` | 基本パッケージは存在。Player、Ball、スキル等の一部は同じモジュール内に複数責務を持つ |
-| クライアント | `client/app`、`input`、`net`、`prediction`、`presentation` | 基本レイヤーは存在。画面遷移、メニュー描画、試合セッションは大きなモジュールに集約されている |
+| 共有ゲームロジック | `shared/model`、`rules`、`simulation` | Player、Ball、スキル等は用途別モジュールへ分割済み。`player_sim.py` と `ball_physics.py` は処理順を保つ更新調整役として残る |
+| クライアント | `client/app`、`input`、`net`、`prediction`、`presentation` | 画面入力、描画、試合生成、ローカル更新、オンラインセッションは責務別に分離済み。`match_session.py` は互換ファサード |
 | サーバー | `server/app`、`match`、`net`、`room`、`snapshot` | UDP、ルーム、試合、Snapshotの責務ごとのモジュールが存在 |
 | プロトコル | `shared/protocol` | UDP + MessagePackのv2.0を使用。JSON互換経路はない |
 | テスト | `tests/unit`、`server`、`integration`、`load` | 責務ごとのテスト配置がある |
@@ -70,7 +70,7 @@
 - 完了：ローカル対戦の1フレーム更新を `client/app/local_match.py` に分離した。既存import向けの `match_session.step_local_match` を再公開し、オンラインセッション管理との責務境界を明確にした。
 - 完了：試合モード別のPlayer/Ball生成を `client/app/match_factory.py` に分離した。画面とrunnerから直接呼び出し、`match_session.create_match_entities` は互換再公開として維持する。
 - 完了：オンライン接続・ロビー進行・Snapshot反映を `client/app/online_session.py` に分離した。画面とrunnerは新しい配置を直接利用し、`match_session.py` は旧API向けの互換ファサードとして維持する。
-- 次の候補：Player/Ball更新の調整役に残る処理を再確認する。独立した責務がなければ、処理順を担う既存の調整役として維持する。
+- 完了：Player.update() と Ball.update() の残る処理を再確認した。これらはタイマー、CPU、入力、移動、サブステップ、衝突、境界応答の処理順を調整する役割で、独立した責務の追加分割は不要と判断した。新しい独立要件が生じるまでは調整役として維持する。
 - サーバーとローカル対戦の両方が同じ共有ルールを使う経路を維持する。
 
 ### Step 5：互換ファサードの利用状況を確認する
