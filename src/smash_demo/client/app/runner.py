@@ -4,7 +4,7 @@ import os
 import sys
 import time
 
-from smash_demo.client.app.match_session import (
+from smash_demo.client.app.online_session import (
     leave_online_session,
     step_online_session,
 )

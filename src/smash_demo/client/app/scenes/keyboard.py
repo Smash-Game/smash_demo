@@ -2,7 +2,7 @@
 import random
 import time
 
-from smash_demo.client.app.match_session import (
+from smash_demo.client.app.online_session import (
     cycle_lobby_role,
     leave_online_session,
     start_lobby_match,

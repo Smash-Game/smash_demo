@@ -1,7 +1,7 @@
 """Screen transitions and menu, pause, and result actions."""
 import random
 
-from smash_demo.client.app.match_session import (
+from smash_demo.client.app.online_session import (
     leave_online_session,
     start_lobby_match,
 )
