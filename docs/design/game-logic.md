@@ -37,7 +37,8 @@ MatchState
 | キャラクターID・チーム検証 | `shared/rules/characters.py` | キャラクターIDとチーム検証を持つ。クールダウンとカード一覧は互換再公開し、定義元は `skills.py` |
 | 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
 | Player実体と更新 | `shared/simulation/player_sim.py` | 状態、移動、ダメージ、スキル関連状態を持つ |
-| Ball実体と物理 | `shared/simulation/ball_physics.py` | ボール状態、サブステップ更新、接触処理を持つ |
+| Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態、サブステップ進行、スピン、壁反射を持つ |
+| Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
 | スキル | `shared/simulation/skills.py`、`simulation/abilities/fixed_skills.py`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Hasteの斬撃計算に分かれている |
 | 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |
 | ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |

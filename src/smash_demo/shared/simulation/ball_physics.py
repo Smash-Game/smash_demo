@@ -1,42 +1,30 @@
-"""ボールエンティティ（Ball）のサブステップ物理・スピン・オーラ/コア衝突・ゾーン腐食処理。"""
+"""Ball状態とサブステップ物理更新。接触応答はcollisionモジュールへ委譲する。"""
 import math
 import random
 
 from smash_demo.shared.rules.ball import (
     ATTACK_GROWTH_AMOUNT,
     ATTACK_GROWTH_INTERVAL,
-    AURA_CONTACT_DELAY,
     BALL_BASE_SPEED,
-    BALL_DEEP_HIT_BONUS,
     BALL_RADIUS,
     BALL_SPEED_PER_HIT,
     BALL_SPEED_PER_SECOND,
-    CURVE_FROM_RUBBING,
     DAMAGE_POPUP_DURATION,
-    GIANT_OUTWARD_IMPULSE,
     MAX_BALL_SPEED,
-    MIN_SPIN_RATE,
     MIN_SPIN_TURN_RADIUS,
     SPIN_DELAY,
     SPIN_RAMP_DURATION,
-    SPIN_STAMINA_COST_PER_RATE,
-)
-from smash_demo.shared.rules.modes import (
-    DOUBLES_STAMINA_MULTIPLIER,
 )
 from smash_demo.shared.rules.player import (
-    AURA_STAMINA_COST_PER_SEC,
     CORROSION_HOLD_SECONDS,
     CORROSION_INITIAL,
     CORROSION_PER_SECOND,
     PLAYER_SPEED_GROWTH_RATIO,
     PLAYER_SPEED_MARGIN,
-    SMASH_EXTRA_STAMINA_COST,
     STAMINA_REGEN_DELAY,
 )
 from smash_demo.shared.rules.skills import (
     BOOOM_BASIC_DURATION,
-    BOOOM_BASIC_REGEN_DELAY_MULTIPLIER,
     BOOOM_BLAST_DURATION,
     BOOOM_BLAST_RADIUS_PER_STACK,
     BOOOM_CASTLE_ATK_RATIO_PER_STACK,
@@ -49,10 +37,10 @@ from smash_demo.shared.rules.skills import (
     HASTE_BOOST_DISTANCE,
     HASTE_SLASH_SPEED,
     HASTE_SPEED_BONUS,
-    POWER_EXTRA_STAMINA_DMG,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
+from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
 from smash_demo.shared.simulation.haste import (
     haste_reflect_velocity,
@@ -257,100 +245,7 @@ class Ball:
     return adjust_haste_speed
 
   def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float) -> None:
-    opponents = [other for other in players if other.side != p.side]
-    remaining = dt - (step + 1) * step_dt
-    px, py = p.x - p.vx * remaining, p.y - p.vy * remaining
-    dx, dy = self.x - px, self.y - py
-    dist = math.hypot(dx, dy)
-    if dist >= self.radius + p.radius:
-      if self.in_aura[p.pid]:
-        spin = self.rubbing[p.pid]
-        self.curve_rate = spin if abs(spin) >= MIN_SPIN_RATE else 0.0
-        if self.curve_rate and not p.is_broken:
-          p.consume_stamina(abs(spin) * SPIN_STAMINA_COST_PER_RATE, ball_contact=True)
-        self.spin_elapsed = 0.0
-        self.in_aura[p.pid] = False
-        self.rubbing[p.pid] = 0.0
-      self.aura_timers[p.pid] = 0.0
-      self.aura_locked[p.pid] = False
-      return
-
-    if self.booom_owner is not None and p.side != self.booom_side:
-      self.detonate_booom(players)
-
-    p.stamina_regen_delay = (
-        STAMINA_REGEN_DELAY
-        * (DOUBLES_STAMINA_MULTIPLIER if p.doubles else 1.0)
-        * (BOOOM_BASIC_REGEN_DELAY_MULTIPLIER if p.booom_debuff_timer > 0 else 1.0)
-    )
-    self.clear_haste_boost()
-    if not self.in_aura[p.pid]:
-      self.in_aura[p.pid] = True
-      self.rubbing[p.pid] = 0.0
-      self.curve_rate = 0.0
-      self.spin_elapsed = 0.0
-    if not p.is_broken:
-      p.consume_stamina(AURA_STAMINA_COST_PER_SEC * step_dt, ball_contact=True)
-
-    core_dist = self.radius + p.core_radius
-    core_contact = dist <= core_dist
-    nx, ny = (dx / dist, dy / dist) if dist else (1.0 if p.side == 1 else -1.0, 0.0)
-    if not p.is_broken:
-      depth = min(
-          1.0, max(0.0, (self.radius + p.radius - dist) / (p.radius - p.core_radius))
-      )
-      tangent_speed = -p.vx * ny + p.vy * nx
-      self.rubbing[p.pid] += (
-          tangent_speed / self.scale * depth * CURVE_FROM_RUBBING * step_dt
-      )
-    pressing = p.vx * nx + p.vy * ny > math.hypot(self.vx, self.vy)
-    if not self.aura_locked[p.pid] and not p.is_broken:
-      self.aura_timers[p.pid] += step_dt
-    ready = (
-        not p.is_broken
-        and not self.aura_locked[p.pid]
-        and (not pressing or self.aura_timers[p.pid] >= AURA_CONTACT_DELAY)
-    )
-    if not core_contact and not ready:
-      return
-
-    extra_cost = (
-        POWER_EXTRA_STAMINA_DMG
-        if any(opponent.power_timer > 0 for opponent in opponents)
-        else 0.0
-    )
-    smash_player = next(
-        (other for other in players if other.pid == self.smash_owner), None
-    )
-    if self.is_smashed and smash_player is not None and smash_player.side != p.side:
-      extra_cost += SMASH_EXTRA_STAMINA_COST
-    hit = not self.aura_locked[p.pid] and p.on_ball_hit(extra_cost)
-    if hit:
-      self.clear_smash()
-      self.last_touch_pid = p.pid
-      self.hit_count += 1
-      penetration = min(
-          1.0, max(0.0, (self.radius + p.radius - dist) / (p.radius - p.core_radius))
-      )
-      self.speed_hit_credit += 1.0 + penetration * BALL_DEEP_HIT_BONUS
-      self.aura_locked[p.pid] = True
-      self.aura_timers[p.pid] = 0.0
-      if not core_contact:
-        self.vx = nx * self.normal_speed
-        self.vy = ny * self.normal_speed
-        if not pressing:
-          self.x = px + nx * (self.radius + p.radius + 0.01)
-          self.y = py + ny * (self.radius + p.radius + 0.01)
-    if core_contact:
-      inward = (self.vx - p.vx) * nx + (self.vy - p.vy) * ny
-      if inward < 0:
-        self.vx -= 2 * inward * nx
-        self.vy -= 2 * inward * ny
-      if hit and p.giant_timer > 0:
-        self.vx += nx * self.normal_speed * GIANT_OUTWARD_IMPULSE
-        self.vy += ny * self.normal_speed * GIANT_OUTWARD_IMPULSE
-      self.x = px + nx * (core_dist + 0.01)
-      self.y = py + ny * (core_dist + 0.01)
+    collide_player(self, p, players, step, dt, step_dt)
 
   def update(self, dt, p1, p2, extra_players=()):
     geom = self.geometry
