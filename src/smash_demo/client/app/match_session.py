@@ -4,8 +4,8 @@ import time
 
 from smash_demo.client.app.local_match import step_local_match
 from smash_demo.client.input import mouse_move_input
-from key_config import KeyConfig
 from smash_demo.client.net import SNAPSHOT_TICK_RATE, OnlineClient
+from smash_demo.client.input.key_config import KeyConfig
 from smash_demo.client.prediction import (
     apply_online_snapshot,
     interpolate_online_state,

@@ -19,7 +19,7 @@
 ├─ online_net.py                   # クライアント通信互換ファサード
 ├─ protocol.py                     # プロトコル互換ファサード
 ├─ game_logic.py                   # 共有ゲームロジック互換ファサード
-├─ key_config.py                   # キー設定機能
+├─ key_config.py                   # キー設定の互換ファサード
 ├─ server_components.py            # サーバー部品の互換API
 ├─ pyproject.toml                  # パッケージと依存関係
 ├─ src/smash_demo/
@@ -36,6 +36,7 @@
 │  │  │     └─ controller.py         # コントローラーイベント処理
 │  │  ├─ input/
 │  │  │  ├─ controller.py
+│  │  │  ├─ key_config.py
 │  │  │  ├─ local_input.py
 │  │  │  └─ text_input.py
 │  │  ├─ net/
@@ -143,6 +144,7 @@
 | `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |
 | `client/app/local_match.py` | ローカル対戦の1フレーム更新、勝敗反映 | `runner.py` から呼び出す。共有Player/Ball更新後のローカル試合状態を管理する |
 | `client/app/match_session.py` | 試合エンティティ生成とオンラインセッションの開始・終了・更新 | 既存import向けに `step_local_match` を再公開しつつ、ローカル更新本体は `local_match.py` に委譲する |
+| `client/input/key_config.py` | キーボードとコントローラーのスキル割当設定 | クライアント内部から直接利用する。ルートの `key_config.py` は旧import向けに再公開する |
 | `server/app/game_server.py` | サーバー起動後のオーケストレーション | サーバー設計書に従う。クライアント構造変更とは別の移行単位として扱う |
 | ルート互換ファイル | 既存起動・import API | パッケージ実装への薄い委譲口として維持し、参照がなくなった場合のみ整理を検討する |
 

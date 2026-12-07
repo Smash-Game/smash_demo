@@ -19,7 +19,7 @@ from smash_demo.client.app.state import (
     summarize_frame_times,
 )
 from smash_demo.client.input import ControllerManager, append_username_text
-from key_config import KeyConfig
+from smash_demo.client.input.key_config import KeyConfig
 from smash_demo.client.presentation import (
     BLACK,
     draw_damage_popups,
