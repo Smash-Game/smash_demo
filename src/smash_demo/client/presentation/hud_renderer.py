@@ -254,6 +254,45 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   screen.blit(info_txt, (bx, 70))
 
 
+def _is_booom_remote_ready(player, ball, slot_idx: int, skill: str | None, cooldown: float) -> bool:
+  return (
+      slot_idx == 2
+      and skill == "Booom"
+      and ball.booom_owner == player.pid
+      and cooldown <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY
+  )
+
+
+def _slot_skill_label(
+    player,
+    slot_idx: int,
+    skill: str | None,
+    cooldown: float,
+    remote_ready: bool,
+    compact: bool = False,
+) -> str:
+  if skill == "Haste" and slot_idx == 2:
+    return f"Haste {'2' if player.haste_rift is not None and cooldown <= 0 else '1'}"
+  if skill == "Booom" and slot_idx == 2:
+    if remote_ready:
+      return "BOOM!" if compact else "DETONATE!"
+    return f"Booom {player.booom_stacks}/{BOOOM_MAX_STACKS}"
+  return skill if skill else "-"
+
+
+def _draw_slot_cooldown_overlay(
+    pygame_mod, screen, rect, cooldown: float, exhausted: bool, font
+) -> None:
+  overlay = pygame_mod.Surface((rect[2], rect[3]), pygame_mod.SRCALPHA)
+  overlay.fill((0, 0, 0, 170))
+  screen.blit(overlay, (rect[0], rect[1]))
+  cd_txt = font.render("OUT" if exhausted else f"{cooldown:.1f}s", True, WHITE)
+  screen.blit(
+      cd_txt,
+      cd_txt.get_rect(center=(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2)),
+  )
+
+
 def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
   card_w, card_h = 110, 85
   gap = 12
@@ -267,10 +306,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     x = start_x + i * (card_w + gap)
     sk = p.slots[i]
     cd = p.slot_cooldowns[i] if p.fixed_team and i < 3 else p.skill_cooldown
-    remote_ready = (
-        p.fixed_team and i == 2 and sk == "Booom"
-        and app_state.ball.booom_owner == p.pid
-        and cd <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY
+    remote_ready = bool(p.fixed_team) and _is_booom_remote_ready(
+        p, app_state.ball, i, sk, cd
     )
 
     if sk and assets.card_imgs.get(sk):
@@ -295,13 +332,7 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     label_color = WHITE if sk == "Smash Ball" and p.sp < MAX_SP else BLACK
     k_txt = assets.font_s.render(f"[{labels[i]}]", True, label_color)
     screen.blit(k_txt, (x + 6, y + 4))
-    skill_label = (
-        f"Haste {'2' if p.haste_rift is not None and cd <= 0 else '1'}"
-        if sk == "Haste" and i == 2
-        else ("DETONATE!" if remote_ready else f"Booom {p.booom_stacks}/{BOOOM_MAX_STACKS}")
-        if sk == "Booom" and i == 2
-        else sk if sk else "-"
-    )
+    skill_label = _slot_skill_label(p, i, sk, cd, remote_ready, compact=False)
     n_txt = assets.font_s.render(skill_label, True, label_color)
     screen.blit(n_txt, (x + 8, y + 32))
 
@@ -326,13 +357,9 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
     exhausted = p.fixed_team and i < 2 and not p.has_basic_uses(i)
     if (cd > 0 and sk != "Smash Ball" and not remote_ready) or exhausted:
-      overlay = pygame_mod.Surface((card_w, card_h), pygame_mod.SRCALPHA)
-      overlay.fill((0, 0, 0, 170))
-      screen.blit(overlay, (x, y))
-      cd_txt = assets.font_m.render(
-          "OUT" if exhausted else f"{cd:.1f}s", True, WHITE
+      _draw_slot_cooldown_overlay(
+          pygame_mod, screen, (x, y, card_w, card_h), cd, exhausted, assets.font_m
       )
-      screen.blit(cd_txt, (x + card_w // 2 - cd_txt.get_width() // 2, y + 28))
 
 
 def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, key_labels_2p, assets) -> None:
@@ -341,10 +368,8 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
   screen.blit(label, (x, y + 3))
   keys = key_labels_1p if player.control_id == 1 else key_labels_2p
   for index, skill in enumerate(player.slots[:3]):
-    remote_ready = (
-        skill == "Booom" and index == 2 and ball.booom_owner == player.pid
-        and player.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY
-    )
+    cooldown = player.slot_cooldowns[index]
+    remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
     rect = pygame_mod.Rect(x + 52 + index * 95, y, 90, 48)
     pygame_mod.draw.rect(
         screen, SKILL_COLORS.get(skill, GRAY), rect, border_radius=5
@@ -354,25 +379,16 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     top = (f"[{keys[index]}] " if player.control_id else "") + role_text
     key = assets.font_s.render(top, True, BLACK)
     screen.blit(key, (rect.x + 4, rect.y + 2))
-    skill_label = (
-        f"Haste {'2' if player.haste_rift is not None and player.slot_cooldowns[2] <= 0 else '1'}"
-        if skill == "Haste" and index == 2
-        else ("BOOM!" if remote_ready else f"Booom {player.booom_stacks}/{BOOOM_MAX_STACKS}")
-        if skill == "Booom" and index == 2
-        else skill
+    skill_label = _slot_skill_label(
+        player, index, skill, cooldown, remote_ready, compact=True
     )
     text = assets.font_s.render(skill_label, True, BLACK)
     screen.blit(text, (rect.x + 4, rect.y + 24))
-    cooldown = player.slot_cooldowns[index]
     exhausted = index < 2 and not player.has_basic_uses(index)
     if (cooldown > 0 and not remote_ready) or exhausted:
-      shade = pygame_mod.Surface(rect.size, pygame_mod.SRCALPHA)
-      shade.fill((0, 0, 0, 170))
-      screen.blit(shade, rect.topleft)
-      cd_text = assets.font_m.render(
-          "OUT" if exhausted else f"{cooldown:.1f}s", True, WHITE
+      _draw_slot_cooldown_overlay(
+          pygame_mod, screen, rect, cooldown, exhausted, assets.font_m
       )
-      screen.blit(cd_text, cd_text.get_rect(center=rect.center))
 
 
 def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:

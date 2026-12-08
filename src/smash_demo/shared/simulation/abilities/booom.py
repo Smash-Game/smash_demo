@@ -1,4 +1,4 @@
-"""Booomのリモート爆発ダメージとプレイヤーへの衝撃効果。"""
+"""Booomキャラクターの固定スキル効果・チャージ進行・リモート起爆処理。"""
 import math
 
 from smash_demo.shared.rules.skills import (
@@ -9,10 +9,61 @@ from smash_demo.shared.rules.skills import (
     BOOOM_MAX_KNOCKBACK,
     BOOOM_MAX_STACKS,
     BOOOM_MAX_STACK_BLAST_MULTIPLIER,
+    BOOOM_REMOTE_DELAY,
     BOOOM_STACK_EFFECT_RATIO,
+    BOOOM_STACK_INTERVAL,
     BOOOM_STAMINA_DAMAGE_PER_STACK,
+    FIXED_COOLDOWNS,
 )
 from smash_demo.shared.rules.player import STAMINA_REGEN_DELAY
+
+
+def apply_booom_skill(player, special: bool, ball) -> tuple[bool, float | None]:
+  """Apply Booom's bomb-attach main skill or regen-delay sub skill."""
+  if special:
+    if player.booom_stacks == 0 or ball.booom_owner is not None:
+      return False, None
+    ball.booom_owner = player.pid
+    ball.booom_side = player.side
+    ball.booom_stacks = player.booom_stacks
+    player.booom_stacks = 0
+    player.booom_charge = 0.0
+  else:
+    ball.booom_basic_events.append(player.side)
+  return True, None
+
+
+def request_booom_remote(player, slot_idx: int, skill: str, ball) -> bool:
+  """Handle Booom's second main-skill press without entering generic activation."""
+  if slot_idx != 2 or skill != "Booom" or ball.booom_owner != player.pid:
+    return False
+  if (
+      not player.is_broken
+      and player.slot_cooldowns[2] <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY
+  ):
+    ball.booom_remote_requested = True
+  return True
+
+
+def advance_booom_charge(player, dt: float, old_special_cooldown: float) -> None:
+  """Advance Booom's passive stack charging while main cooldown is ready."""
+  if (
+      not player.fixed_team
+      or player.fixed_team[2] != "Booom"
+      or player.booom_stacks >= BOOOM_MAX_STACKS
+  ):
+    return
+  if old_special_cooldown > 0 and player.slot_cooldowns[2] == 0:
+    player.booom_stacks = max(1, player.booom_stacks)
+  player.booom_charge += max(0.0, dt - old_special_cooldown)
+  while (
+      player.booom_charge >= BOOOM_STACK_INTERVAL
+      and player.booom_stacks < BOOOM_MAX_STACKS
+  ):
+    player.booom_charge -= BOOOM_STACK_INTERVAL
+    player.booom_stacks += 1
+  if player.booom_stacks == BOOOM_MAX_STACKS:
+    player.booom_charge = 0.0
 
 
 def detonate_booom(ball, players) -> None:

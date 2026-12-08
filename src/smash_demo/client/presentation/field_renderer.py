@@ -46,77 +46,91 @@ def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed) -> None:
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
 
 
+def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  for index in range(6):
+    angle = elapsed * 2.8 + index * math.tau / 6
+    radius = player.radius + 12 + 3 * math.sin(elapsed * 7 + index)
+    x = margin + math.cos(angle) * radius
+    y = margin + math.sin(angle) * radius
+    tip = (round(x + math.cos(angle) * 8), round(y + math.sin(angle) * 8))
+    pygame_mod.draw.line(
+        effect, (255, 105, 65, 210), (round(x), round(y)), tip, 3
+    )
+    pygame_mod.draw.circle(effect, (255, 220, 150, 190), (round(x), round(y)), 2)
+
+
+def _draw_rainbless_aura(pygame_mod, effect, _player, margin: int, elapsed: float) -> None:
+  for index in range(7):
+    phase = (elapsed * 0.65 + index / 7) % 1.0
+    x = margin + 24 * math.sin(index * 2.4 + elapsed * 1.2)
+    y = margin + 38 - phase * 76
+    alpha = int(190 * math.sin(math.pi * phase))
+    pygame_mod.draw.line(
+        effect, (130, 245, 220, alpha), (round(x), round(y)), (round(x), round(y - 7)), 2
+    )
+    if index % 2 == 0:
+      pygame_mod.draw.line(
+          effect,
+          (220, 255, 240, alpha),
+          (round(x - 3), round(y - 3)),
+          (round(x + 3), round(y - 3)),
+          2,
+      )
+
+
+def _draw_speed_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  length = math.hypot(player.vx, player.vy)
+  dx, dy = (
+      (player.vx / length, player.vy / length)
+      if length > 1
+      else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
+  )
+  for index in range(4):
+    offset = (index - 1.5) * 9
+    distance = 30 + ((elapsed * 95 + index * 17) % 27)
+    x = margin - dx * distance - dy * offset
+    y = margin - dy * distance + dx * offset
+    end = (round(x - dx * 16), round(y - dy * 16))
+    pygame_mod.draw.line(
+        effect, (130, 235, 255, 150), (round(x), round(y)), end, 2
+    )
+
+
+def _draw_giant_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  radius = player.radius + 8
+  for index in range(4):
+    start = elapsed * 1.5 + index * math.tau / 4
+    points = [
+        (
+            round(margin + radius * math.cos(start + step * 0.09)),
+            round(margin + radius * math.sin(start + step * 0.09)),
+        )
+        for step in range(8)
+    ]
+    pygame_mod.draw.lines(effect, (205, 175, 255, 170), False, points, 2)
+
+
+_SPECIAL_AURA_RENDERERS = {
+    "Power": ("power_timer", _draw_power_aura),
+    "Rainbless": ("heal_timer", _draw_rainbless_aura),
+    "Speed": ("speed_timer", _draw_speed_aura),
+    "Giant": ("giant_timer", _draw_giant_aura),
+}
+
+
 def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   if not player.fixed_team:
     return
-  skill = player.fixed_team[2]
-  active = {
-      "Power": player.power_timer,
-      "Rainbless": player.heal_timer,
-      "Speed": player.speed_timer,
-      "Giant": player.giant_timer,
-  }.get(skill, 0)
-  if active <= 0:
+  entry = _SPECIAL_AURA_RENDERERS.get(player.fixed_team[2])
+  if entry is None:
+    return
+  timer_attr, renderer = entry
+  if getattr(player, timer_attr, 0) <= 0:
     return
 
   margin = player.radius + 45
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-  if skill == "Power":
-    for index in range(6):
-      angle = elapsed * 2.8 + index * math.tau / 6
-      radius = player.radius + 12 + 3 * math.sin(elapsed * 7 + index)
-      x = margin + math.cos(angle) * radius
-      y = margin + math.sin(angle) * radius
-      tip = (round(x + math.cos(angle) * 8), round(y + math.sin(angle) * 8))
-      pygame_mod.draw.line(
-          effect, (255, 105, 65, 210), (round(x), round(y)), tip, 3
-      )
-      pygame_mod.draw.circle(effect, (255, 220, 150, 190), (round(x), round(y)), 2)
-  elif skill == "Rainbless":
-    for index in range(7):
-      phase = (elapsed * 0.65 + index / 7) % 1.0
-      x = margin + 24 * math.sin(index * 2.4 + elapsed * 1.2)
-      y = margin + 38 - phase * 76
-      alpha = int(190 * math.sin(math.pi * phase))
-      pygame_mod.draw.line(
-          effect, (130, 245, 220, alpha), (round(x), round(y)), (round(x), round(y - 7)), 2
-      )
-      if index % 2 == 0:
-        pygame_mod.draw.line(
-            effect,
-            (220, 255, 240, alpha),
-            (round(x - 3), round(y - 3)),
-            (round(x + 3), round(y - 3)),
-            2,
-        )
-  elif skill == "Speed":
-    length = math.hypot(player.vx, player.vy)
-    dx, dy = (
-        (player.vx / length, player.vy / length)
-        if length > 1
-        else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
-    )
-    for index in range(4):
-      offset = (index - 1.5) * 9
-      distance = 30 + ((elapsed * 95 + index * 17) % 27)
-      x = margin - dx * distance - dy * offset
-      y = margin - dy * distance + dx * offset
-      end = (round(x - dx * 16), round(y - dy * 16))
-      pygame_mod.draw.line(
-          effect, (130, 235, 255, 150), (round(x), round(y)), end, 2
-      )
-  elif skill == "Giant":
-    radius = player.radius + 8
-    for index in range(4):
-      start = elapsed * 1.5 + index * math.tau / 4
-      points = [
-          (
-              round(margin + radius * math.cos(start + step * 0.09)),
-              round(margin + radius * math.sin(start + step * 0.09)),
-          )
-          for step in range(8)
-      ]
-      pygame_mod.draw.lines(effect, (205, 175, 255, 170), False, points, 2)
+  renderer(pygame_mod, effect, player, margin, elapsed)
   screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
 
 

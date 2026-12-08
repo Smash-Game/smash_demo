@@ -1,4 +1,5 @@
 """CPU プレイヤーの移動先決定・ダブルス陣形評価・スキル発動判断。"""
+from dataclasses import dataclass
 import math
 import random
 
@@ -249,6 +250,83 @@ def update_cpu_skills(player, dt: float, ball) -> None:
     player.use_skill(random.choice(valid_indices), ball)
 
 
+@dataclass(frozen=True)
+class CpuSkillContext:
+  player: object
+  ball: object
+  index: int
+  distance: float
+  threat: bool
+  danger: bool
+  enemy_deep: bool
+  hp_missing: float
+  stamina_ratio: float
+
+
+def _score_rainbless(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if p.hp > MAX_HP - (BASIC_HEAL_AMOUNT if ctx.index < 2 else 25):
+    return None
+  if ctx.index == 2 and p.heal_timer > 0:
+    return None
+  return 5.0 + ctx.hp_missing / MAX_HP * 5.0 + (0.5 if ctx.index == 2 else 0.0)
+
+
+def _score_giant(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if ctx.index < 2 and p.stamina < MAX_STAMINA * 0.55:
+    return 6.0 + (1.0 - ctx.stamina_ratio) * 4.0
+  if ctx.index == 2 and ctx.threat:
+    return 7.5 if ctx.danger else 4.0
+  return None
+
+
+def _score_power(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if not (ctx.threat or (ctx.index < 2 and ctx.enemy_deep)):
+    return None
+  if (p.doubles and not p.formation_front) or p.power_timer > 0 or p.basic_power_timer > 0:
+    return None
+  return 5.0 + (1.0 if ctx.index == 2 else 0.0)
+
+
+def _score_speed(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if ctx.index == 2 and ctx.threat:
+    return (6.5 if ctx.danger else 4.0) + 0.5
+  if ctx.index < 2 and ctx.threat and p.stamina > 25 and ctx.distance > 80 * p.scale:
+    return 6.5 if ctx.danger else 4.0
+  return None
+
+
+def _score_booom(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if not (ctx.threat or (ctx.index < 2 and ctx.enemy_deep)):
+    return None
+  if ctx.index == 2 and (p.booom_stacks <= 0 or ctx.ball.booom_owner is not None):
+    return None
+  return 5.0
+
+
+def _score_haste(ctx: CpuSkillContext) -> float | None:
+  p = ctx.player
+  if ctx.index == 2 and (p.haste_rift is None or ctx.threat):
+    return 4.5 if p.haste_rift is None else 6.0
+  if ctx.index < 2 and p.sp >= MAX_SP * 0.75 and p.haste_mag_timer <= 0:
+    return 6.0
+  return None
+
+
+_CPU_SKILL_SCORERS = {
+    "Power": _score_power,
+    "Rainbless": _score_rainbless,
+    "Speed": _score_speed,
+    "Giant": _score_giant,
+    "Haste": _score_haste,
+    "Booom": _score_booom,
+}
+
+
 def update_doubles_cpu_skills(player, dt: float, ball) -> None:
   geom = player.geometry
   player.cpu_skill_think_timer -= dt
@@ -279,54 +357,24 @@ def update_doubles_cpu_skills(player, dt: float, ball) -> None:
         index < 2 and not player.has_basic_uses(index)
     ):
       continue
-    if skill == "Rainbless" and player.hp <= MAX_HP - (
-        BASIC_HEAL_AMOUNT if index < 2 else 25
-    ):
-      priority = 5.0 + hp_missing / MAX_HP * 5.0 + (0.5 if index == 2 else 0.0)
-      if index == 2 and player.heal_timer > 0:
-        continue
-      choices.append((priority, index))
-    elif skill == "Giant" and (
-        (index < 2 and player.stamina < MAX_STAMINA * 0.55)
-        or (index == 2 and threat)
-    ):
-      priority = (
-          (6.0 + (1.0 - stamina_ratio) * 4.0)
-          if index < 2
-          else (7.5 if danger else 4.0)
-      )
-      choices.append((priority, index))
-    elif (
-        skill == "Power"
-        and (threat or (index < 2 and enemy_deep))
-        and (not player.doubles or player.formation_front)
-        and player.power_timer <= 0
-        and player.basic_power_timer <= 0
-    ):
-      choices.append((5.0 + (1.0 if index == 2 else 0.0), index))
-    elif skill == "Speed" and (
-        (index == 2 and threat)
-        or (
-            index < 2
-            and threat
-            and player.stamina > 25
-            and distance > 80 * player.scale
+    scorer = _CPU_SKILL_SCORERS.get(skill)
+    if scorer is None:
+      continue
+    priority = scorer(
+        CpuSkillContext(
+            player=player,
+            ball=ball,
+            index=index,
+            distance=distance,
+            threat=threat,
+            danger=danger,
+            enemy_deep=enemy_deep,
+            hp_missing=hp_missing,
+            stamina_ratio=stamina_ratio,
         )
-    ):
-      choices.append(((6.5 if danger else 4.0) + (0.5 if index == 2 else 0.0), index))
-    elif skill == "Booom" and (
-        threat or (index < 2 and enemy_deep)
-    ) and (index < 2 or (player.booom_stacks > 0 and ball.booom_owner is None)):
-      choices.append((5.0, index))
-    elif skill == "Haste":
-      if index == 2 and (player.haste_rift is None or threat):
-        choices.append((4.5 if player.haste_rift is None else 6.0, index))
-      elif (
-          index < 2
-          and player.sp >= MAX_SP * 0.75
-          and player.haste_mag_timer <= 0
-      ):
-        choices.append((6.0, index))
+    )
+    if priority is not None:
+      choices.append((priority, index))
   if choices:
     _, best = max(
         (priority + random.uniform(-0.35, 0.35), index)

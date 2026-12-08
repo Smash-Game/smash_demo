@@ -23,7 +23,7 @@ from smash_demo.shared.simulation.ball_boundaries import (
 )
 from smash_demo.shared.simulation.collision import collide_player
 from smash_demo.shared.simulation.damage import apply_castle_damage
-from smash_demo.shared.simulation.haste import (
+from smash_demo.shared.simulation.abilities.haste import (
     advance_haste_slashes,
     apply_haste_slash,
     clear_haste_boost,
