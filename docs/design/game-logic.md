@@ -26,6 +26,43 @@ MatchState
   -> MatchSimulation
 ```
 
+### 現行コードへの対応
+
+上の図は責務の概念図であり、同名のクラスがすべて実装済みという意味ではない。現在の主な配置は次のとおり。
+
+| 責務 | 現在の配置 | 現状 |
+|---|---|---|
+| ルール定義 | `shared/rules/field.py`、`player.py`、`ball.py`、`skills.py`、`modes.py` | フィールド、Player、Ball、スキル、モード固有値を用途別に保持する |
+| 互換定数API | `shared/rules/constants.py` | 用途別ルールモジュールから全定数を再公開する。新規内部コードでは所有モジュールを直接参照する |
+| キャラクターID・チーム検証 | `shared/rules/characters.py` | キャラクターIDとチーム検証を持つ。クールダウンとカード一覧は互換再公開し、定義元は `skills.py` |
+| 幾何設定 | `shared/rules/geometry.py` | シングルス・ダブルスのフィールド形状を保持する |
+| Player実体・状態更新 | `shared/simulation/player_sim.py` | Player状態、タイマー、CPU/キー入力からの移動意図、ダメージ・スキル状態を持つ |
+| Player制御入力 | `shared/simulation/player_control.py` | CPU、キー、スティック、移動オーバーライドを共通の移動意図へ変換する |
+| Player移動適用 | `shared/simulation/player_movement.py` | ノックバック、ダッシュ、速度移動、フィールド境界制限を行う |
+| Playerタイマー進行 | `shared/simulation/player_timers.py` | シールド・強化・回復・クールダウン・Booomの時間効果を進める |
+| Playerスタミナ・Break | `shared/simulation/player_stamina.py` | スタミナ消費・回復、Break解除、接触時クールダウン・コスト・SP加算を行う |
+| Player体力・シールド | `shared/simulation/player_health.py` | HP回復、ダメージ吸収、シールド管理、腐食を適用する |
+| Player派生ステータス | `shared/simulation/player_stats.py` | 強化状態とタイマーに基づく攻撃力、魔力、移動速度を算出する |
+| Ball状態と物理更新 | `shared/simulation/ball_physics.py` | Ball状態とサブステップ進行を調整し、専用処理を呼び出す |
+| Ball tick準備 | `shared/simulation/ball_tick.py` | 経過時間、Booomイベント、Aura状態初期化、Playerの成長由来値を更新する |
+| Ball移動計算 | `shared/simulation/ball_motion.py` | 速度正規化、スピン適用、相対速度に応じたサブステップ数を計算する |
+| Ballタイマー | `shared/simulation/ball_timers.py` | ポップアップ寿命、Booom爆発表示時間、城ダメージクールダウンを進める |
+| Smash状態 | `shared/simulation/ball_smash.py` | Smash所有者・MAG状態の発動と解除、解除時のBall速度復帰を行う |
+| フィールド境界応答 | `shared/simulation/ball_boundaries.py` | 上下壁と左右の城側境界で反射し、城ダメージとBall効果解除を行う |
+| ゾーン腐食 | `shared/simulation/zone_corrosion.py` | Ballの城側ゾーン滞在時間を進め、Playerの最大HPを腐食させる |
+| Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
+| スキル | `shared/simulation/skills.py`、`simulation/abilities/`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Booom爆発効果、Hasteブーストと斬撃処理に分かれている |
+| 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |
+| ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |
+| CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断と低スタミナ時のBall回避を行う |
+| Snapshot状態モデル | `shared/model/` | Player/Ball同期状態の直列化ヘルパーとMatchStateコンテナを持つ。Player/Ballの実体クラスはsimulation側にある |
+| 試合エンティティ生成 | `client/app/match_factory.py` | モード設定からPlayer、Ball、フィールド形状を構成する |
+| オンライン試合更新 | `server/match/match_manager.py` | 共有Player/Ballを使い、サーバー入力を適用する |
+| ローカル試合更新 | `client/app/local_match.py` | ローカルPlayer/Ballの更新と勝敗状態の反映を行う |
+| オンライン試合セッション | `client/app/online_session.py` | オンライン接続の開始・終了、ロビー進行、Snapshot反映を扱う |
+
+キャラクターやスキルの定義を独立したデータモデルとして扱うこと、各Simulationをさらに分けることは今後の整理候補である。
+
 ## 3. フィールド・座標仕様
 
 現行の値を初期ルール定数として保持する。
@@ -125,7 +162,7 @@ MatchState
 - `apply_haste_slash(strength, owner)`
 - `damage_castle(target, attacker)`
 
-Ballは描画用画像を状態から分離する。
+Ballは描画用画像を状態から分離する。ダメージポップアップの数値イベントは同期対象のBall状態として保持し、色・サイズはクライアントのHUDで決める。
 
 ## 7. Physics
 

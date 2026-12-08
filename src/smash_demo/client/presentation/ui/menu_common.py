@@ -1,0 +1,93 @@
+"""共通メニュー描画ヘルパーと遊び方パネル。"""
+from smash_demo.client.presentation.theme import CYAN, PANEL_BG, RED, WHITE, YELLOW
+from smash_demo.shared.rules import CENTER_X
+
+
+def draw_howto_panel(
+    screen, font_s, font_m, use_jp, pygame_mod=None, center_x: int = CENTER_X
+) -> None:
+  if pygame_mod is None:
+    import pygame as pygame_mod
+  panel_w, panel_h = 980, 390
+  px = center_x - panel_w // 2
+  py = 255
+  pygame_mod.draw.rect(screen, PANEL_BG, (px, py, panel_w, panel_h), border_radius=12)
+  pygame_mod.draw.rect(screen, CYAN, (px, py, panel_w, panel_h), 2, border_radius=12)
+
+  if use_jp:
+    header = font_m.render("【 遊び方・ルールガイド 】", True, YELLOW)
+    left_lines = [
+        ("■ 勝利条件", YELLOW),
+        ("  ボールを弾いて相手の城（左右の壁）に当て、", WHITE),
+        ("  先に相手のHP（120）を0にしたら勝利！", WHITE),
+        ("", WHITE),
+        ("■ 操作方法", YELLOW),
+        ("  1P：WASD または左クリック長押しで移動 ／ 1〜4でスキル", WHITE),
+        ("      カーソルが離れるほど速く移動", WHITE),
+        ("  2P：IJKL で移動 ／ 7, 8, 9, 0 でスキル発動", WHITE),
+        ("", WHITE),
+        ("■ スタミナ と Break（スタン）", YELLOW),
+        ("  反射時ST-4（スマッシュは-13）、接触中-5/秒。", WHITE),
+        ("  離れて1秒後に回復+4/秒。スピンでも消費。", WHITE),
+        ("  STが0になると3秒間 Break状態 になり、", WHITE),
+        ("  移動速度が0.1倍に低下＆オーラが無効！", RED),
+    ]
+    right_lines = [
+        ("■ スキルカード（使用後に山札へ新カード追加）", YELLOW),
+        ("  [heal]  HPを40回復（山札に heal, power 追加）", GREEN),
+        ("  [power] 4秒間 ATK+20 ＆ 相手の接触ST削り増", RED),
+        ("          （山札に power, speed 追加）", WHITE),
+        ("  [speed] Break即解除・ST全快・4秒間 速度2倍", CYAN),
+        ("          （山札に heal, speed 追加）", WHITE),
+        ("", WHITE),
+        ("■ SP と スマッシュボール（4枠目）", YELLOW),
+        ("  ボール接触で削れたスタミナ分だけSPが溜まる！", WHITE),
+        ("  SPが50（100%）溜まると [4] / [0] で発動可能！", YELLOW),
+        ("  次にヒットするまで ボール速度2倍 ＆ ダメージ2倍！", RED),
+    ]
+  else:
+    header = font_m.render("[ HOW TO PLAY & RULES ]", True, YELLOW)
+    left_lines = [
+        ("WIN CONDITION", YELLOW),
+        ("  Hit the ball into the opponent's castle (side wall).", WHITE),
+        ("  Reduce the opponent's HP (120) to 0 to win!", WHITE),
+        ("", WHITE),
+        ("CONTROLS", YELLOW),
+        ("  1P: WASD or Hold Left Click to move / 1-4 Skills", WHITE),
+        ("      Move faster the further the cursor is", WHITE),
+        ("  2P: IJKL to move / 7, 8, 9, 0 Skills", WHITE),
+        ("", WHITE),
+        ("STAMINA & BREAK (STUN)", YELLOW),
+        ("  Hit costs 4 ST (13 vs Smash), aura costs 5/s.", WHITE),
+        ("  Recovers +4/s after 1s away. Spin also costs ST.", WHITE),
+        ("  At 0 ST: Break for 3s (0.1x speed, no aura!)", RED),
+    ]
+    right_lines = [
+        ("SKILL CARDS (Adds new cards to deck)", YELLOW),
+        ("  [heal]  Restore 40 HP (Adds heal, power)", GREEN),
+        ("  [power] +20 ATK & enemy ST drain / 4s", RED),
+        ("          (Adds power, speed)", WHITE),
+        ("  [speed] Cure Break, Max ST, 2x Speed / 4s", CYAN),
+        ("          (Adds heal, speed)", WHITE),
+        ("", WHITE),
+        ("SP & SMASH BALL (Slot 4)", YELLOW),
+        ("  Gain SP equal to Stamina spent on ball hits!", WHITE),
+        ("  At 50 SP (100%), press [4] or [0] to activate!", YELLOW),
+        ("  2x Ball Speed & 2x Damage until next hit!", RED),
+    ]
+
+  screen.blit(header, (center_x - header.get_width() // 2, py + 15))
+  for idx, (text, col) in enumerate(left_lines):
+    surf = font_s.render(text, True, col)
+    screen.blit(surf, (px + 24, py + 56 + idx * 22))
+  for idx, (text, col) in enumerate(right_lines):
+    surf = font_s.render(text, True, col)
+    screen.blit(surf, (center_x + 24, py + 56 + idx * 26))
+
+
+def _make_overlay(pygame_mod, geom, alpha: int):
+  overlay = pygame_mod.Surface((geom.width, geom.height), pygame_mod.SRCALPHA)
+  overlay.fill((0, 0, 0, alpha))
+  return overlay
+
+

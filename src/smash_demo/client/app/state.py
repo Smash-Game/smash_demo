@@ -1,0 +1,194 @@
+"""クライアントアプリ全体の状態コンテナ（ClientAppState）と画面選択肢の純粋ヘルパー。"""
+from collections import deque
+from dataclasses import dataclass, field
+import math
+import random
+import time
+from typing import Any
+
+from smash_demo.shared.rules import (
+    CHARACTERS,
+    DEFAULT_GEOMETRY,
+    MAX_SMASH_STOCK,
+    MatchGeometry,
+    team_is_valid,
+)
+
+
+def cycle_doubles_roles(assignments, index: int, direction: int) -> None:
+  roles = ("CPU", "1P", "2P")
+  old = assignments[index]
+  choice = roles.index(old)
+  for _ in roles:
+    choice = (choice + direction) % len(roles)
+    new = roles[choice]
+    if old == "1P" and (new == "CPU" or new not in assignments):
+      continue
+    if new in ("1P", "2P") and new in assignments:
+      other = assignments.index(new)
+      assignments[other] = old
+    assignments[index] = new
+    return
+
+
+def summarize_frame_times(samples):
+  if len(samples) < 2:
+    return None
+  elapsed = samples[-1][0] - samples[0][0]
+  if elapsed <= 0:
+    return None
+  frame_times = sorted(sample[1] for sample in list(samples)[1:])
+  count = len(frame_times)
+  return {
+      "fps": count / elapsed,
+      "average_ms": sum(frame_times) / count,
+      "p95_ms": frame_times[max(0, math.ceil(count * 0.95) - 1)],
+      "max_ms": frame_times[-1],
+  }
+
+
+def online_roster_has_matchup(roster) -> bool:
+  roles = {member.get("room_role"): member.get("id") for member in roster}
+  return isinstance(roles.get("1P"), int) and isinstance(roles.get("2P"), int)
+
+
+def online_gameover_choices(is_owner: bool, roster, disconnected: bool, use_jp: bool):
+  if disconnected:
+    return (("leave", "ルームメニューに戻る" if use_jp else "Back to room menu"),)
+  choices = []
+  if is_owner and online_roster_has_matchup(roster):
+    choices.append(("rematch", "再試合" if use_jp else "Rematch"))
+  choices.append(("lobby", "ロビーに戻る" if use_jp else "Return to room lobby"))
+  choices.append(("leave", "ルームを退出" if use_jp else "Leave room"))
+  return tuple(choices)
+
+
+def lobby_leave_choices(use_jp: bool):
+  return (
+      ("leave", "退出する" if use_jp else "Leave"),
+      ("cancel", "キャンセル" if use_jp else "Cancel"),
+  )
+
+
+def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
+  stage = app_state.menu_stage
+  if stage == "mode":
+    return (
+        ("固定スキルモード", "カードモード", "ダブルスモード")
+        if use_jp
+        else ("Fixed skills", "Card mode", "Doubles")
+    )
+  if stage == "opponent":
+    if use_jp and app_state.fixed_mode and not app_state.doubles_mode:
+      return ("対人戦", "CPU戦", "オンライン対戦")
+    if use_jp:
+      return ("対人戦", "CPU戦")
+    if app_state.fixed_mode and not app_state.doubles_mode:
+      return ("Human", "CPU", "Online")
+    return ("Human", "CPU")
+  if stage == "level":
+    return (
+        ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い")
+        if use_jp
+        else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
+    )
+  if stage == "cpu_team":
+    return (
+        ("おすすめ構成", "CPUカスタム")
+        if use_jp
+        else ("Recommended team", "Customize CPU")
+    )
+  return tuple(
+      f"{('サブ1', 'サブ2', 'メイン')[i] if use_jp else ('Sub 1', 'Sub 2', 'Main')[i]}:  < {skill} >"
+      for i, skill in enumerate(app_state.cpu_team)
+  ) + (("決定" if use_jp else "Confirm"),)
+
+
+def current_online_gameover_choices(app_state: "ClientAppState", use_jp: bool):
+  client = app_state.online_client
+  disconnected = (
+      client is None
+      or app_state.winner == "Server disconnected"
+      or time.monotonic() - client.last_received > 5.0
+  )
+  roster = client.roster if client is not None else []
+  is_owner = bool(client is not None and client.is_owner)
+  return disconnected, online_gameover_choices(is_owner, roster, disconnected, use_jp)
+
+
+@dataclass
+class ClientAppState:
+  server_address: str = "127.0.0.1:8765"
+  online_mode: bool = False
+  state: str = "username"
+  geometry: MatchGeometry = DEFAULT_GEOMETRY
+
+  p2_is_cpu: bool = True
+  fixed_mode: bool = False
+  doubles_mode: bool = False
+  doubles_assignments: list[str] = field(
+      default_factory=lambda: ["1P", "CPU", "2P", "CPU"]
+  )
+  doubles_cpu_teams: list[list[str]] = field(
+      default_factory=lambda: [random.sample(CHARACTERS, 3) for _ in range(4)]
+  )
+  doubles_cursor: int = 0
+  extra_players: list[Any] = field(default_factory=list)
+
+  online_client: Any = None
+  online_message: str = ""
+  room_action: str = "create"
+  room_code: str = ""
+  room_menu_selection: int = 0
+  lobby_cursor: int = 0
+  lobby_leave_confirm: bool = False
+  lobby_leave_selection: int = 1
+  player_name: str = ""
+  player_name_error: str = ""
+  ime_text: str = ""
+  text_input_active: bool = False
+  online_stock_limit: int = MAX_SMASH_STOCK
+  online_rematch_pending: bool = False
+  online_returned_to_lobby: bool = False
+  online_gameover_entered_at: float = 0.0
+
+  teams: list[list[str]] = field(
+      default_factory=lambda: [
+          ["Power", "Rainbless", "Speed"],
+          ["Power", "Rainbless", "Giant"],
+      ]
+  )
+  cpu_team: list[str] = field(default_factory=lambda: random.sample(CHARACTERS, 3))
+  cpu_level: int = 3
+  menu_stage: str = "mode"
+  menu_cursor: int = 0
+  cpu_custom_slot: int = 0
+  setup_player: int = 0
+  setup_slot: int = 0
+  setup_slots: list[int] = field(default_factory=lambda: [0, 0])
+  setup_ready: list[bool] = field(default_factory=lambda: [False, False])
+  show_help_in_game: bool = False
+  match_elapsed: float = 0.0
+
+  p1: Any = None
+  p2: Any = None
+  ball: Any = None
+  winner: str | None = None
+  gameover_selection: int = 0
+  pause_selection: int = 0
+  options_selection: int = 0
+  options_return: str = "title"
+  pairing_return: str = "title"
+  key_config: Any = None
+  key_config_return: str = "options"
+
+  running: bool = True
+  frame_time_samples: deque = field(default_factory=lambda: deque(maxlen=180))
+  frame_metrics: dict | None = None
+  next_frame_metrics_update: float = 0.0
+  online_stock_limit_default: int = 1
+
+  def team_valid(self, player_index: int) -> bool:
+    return len(self.teams[player_index]) == 3 and team_is_valid(
+        self.teams[player_index]
+    )
