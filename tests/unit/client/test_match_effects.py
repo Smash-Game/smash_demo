@@ -118,7 +118,7 @@ class SmashEffectTests(unittest.TestCase):
     with patch('smash_demo.client.presentation.field_renderer._draw_haste_rift') as draw_rift:
       _draw_haste_effects(pygame, screen, geom, player, 1.0)
     self.assertEqual(draw_rift.call_args_list[0].args[6:], (0.02, 0.5))
-    player.haste_warp_trail[4] = HASTE_WARP_TRAIL_DURATION - 0.9
+    player.haste_warp_trail[4] = HASTE_WARP_TRAIL_DURATION - 0.05
     with patch('smash_demo.client.presentation.field_renderer._draw_haste_rift') as draw_rift:
       _draw_haste_effects(pygame, screen, geom, player, 1.0)
     self.assertEqual(draw_rift.call_args_list[0].args[6:], (1.0, 1.0))
