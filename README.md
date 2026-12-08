@@ -2,6 +2,26 @@
 
 キーボードまたはコントローラーで遊べる、スキル付きエアホッケーゲームです。CPU対戦、ローカル2人対戦、オンライン対戦に対応しています。
 
+## 共同作業・開発ルール（設計書の準拠）
+
+共同作業で機能追加・修正・リファクタリングを行う際は、`docs/design/` 配下の設計書に準拠してください。
+
+- [ディレクトリ構成](docs/design/directory-structure.md) / [移行計画](docs/design/migration-plan.md)：モジュール分割方針と移行計画
+- [ゲームロジック](docs/design/game-logic.md)：スキル・物理・勝敗判定の仕様
+- [システム構成](docs/design/system-architecture.md) / [サーバー構成](docs/design/server-architecture.md)：クライアント・サーバー間の構成と責務境界
+- [通信プロトコル仕様](docs/design/protocol-specification.md)：MessagePack 電文仕様・互換性ルール
+- [テスト戦略](docs/design/test-strategy.md)：単体・結合テストの観点と基準
+
+仕様や構成を変更した場合は、該当する設計書・テストもあわせて更新し、マージ前に全テストが通ることを確認してください。
+
+### 開発者向け
+
+テストを実行するには（仮想環境有効化後）：
+
+```powershell
+python -m unittest discover -s test
+```
+
 ## 動作環境
 
 - Windows
