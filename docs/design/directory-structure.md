@@ -48,6 +48,7 @@
 │  │  │  ├─ interpolator.py
 │  │  │  └─ reconciler.py
 │  │  └─ presentation/
+│  │     ├─ domain_effects.py      # 試作Domain専用の表示演出
 │  │     ├─ effects.py             # 試合状態に応じた視覚エフェクト
 │  │     ├─ field_renderer.py
 │  │     ├─ hud_renderer.py
@@ -109,6 +110,7 @@
 │        ├─ collision.py
 │        ├─ skills.py
 │        ├─ abilities/
+│        │  ├─ domain.py          # 試作キャラの領域・感電
 │        │  ├─ fixed_skills.py
 │        │  ├─ cards.py
 │        │  ├─ power.py

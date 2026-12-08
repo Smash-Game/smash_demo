@@ -175,6 +175,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒",
             "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
         ),
+        "Domain": ("HPの空きに最大12シールド / 3秒", "領域展開 / 6秒・領域スマッシュに感電"),
     }
   else:
     descriptions = {
@@ -201,6 +202,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s",
             "1 charge +1/4s; press again after 1s to detonate",
         ),
+        "Domain": ("Up to 12 shield in missing HP / 3s", "Domain / 6s; empowered smash shocks"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):

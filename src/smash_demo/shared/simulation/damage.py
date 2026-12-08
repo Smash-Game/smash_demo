@@ -10,6 +10,9 @@ from smash_demo.shared.rules.modes import (
 from smash_demo.shared.rules.skills import (
     HASTE_DAMAGE_BONUS,
 )
+from smash_demo.shared.simulation.abilities.domain import (
+    DOMAIN_CASTLE_DOT_DURATION, DOMAIN_SMASH_MULTIPLIER,
+)
 
 
 
@@ -19,8 +22,11 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
     return
   dmg = attacker.current_atk
   if ball.smash_owner == attacker.pid:
-    dmg *= 2
+    dmg *= DOMAIN_SMASH_MULTIPLIER if ball.domain_smash_owner == attacker.pid else 2
     dmg += ball.smash_mag_bonus
+    if ball.domain_smash_owner == attacker.pid and attacker.side != target_player.side:
+      target_player.domain_dot_timer = DOMAIN_CASTLE_DOT_DURATION
+      target_player.domain_dot_accumulator = 0.0
   dmg *= 1.0 + HASTE_DAMAGE_BONUS * ball.haste_strength()
   dmg = math.ceil(dmg)
   if target_player.doubles:

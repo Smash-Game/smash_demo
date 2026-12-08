@@ -17,6 +17,7 @@ from smash_demo.shared.simulation.ball_motion import (
     normalize_ball_speed,
 )
 from smash_demo.shared.simulation.abilities import detonate_booom
+from smash_demo.shared.simulation.abilities.domain import advance_domain_presence
 from smash_demo.shared.simulation.ball_boundaries import (
     resolve_horizontal_boundary,
     resolve_vertical_boundary,
@@ -97,6 +98,7 @@ class Ball:
     self.vy = math.sin(angle) * self.normal_speed
     self.smash_owner = None
     self.smash_mag_bonus = 0
+    self.domain_smash_owner = None
     self.last_touch_pid = None
     self.haste_boost = 0.0
     self.haste_distance = 0.0
@@ -154,6 +156,7 @@ class Ball:
       self._apply_spin(step_dt)
       self.x += self.vx * step_dt
       self.y += self.vy * step_dt
+      advance_domain_presence(self, players, step_dt)
       adjust_haste_speed = self._step_haste_slashes(players, step_dt)
       if adjust_haste_speed and math.hypot(self.vx, self.vy):
         normalize_ball_speed(self, self.normal_speed)

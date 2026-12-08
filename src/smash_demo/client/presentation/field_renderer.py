@@ -2,6 +2,9 @@
 import math
 
 from smash_demo.client.prediction import reconciled_draw_position
+from smash_demo.client.presentation.domain_effects import (
+    draw_domain_charge, draw_domain_field, draw_domain_smash,
+)
 from smash_demo.client.presentation.effects import (
     HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
@@ -290,6 +293,7 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
   b_pos = (int(ball.x), int(ball.y))
   draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
   draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
+  draw_domain_charge(pygame_mod, screen, ball, players, match_elapsed)
   if ball.haste_strength() > 0:
     haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
     pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
@@ -307,6 +311,7 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
       screen.blit(ball.img, rect)
     else:
       pygame_mod.draw.circle(screen, WHITE, b_pos, ball.radius)
+  draw_domain_smash(pygame_mod, screen, ball, match_elapsed)
   draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
     pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)
@@ -387,6 +392,16 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   )
 
   players = (app_state.p1, app_state.p2, *app_state.extra_players)
+  for player in players:
+    if player.domain_dot_timer > 0:
+      shock = pygame_mod.Surface((24, field_h), pygame_mod.SRCALPHA)
+      for index in range(4):
+        y = int((app_state.match_elapsed * 85 + index * field_h / 4) % field_h)
+        points = [(12, y - 10), (8, y - 4), (15, y), (9, y + 5), (12, y + 10)]
+        pygame_mod.draw.lines(shock, (155, 205, 255, 175), False, points, 2)
+      wall_x = geom.field_left if player.side == 1 else geom.field_right
+      screen.blit(shock, (wall_x - 12, geom.field_top))
+    draw_domain_field(pygame_mod, screen, player, app_state.match_elapsed)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
   if getattr(app_state, '_wind_effect_ball', None) is not app_state.ball:
     app_state._wind_effect_ball = app_state.ball
@@ -419,13 +434,14 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
         (p.radius * 2 + 2, p.radius * 2 + 2), pygame_mod.SRCALPHA
     )
     aura_color = GRAY if p.is_broken else p.color
-    pygame_mod.draw.circle(
-        aura, (*aura_color, 105), (p.radius + 1, p.radius + 1), p.radius
-    )
-    pygame_mod.draw.circle(
-        aura, (*aura_color, 245), (p.radius + 1, p.radius + 1), p.radius, 1
-    )
-    screen.blit(aura, (pos[0] - p.radius - 1, pos[1] - p.radius - 1))
+    if p.domain_timer <= 0:
+      pygame_mod.draw.circle(
+          aura, (*aura_color, 105), (p.radius + 1, p.radius + 1), p.radius
+      )
+      pygame_mod.draw.circle(
+          aura, (*aura_color, 245), (p.radius + 1, p.radius + 1), p.radius, 1
+      )
+      screen.blit(aura, (pos[0] - p.radius - 1, pos[1] - p.radius - 1))
     if p.img:
       rect = p.img.get_rect(center=pos)
       screen.blit(p.img, rect)
@@ -436,6 +452,14 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
 
     if p.fixed_team and p.fixed_team[2] == "Booom":
       _draw_booom_stacks(pygame_mod, screen, pos[0], pos[1] - p.radius, p.booom_stacks)
+    if p.domain_slow_timer > 0:
+      pygame_mod.draw.circle(screen, (155, 205, 255), pos, p.core_radius + 5, 2)
+      for direction in (-1, 1):
+        x = pos[0] + direction * (p.core_radius + 5)
+        y = pos[1] + round(3 * math.sin(app_state.match_elapsed * 9 + direction))
+        points = [(x, y - 7), (x + direction * 4, y - 3),
+                  (x + direction, y + 1), (x + direction * 5, y + 6)]
+        pygame_mod.draw.lines(screen, (190, 225, 255), False, points, 2)
 
     if app_state.doubles_mode and not app_state.online_mode:
       role = doubles_player_label(p)

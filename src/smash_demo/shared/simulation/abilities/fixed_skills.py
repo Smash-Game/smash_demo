@@ -4,6 +4,8 @@ from smash_demo.shared.simulation.abilities.booom import (
     request_booom_remote,
 )
 from smash_demo.shared.simulation.abilities.giant import apply_giant_skill
+from smash_demo.shared.simulation.abilities.domain import apply_domain_skill
+from smash_demo.shared.rules.characters import ENABLE_EXPERIMENTAL_DOMAIN
 from smash_demo.shared.simulation.abilities.haste import apply_haste_skill
 from smash_demo.shared.simulation.abilities.power import apply_power_skill
 from smash_demo.shared.simulation.abilities.rainbless import apply_rainbless_skill
@@ -17,6 +19,8 @@ _FIXED_SKILL_EFFECTS = {
     "Haste": apply_haste_skill,
     "Booom": apply_booom_skill,
 }
+if ENABLE_EXPERIMENTAL_DOMAIN:
+  _FIXED_SKILL_EFFECTS["Domain"] = apply_domain_skill
 
 
 def apply_fixed_skill(player, slot_idx: int, skill: str, ball) -> tuple[bool, float | None]:

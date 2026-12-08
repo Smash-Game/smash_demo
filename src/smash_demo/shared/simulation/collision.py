@@ -21,6 +21,7 @@ from smash_demo.shared.rules.skills import (
     BOOOM_BASIC_REGEN_DELAY_MULTIPLIER,
     POWER_EXTRA_STAMINA_DMG,
 )
+from smash_demo.shared.simulation.abilities.domain import DOMAIN_SLOW_DURATION
 
 
 def collide_player(ball, player, players, step, dt, step_dt) -> None:
@@ -30,15 +31,18 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
   px, py = player.x - player.vx * remaining, player.y - player.vy * remaining
   dx, dy = ball.x - px, ball.y - py
   dist = math.hypot(dx, dy)
-  if dist >= ball.radius + player.radius:
+  domain_active = player.domain_timer > 0
+  collision_radius = player.core_radius if domain_active else player.radius
+  if dist >= ball.radius + collision_radius:
     if ball.in_aura[player.pid]:
       spin = ball.rubbing[player.pid]
-      ball.curve_rate = spin if abs(spin) >= MIN_SPIN_RATE else 0.0
-      if ball.curve_rate and not player.is_broken:
-        player.consume_stamina(
-            abs(spin) * SPIN_STAMINA_COST_PER_RATE, ball_contact=True
-        )
-      ball.spin_elapsed = 0.0
+      if not domain_active:
+        ball.curve_rate = spin if abs(spin) >= MIN_SPIN_RATE else 0.0
+        if ball.curve_rate and not player.is_broken:
+          player.consume_stamina(
+              abs(spin) * SPIN_STAMINA_COST_PER_RATE, ball_contact=True
+          )
+        ball.spin_elapsed = 0.0
       ball.in_aura[player.pid] = False
       ball.rubbing[player.pid] = 0.0
     ball.aura_timers[player.pid] = 0.0
@@ -60,7 +64,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     ball.rubbing[player.pid] = 0.0
     ball.curve_rate = 0.0
     ball.spin_elapsed = 0.0
-  if not player.is_broken:
+  if not player.is_broken and not domain_active:
     player.consume_stamina(AURA_STAMINA_COST_PER_SEC * step_dt, ball_contact=True)
 
   core_dist = ball.radius + player.core_radius
@@ -70,7 +74,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
       if dist
       else (1.0 if player.side == 1 else -1.0, 0.0)
   )
-  if not player.is_broken:
+  if not player.is_broken and not domain_active:
     depth = min(
         1.0,
         max(
@@ -106,6 +110,9 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     extra_cost += SMASH_EXTRA_STAMINA_COST
   hit = not ball.aura_locked[player.pid] and player.on_ball_hit(extra_cost)
   inward = (ball.vx - player.vx) * nx + (ball.vy - player.vy) * ny
+  if (ball.domain_smash_owner is not None and smash_player is not None
+      and smash_player.side != player.side and (hit or (core_contact and inward < 0))):
+    player.domain_slow_timer = max(player.domain_slow_timer, DOMAIN_SLOW_DURATION)
   if (
       ball.booom_owner is not None
       and (player.side != ball.booom_side or player.pid == ball.booom_owner)

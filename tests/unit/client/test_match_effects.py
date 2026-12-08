@@ -13,6 +13,9 @@ from smash_demo.client.presentation.hud_renderer import (
     _draw_smash_card, gauge_effect_colors, smash_charge_progress,
 )
 from smash_demo.client.presentation.field_renderer import _draw_haste_effects, draw_special_effect
+from smash_demo.client.presentation.domain_effects import (
+    draw_domain_charge, draw_domain_field, draw_domain_smash,
+)
 from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSE_DURATION, HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
     HASTE_WARP_RIFT_FADE_DURATION,
@@ -22,6 +25,43 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_domain_effects_only_draw_when_active(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    screen = MagicMock()
+    player = SimpleNamespace(domain_timer=0)
+    ball = SimpleNamespace(domain_smash_owner=None)
+    draw_domain_field(pygame, screen, player, 1.0)
+    draw_domain_smash(pygame, screen, ball, 1.0)
+    pygame.Surface.assert_not_called()
+    screen.blit.assert_not_called()
+
+  def test_domain_charge_only_appears_inside_domain(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    screen = MagicMock()
+    geom = SimpleNamespace(field_left=60, field_right=1140, field_top=110,
+                           field_bottom=590, left_move_limit=492, right_move_limit=708)
+    player = SimpleNamespace(domain_timer=4.0, geometry=geom, side=1, x=200, y=350)
+    ball = SimpleNamespace(domain_smash_owner=None, x=900, y=350, radius=32)
+    draw_domain_charge(pygame, screen, ball, [player], 1.0)
+    pygame.Surface.assert_not_called()
+    ball.x = 400
+    draw_domain_charge(pygame, screen, ball, [player], 1.0)
+    self.assertTrue(screen.blit.called)
+
+  def test_domain_field_stays_inside_its_gameplay_bounds(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    screen = MagicMock()
+    geom = SimpleNamespace(field_left=60, field_right=1140, field_top=110,
+                           field_bottom=590, left_move_limit=492, right_move_limit=708)
+    player = SimpleNamespace(domain_timer=4.0, geometry=geom, side=1,
+                             x=200, y=350, scale=1)
+    draw_domain_field(pygame, screen, player, 1.0)
+    pygame.Surface.assert_called_once_with((648, 480), pygame.SRCALPHA)
+    self.assertEqual(screen.blit.call_args.args[1], (60, 110))
+
   def test_spark_burst_moves_and_fades_over_time(self):
     pygame = MagicMock()
     layer = MagicMock()
@@ -217,7 +257,8 @@ class SmashEffectTests(unittest.TestCase):
     pygame.SRCALPHA = 1
     screen = MagicMock()
     ball = SimpleNamespace(x=50, y=0, vx=0, vy=0, radius=32, in_aura={1: True})
-    player = SimpleNamespace(pid=1, vx=0, vy=0, radius=26, scale=1, is_broken=False)
+    player = SimpleNamespace(pid=1, vx=0, vy=0, radius=26, core_radius=15,
+                             domain_timer=0, scale=1, is_broken=False)
     draw_contact_sparks(pygame, screen, ball, [player], 1.0, [(0, 0)])
     screen.blit.assert_not_called()
     player.vy = 200
@@ -248,7 +289,8 @@ class SmashEffectTests(unittest.TestCase):
     pygame = MagicMock()
     pygame.SRCALPHA = 1
     ball = SimpleNamespace(x=50, y=0, vx=0, vy=0, radius=32, in_aura={1: True})
-    player = SimpleNamespace(pid=1, vx=0, vy=80, radius=26, scale=1, is_broken=False)
+    player = SimpleNamespace(pid=1, vx=0, vy=80, radius=26, core_radius=15,
+                             domain_timer=0, scale=1, is_broken=False)
     draw_contact_sparks(pygame, MagicMock(), ball, [player], 1.0, [(0, 0)])
     weak_count = pygame.draw.line.call_count
     pygame.draw.line.reset_mock()

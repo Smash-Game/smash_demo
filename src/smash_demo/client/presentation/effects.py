@@ -194,7 +194,8 @@ def draw_contact_sparks(pg, screen, ball, players, elapsed, positions, online=Fa
   for player, (px, py) in zip(players, positions):
     dx, dy = ball.x - px, ball.y - py
     distance = math.hypot(dx, dy)
-    if distance < 0.01 or distance >= ball.radius + player.radius:
+    contact_radius = player.core_radius if player.domain_timer > 0 else player.radius
+    if distance < 0.01 or distance >= ball.radius + contact_radius:
       continue
     # Online snapshots do not include in_aura. Use the displayed overlap there;
     # local matches can additionally confirm the simulation contact state.

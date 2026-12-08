@@ -24,6 +24,12 @@ def _encode_wire_payload(
   if message_type != MessageType.SNAPSHOT:
     return payload
   wire_payload = dict(payload)
+  domain_fields = ("domain_timer", "domain_slow_timer", "domain_dot_timer")
+  has_domain = any(
+      "Domain" in (player.get("fixed_team") or ())
+      or any(player.get(field, 0) for field in domain_fields)
+      for player in payload["players"]
+  ) or payload["ball"].get("domain_smash_owner") is not None
   wire_payload["players"] = [
       [player[field] for field in PLAYER_STATE_ORDER]
       + ([player["booom_stacks"]] if "booom_stacks" in player else [])
@@ -32,9 +38,15 @@ def _encode_wire_payload(
   ]
   ball = payload["ball"]
   wire_payload["ball"] = [ball[field] for field in BALL_STATE_ORDER] + (
-      [ball.get(field) for field in ("booom_owner", "booom_stacks", "booom_blast")]
+      [ball.get("booom_owner"), ball.get("booom_stacks", 0), ball.get("booom_blast")]
       if "booom_stacks" in ball else []
   )
+  if has_domain:
+    wire_payload["domain"] = {
+        "players": [[player.get(field, 0.0) for field in domain_fields]
+                    for player in payload["players"]],
+        "smash_owner": ball.get("domain_smash_owner"),
+    }
   return wire_payload
 
 
@@ -70,8 +82,20 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
       state["booom_flinch_timer"] = wire[len(PLAYER_STATE_ORDER) + 1]
   if len(ball) > len(BALL_STATE_ORDER):
     decoded_payload["ball"].update(
-        zip(("booom_owner", "booom_stacks", "booom_blast"), ball[-3:])
+        zip(("booom_owner", "booom_stacks", "booom_blast"),
+            ball[len(BALL_STATE_ORDER):len(BALL_STATE_ORDER) + 3])
     )
+  if "domain" in wire_payload:
+    extension = _require_map(wire_payload["domain"], "snapshot.domain")
+    _require_fields(extension, {"players", "smash_owner"}, "snapshot.domain")
+    values = extension["players"]
+    if (not isinstance(values, list) or len(values) != len(players)
+        or any(not isinstance(item, list) or len(item) != 3 for item in values)):
+      raise ProtocolError("snapshot.domain.players must contain three timers per player")
+    for state, item in zip(decoded_payload["players"], values):
+      state.update(zip(("domain_timer", "domain_slow_timer", "domain_dot_timer"), item))
+    decoded_payload["ball"]["domain_smash_owner"] = extension["smash_owner"]
+    decoded_payload.pop("domain")
   return decoded_payload
 
 

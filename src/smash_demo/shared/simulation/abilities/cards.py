@@ -7,6 +7,7 @@ from smash_demo.shared.rules.skills import (
     SMASH_COOLDOWN,
     SPEED_DURATION,
 )
+from smash_demo.shared.simulation.abilities.domain import in_domain
 
 
 def _card_heal(player, _ball) -> tuple[bool, float, bool]:
@@ -33,6 +34,7 @@ def _card_smash_ball(player, ball) -> tuple[bool, float, bool]:
   if player.sp < MAX_SP or ball.is_smashed:
     return False, 0.0, False
   ball.activate_smash(player.pid, player.current_mag)
+  ball.domain_smash_owner = player.pid if in_domain(player, ball) else None
   player.sp -= MAX_SP
   player.sp_flash_timer = 0.0
   return True, SMASH_COOLDOWN, False

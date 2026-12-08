@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from online_net import OnlineClient
+from smash_demo.shared.rules.characters import ENABLE_EXPERIMENTAL_DOMAIN
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,13 @@ def unused_udp_port():
 
 class OnlineClientIntegrationTests(unittest.TestCase):
   def test_client_completes_room_match_and_snapshot_flow(self):
+    self._exercise_room(TEAM)
+
+  @unittest.skipUnless(ENABLE_EXPERIMENTAL_DOMAIN, 'Domain experiment is disabled')
+  def test_domain_activates_and_reaches_opponent_snapshot(self):
+    self._exercise_room(['Power', 'Speed', 'Domain'])
+
+  def _exercise_room(self, first_team):
     port = unused_udp_port()
     process = subprocess.Popen(
         [
@@ -48,7 +56,7 @@ class OnlineClientIntegrationTests(unittest.TestCase):
 
     try:
       address = f"127.0.0.1:{port}"
-      first = OnlineClient(address, TEAM, create_room=True)
+      first = OnlineClient(address, first_team, create_room=True)
       first.start()
       pump_until([first], lambda: first.member_id is not None)
       self.assertTrue(first.is_owner)
@@ -75,7 +83,7 @@ class OnlineClientIntegrationTests(unittest.TestCase):
           first.phase == "team_select" and second.phase == "team_select"
       ))
 
-      first.submit_team(TEAM)
+      first.submit_team(first_team)
       second.submit_team(TEAM)
       pump_until([first, second], lambda: (
           first.phase == "playing" and second.phase == "playing"
@@ -89,6 +97,11 @@ class OnlineClientIntegrationTests(unittest.TestCase):
       self.assertEqual(len(first.snapshot_history[-1][1]["state"]["players"]), 2)
       self.assertEqual(
           first.snapshot_history[-1][1]["state"]["mode"], "fixed")
+      if first_team[2] == 'Domain':
+        first.send_input((0.0, 0.0), [2], 1 / 60)
+        pump_until([first, second], lambda: (
+            second.snapshot_history[-1][1]['state']['players'][0].get('domain_timer', 0) > 0
+        ))
       initial_x = first.snapshot_history[-1][1]["state"]["players"][0]["x"]
       deadline = time.monotonic() + 3.0
       while time.monotonic() < deadline:

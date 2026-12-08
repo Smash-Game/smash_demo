@@ -2,7 +2,10 @@
 from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
 
 
-CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom")  # 選択可能な固定スキルキャラ
+ENABLE_EXPERIMENTAL_DOMAIN = True
+CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom") + (
+    ("Domain",) if ENABLE_EXPERIMENTAL_DOMAIN else ()
+)
 
 
 def team_is_valid(team) -> bool:

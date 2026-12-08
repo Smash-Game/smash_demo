@@ -199,8 +199,10 @@ def draw_doubles_sp_gauge(pygame_mod, screen, player, x, font) -> None:
 
 def gauge_effect_colors(player, healing, stamina_gain):
   """Select subtle gauge highlights from active or recently observed effects."""
-  health = (110, 255, 190) if healing or player.heal_timer > 0 else (
+  health = (150, 195, 255) if getattr(player, 'domain_dot_timer', 0) > 0 else (
+      (110, 255, 190) if healing or player.heal_timer > 0 else (
       (120, 225, 255) if player.shield_amount > 0 else None
+      )
   )
   stamina = (150, 235, 255) if stamina_gain or player.giant_timer > 0 else (
       (100, 220, 255) if player.speed_timer > 0 else None

@@ -6,10 +6,12 @@ from smash_demo.shared.rules.player import (
 )
 from smash_demo.shared.rules.skills import HEAL_AMOUNT
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
+from smash_demo.shared.simulation.abilities.domain import advance_domain_timers
 
 
 def advance_player_timers(player, dt):
   """Advance timed Player effects and return delay/flinch values for this tick."""
+  advance_domain_timers(player, dt)
   player.corrosion_flash = max(0.0, player.corrosion_flash - dt)
   if not player.doubles:
     player.update_shields(dt)

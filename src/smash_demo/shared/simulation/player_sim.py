@@ -101,6 +101,10 @@ class Player:
     self.booom_flinch_timer = 0.0
     self.booom_knockback_x = 0.0
     self.booom_knockback_y = 0.0
+    self.domain_timer = 0.0
+    self.domain_slow_timer = 0.0
+    self.domain_dot_timer = 0.0
+    self.domain_dot_accumulator = 0.0
 
     self.hp = MAX_HP
     self.stamina = MAX_STAMINA

@@ -10,6 +10,7 @@ from smash_demo.shared.rules.skills import (
     POWER_ATK_BONUS,
     SPEED_MULTIPLIER,
 )
+from smash_demo.shared.simulation.abilities.domain import DOMAIN_SLOW_FACTOR
 
 
 def current_atk(player):
@@ -31,4 +32,6 @@ def current_speed(player):
     speed *= BREAK_SPEED_MULTIPLIER
   elif player.speed_timer > 0:
     speed *= SPEED_MULTIPLIER
+  if player.domain_slow_timer > 0:
+    speed *= DOMAIN_SLOW_FACTOR
   return speed

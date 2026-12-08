@@ -61,7 +61,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`2.0`（`0x0200`）。検証時はmajorを照合する。v2ではSnapshot内のプレイヤー・ボール状態を固定順序配列で送信する。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`2.1`（`0x0201`）。検証時はmajorを照合する。v2ではSnapshot内のプレイヤー・ボール状態を固定順序配列で送信する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -245,8 +245,11 @@ Payloadに追加フィールドはない。試合中のポーズ切り替えは�
 | `players` | array[2] | 必須 | プレイヤー状態。Player mapはwire上では固定順序配列 |
 | `ball` | map | 必須 | ボール状態。wire上では固定順序配列 |
 | `winner` | enum/null | 任意 | 確定勝敗 |
+| `domain` | map | 試作Domainが試合に存在する場合 | 領域・感電状態の任意拡張。通常のPlayer/Ball配列順序は変わらない |
 
-Player状態フィールド（すべて必須。wire上の配列順序はプロトコルバージョン1系で固定）:
+`domain.players` は2人分の `[domain_timer, domain_slow_timer, domain_dot_timer]`（非負float32）、`domain.smash_owner` は特殊スマッシュの所有者（1/2またはnull）。デコード時はPlayer/Ball状態へ展開する。Domainを使う試合は、そのキャラクターIDと拡張に対応したサーバー・全参加者・観戦者を必要とする。試作を使用しない通常のSnapshotにはこの拡張を付けない。
+
+Player状態フィールド（すべて必須。wire上の配列順序はプロトコルバージョン2系で固定）:
 
 | フィールド | 型 | 意味・検証 |
 |---|---|---|

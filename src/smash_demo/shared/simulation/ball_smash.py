@@ -16,6 +16,7 @@ def activate_smash(ball, owner_pid, mag=0) -> None:
 
 
 def clear_smash(ball) -> None:
+  ball.domain_smash_owner = None
   if is_smashed(ball):
     speed = math.hypot(ball.vx, ball.vy)
     if speed > 0:

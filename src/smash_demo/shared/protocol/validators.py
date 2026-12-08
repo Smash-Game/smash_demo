@@ -87,7 +87,7 @@ def _validate_room_code(value: Any) -> None:
 def _validate_player_state(value: Any) -> None:
   player = _require_map(value, "player")
   _require_fields(player, PLAYER_STATE_FIELDS, "player")
-  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer"}):
+  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "domain_timer", "domain_slow_timer", "domain_dot_timer"}):
     raise ProtocolError("player contains fields unsupported by this schema")
   if "booom_stacks" in player and (
       type(player["booom_stacks"]) is not int or not 0 <= player["booom_stacks"] <= 3
@@ -95,6 +95,9 @@ def _validate_player_state(value: Any) -> None:
     raise ProtocolError("player.booom_stacks must be between 0 and 3")
   if "booom_flinch_timer" in player:
     _nonnegative_number(player["booom_flinch_timer"], "player.booom_flinch_timer")
+  for field in ("domain_timer", "domain_slow_timer", "domain_dot_timer"):
+    if field in player:
+      _nonnegative_number(player[field], f"player.{field}")
   if type(player["player_id"]) is not int or player["player_id"] not in (1, 2):
     raise ProtocolError("player.player_id must be 1 or 2")
   if player["side"] not in ("left", "right"):
@@ -159,10 +162,13 @@ def _validate_player_state(value: Any) -> None:
 def _validate_ball_state(value: Any) -> None:
   ball = _require_map(value, "ball")
   _require_fields(ball, BALL_STATE_FIELDS, "ball")
-  if set(ball).difference(BALL_STATE_FIELDS | {"booom_owner", "booom_stacks", "booom_blast"}):
+  if set(ball).difference(BALL_STATE_FIELDS | {"booom_owner", "booom_stacks", "booom_blast", "domain_smash_owner"}):
     raise ProtocolError("ball contains fields unsupported by this schema")
   if "booom_owner" in ball and ball["booom_owner"] not in (None, 1, 2):
     raise ProtocolError("ball.booom_owner must be a player ID or null")
+  if "domain_smash_owner" in ball and (ball["domain_smash_owner"] is not None and
+      (type(ball["domain_smash_owner"]) is not int or ball["domain_smash_owner"] not in (1, 2))):
+    raise ProtocolError("ball.domain_smash_owner must be a player ID or null")
   if "booom_stacks" in ball and (
       type(ball["booom_stacks"]) is not int or not 0 <= ball["booom_stacks"] <= 3
   ):

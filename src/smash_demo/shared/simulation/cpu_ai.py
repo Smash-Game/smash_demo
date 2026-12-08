@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import math
 import random
 
+from smash_demo.shared.rules.characters import ENABLE_EXPERIMENTAL_DOMAIN
 from smash_demo.shared.rules.modes import (
     BASIC_HEAL_AMOUNT,
 )
@@ -317,6 +318,15 @@ def _score_haste(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _score_domain(ctx: CpuSkillContext) -> float | None:
+  if ctx.index == 2 and ctx.player.domain_timer <= 0 and ctx.threat:
+    return 6.0
+  if (ctx.index < 2 and ctx.threat and ctx.player.hp + ctx.player.shield_amount
+      < ctx.player.max_hp):
+    return 5.0
+  return None
+
+
 _CPU_SKILL_SCORERS = {
     "Power": _score_power,
     "Rainbless": _score_rainbless,
@@ -325,6 +335,8 @@ _CPU_SKILL_SCORERS = {
     "Haste": _score_haste,
     "Booom": _score_booom,
 }
+if ENABLE_EXPERIMENTAL_DOMAIN:
+  _CPU_SKILL_SCORERS["Domain"] = _score_domain
 
 
 def update_doubles_cpu_skills(player, dt: float, ball) -> None:
