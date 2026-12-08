@@ -74,8 +74,13 @@ class HasteTests(unittest.TestCase):
     self.assertIsNotNone(attacker.haste_slash)
     self.assertEqual(attacker.haste_warp_trail[:4], [300, 300, 200, 250])
     self.assertEqual(attacker.slot_cooldowns[2], main.HASTE_SPECIAL_COOLDOWN)
-    for _ in range(5):
-      attacker.update(0.05, None, ball, move_override=(0, 0))
+    attacker.update(1.0, None, ball, move_override=(0, 0))
+    self.assertIsNotNone(attacker.haste_warp_trail)
+    attacker.update(main.HASTE_WARP_RIFT_CLOSE_DURATION + 0.01, None, ball, move_override=(0, 0))
+    self.assertIsNotNone(attacker.haste_warp_trail)
+    attacker.update(main.HASTE_WARP_RIFT_CLOSED_HOLD_DURATION, None, ball, move_override=(0, 0))
+    self.assertIsNotNone(attacker.haste_warp_trail)
+    attacker.update(main.HASTE_WARP_RIFT_FADE_DURATION, None, ball, move_override=(0, 0))
     self.assertIsNone(attacker.haste_warp_trail)
 
   def test_slash_contact_strength_and_distance_decay(self):

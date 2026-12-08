@@ -2,6 +2,12 @@
 import math
 
 from smash_demo.client.prediction import reconciled_draw_position
+from smash_demo.client.presentation.effects import (
+    HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks,
+    draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
+    draw_impact_energy, draw_player_energy, draw_spark_burst,
+    draw_smash_lightning, draw_spin_wake,
+)
 from smash_demo.client.presentation.hud_renderer import (
     doubles_player_label,
     draw_doubles_stamina,
@@ -23,6 +29,9 @@ from smash_demo.shared.rules import (
     HASTE_SLASH_CURVE,
     HASTE_SLASH_HALF_HEIGHT,
     HASTE_SLASH_TIP_OFFSET,
+    HASTE_WARP_RIFT_CLOSE_DURATION,
+    HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
+    HASTE_WARP_RIFT_FADE_DURATION,
     HASTE_WARP_TRAIL_DURATION,
 )
 from smash_demo.shared.simulation import haste_slash_size
@@ -34,15 +43,15 @@ def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed) -> None:
   margin = ball.radius + 35
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
   for index in range(8):
-    angle = elapsed * 2.5 + index * math.tau / 8
-    radius = ball.radius + 7 + 3 * math.sin(elapsed * 7 + index)
-    x = margin + math.cos(angle) * radius
-    y = margin + math.sin(angle) * radius
-    outer = (round(x + math.cos(angle) * 8), round(y + math.sin(angle) * 8))
+    phase = (elapsed * (1.5 + index * 0.08) + index * 0.37) % 1.0
+    x = margin + math.sin(index * 4.3) * ball.radius * 0.8
+    y = margin + ball.radius * 0.25 - phase * (ball.radius + 22)
+    alpha = round(180 * (1 - phase))
     pygame_mod.draw.line(
-        effect, (255, 105, 55, 190), (round(x), round(y)), outer, 3
+        effect, (255, 140, 55, alpha), (round(x), round(y)),
+        (round(x), round(y + 3 + 4 * (1 - phase))), 1
     )
-    pygame_mod.draw.circle(effect, (255, 215, 130, 210), (round(x), round(y)), 2)
+    pygame_mod.draw.circle(effect, (255, 220, 165, alpha), (round(x), round(y)), 1)
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
 
 
@@ -59,20 +68,33 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   if active <= 0:
     return
 
-  margin = player.radius + 45
+  margin = round(player.radius + 75 * player.scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
   if skill == "Power":
-    for index in range(6):
-      angle = elapsed * 2.8 + index * math.tau / 6
-      radius = player.radius + 12 + 3 * math.sin(elapsed * 7 + index)
-      x = margin + math.cos(angle) * radius
-      y = margin + math.sin(angle) * radius
-      tip = (round(x + math.cos(angle) * 8), round(y + math.sin(angle) * 8))
-      pygame_mod.draw.line(
-          effect, (255, 105, 65, 210), (round(x), round(y)), tip, 3
-      )
-      pygame_mod.draw.circle(effect, (255, 220, 150, 190), (round(x), round(y)), 2)
+    # Flame bases follow the aura edge; their tips flicker outward and upward.
+    for index in range(12):
+      angle = index * math.tau / 12
+      nx, ny = math.cos(angle), math.sin(angle)
+      tx, ty = -ny, nx
+      x = margin + nx * (player.radius + player.scale)
+      y = margin + ny * (player.radius + player.scale)
+      flicker = 0.72 + 0.28 * math.sin(elapsed * 9 + index * 2.1)
+      height = 18 * player.scale * flicker
+      width = 5 * player.scale
+      sway = math.sin(elapsed * 5 + index * 1.7) * 3 * player.scale
+      def point(outward, sideways):
+        return (round(x + nx * outward + tx * sideways),
+                round(y + ny * outward + ty * sideways - outward * 0.18))
+      outer = [point(0, -width), point(height * 0.4, -width * 0.7),
+               point(height, sway), point(height * 0.35, width * 0.75), point(0, width)]
+      inner = [point(0, -width * 0.48), point(height * 0.55, sway * 0.35),
+               point(0, width * 0.48)]
+      pygame_mod.draw.polygon(effect, (225, 55, 18, 130), outer)
+      pygame_mod.draw.polygon(effect, (255, 165, 45, 160), inner)
   elif skill == "Rainbless":
+    for extra, alpha in ((18, 18), (11, 30), (5, 50)):
+      pygame_mod.draw.circle(effect, (90, 245, 200, alpha), (margin, margin),
+                             round(player.radius + extra), 2)
     for index in range(7):
       phase = (elapsed * 0.65 + index / 7) % 1.0
       x = margin + 24 * math.sin(index * 2.4 + elapsed * 1.2)
@@ -89,6 +111,13 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
             (round(x + 3), round(y - 3)),
             2,
         )
+    for index in range(6):
+      phase = (elapsed * 0.55 + index / 6) % 1.0
+      x = margin + math.sin(index * 2.3 + elapsed) * 31 * player.scale
+      y = margin + (30 - phase * 60) * player.scale
+      alpha = round(120 * math.sin(math.pi * phase))
+      pygame_mod.draw.circle(effect, (155, 255, 225, alpha),
+                             (round(x), round(y)), max(1, round(2 * player.scale)))
   elif skill == "Speed":
     length = math.hypot(player.vx, player.vy)
     dx, dy = (
@@ -96,17 +125,42 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
         if length > 1
         else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
     )
-    for index in range(4):
-      offset = (index - 1.5) * 9
-      distance = 30 + ((elapsed * 95 + index * 17) % 27)
-      x = margin - dx * distance - dy * offset
-      y = margin - dy * distance + dx * offset
-      end = (round(x - dx * 16), round(y - dy * 16))
-      pygame_mod.draw.line(
-          effect, (130, 235, 255, 150), (round(x), round(y)), end, 2
-      )
+    # Elliptical arcs read as circulating air even when standing still.
+    for strand in range(4):
+      start = elapsed * (1.5 if strand % 2 == 0 else -1.2) + strand * math.pi / 2
+      points = []
+      for step in range(16):
+        angle = start + step * 0.10
+        along = math.cos(angle) * (player.radius + (12 + strand * 3) * player.scale)
+        across = math.sin(angle) * (player.radius * 0.58 + strand * 3 * player.scale)
+        points.append((round(margin + dx * along - dy * across),
+                       round(margin + dy * along + dx * across)))
+      for step in range(len(points) - 1):
+        fade = math.sin(math.pi * (step + 0.5) / (len(points) - 1))
+        pygame_mod.draw.lines(effect, (120, 225, 165, round(22 * fade)), False,
+                              points[step:step + 2], max(1, round(7 * player.scale)))
+        pygame_mod.draw.lines(effect, (195, 255, 215, round(65 * fade)), False,
+                              points[step:step + 2], max(1, round(2 * player.scale)))
+    if length > 1:
+      for index in range(5):
+        offset = (index - 2) * 11 * player.scale
+        distance = (24 + (elapsed * 85 + index * 13) % 36) * player.scale
+        start = (round(margin - dx * distance - dy * offset),
+                 round(margin - dy * distance + dx * offset))
+        end = (round(start[0] - dx * 16 * player.scale),
+               round(start[1] - dy * 16 * player.scale))
+        pygame_mod.draw.line(effect, (175, 245, 195, 100), start, end,
+                             max(1, round(player.scale)))
   elif skill == "Giant":
     radius = player.radius + 8
+    pygame_mod.draw.circle(effect, (180, 140, 255, 30), (margin, margin),
+                           round(radius + 8), max(1, round(5 * player.scale)))
+    for index in range(2):
+      phase = (elapsed * 0.65 + index * 0.5) % 1.0
+      ring_radius = radius + (4 + 22 * phase) * player.scale
+      pygame_mod.draw.circle(effect, (190, 175, 255, round(65 * (1 - phase))),
+                             (margin, margin), round(ring_radius),
+                             max(1, round(2 * player.scale)))
     for index in range(4):
       start = elapsed * 1.5 + index * math.tau / 4
       points = [
@@ -120,40 +174,66 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
 
 
-def _draw_haste_effects(pygame_mod, screen, geom, p) -> None:
+def _draw_haste_rift(pygame_mod, screen, x, y, scale, elapsed, openness=1.0, opacity=1.0):
+  """Draw a rift that can narrow and fade after the warp."""
+  openness = max(0.0, min(1.0, openness))
+  opacity = max(0.0, min(1.0, opacity))
+  if openness <= 0 or opacity <= 0:
+    return
+  margin = max(10, round(55 * scale))
+  rift = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+  pulse = 0.85 + 0.15 * math.sin(elapsed * 4)
+  for width, height, color in ((48, 88, (100, 40, 200, 18)),
+                                (34, 76, (165, 85, 245, 35)),
+                                (22, 65, (180, 110, 255, 70))):
+    rect = pygame_mod.Rect(0, 0, max(1, round(width * scale * pulse * openness)),
+                           max(1, round(height * scale)))
+    rect.center = (margin, margin)
+    pygame_mod.draw.ellipse(rift, (*color[:3], round(color[3] * opacity)), rect)
+  width_scale = scale * openness
+  fissure = [(margin, round(margin - 32 * scale)),
+             (round(margin + 7 * width_scale), round(margin - 10 * scale)),
+             (round(margin + 3 * width_scale), round(margin + 5 * scale)),
+             (margin, round(margin + 32 * scale)),
+             (round(margin - 7 * width_scale), round(margin + 9 * scale)),
+             (round(margin - 3 * width_scale), round(margin - 8 * scale))]
+  pygame_mod.draw.polygon(rift, (18, 8, 35, round(235 * opacity)), fissure)
+  pygame_mod.draw.lines(rift, (185, 120, 255, round(190 * opacity)), True, fissure,
+                        max(1, round(2 * scale)))
+  pygame_mod.draw.line(rift, (235, 215, 255, round(180 * opacity)), fissure[0], fissure[3], 1)
+  screen.blit(rift, (round(x - margin), round(y - margin)))
+
+
+def _draw_haste_effects(pygame_mod, screen, geom, p, elapsed=0.0) -> None:
   if p.haste_warp_trail is not None:
     x1, y1, x2, y2, remaining = p.haste_warp_trail
-    opacity = max(0.0, min(1.0, remaining / HASTE_WARP_TRAIL_DURATION))
+    warp_age = max(0.0, HASTE_WARP_TRAIL_DURATION - remaining)
+    opacity = max(0.0, min(1.0, 1.0 - warp_age / HASTE_WARP_RIFT_CLOSE_DURATION))
     effect = pygame_mod.Surface((geom.width, geom.height), pygame_mod.SRCALPHA)
-    pygame_mod.draw.line(
-        effect,
-        (200, 140, 255, round(100 * opacity)),
-        (round(x1), round(y1)),
-        (round(x2), round(y2)),
-        max(1, round(7 * p.scale)),
-    )
-    for index in range(6):
-      fraction = index / 5
+    for width, color, alpha in ((28, (105, 40, 200), 24),
+                                (13, (180, 95, 255), 65),
+                                (3, (235, 215, 255), 170)):
+      pygame_mod.draw.line(effect, (*color, round(alpha * opacity)),
+                           (round(x1), round(y1)), (round(x2), round(y2)),
+                           max(1, round(width * p.scale)))
+    for index in range(1, 7):
+      fraction = index / 7
       center = (round(x1 + (x2 - x1) * fraction), round(y1 + (y2 - y1) * fraction))
-      pygame_mod.draw.circle(
-          effect,
-          (215, 175, 255, round((55 + 65 * fraction) * opacity)),
-          center,
-          max(2, round(p.core_radius * (0.65 + 0.35 * fraction))),
-      )
+      pygame_mod.draw.circle(effect, (170, 110, 245, round((35 + 45 * fraction) * opacity)),
+                             center, max(2, round(p.core_radius * (0.8 + 0.2 * fraction))))
+      pygame_mod.draw.circle(effect, (230, 205, 255, round(100 * opacity * fraction)),
+                             center, max(2, round(p.core_radius * (0.8 + 0.2 * fraction))), 1)
     screen.blit(effect, (0, 0))
+    rift_opacity = max(0.0, min(1.0, remaining / HASTE_WARP_RIFT_FADE_DURATION))
+    closing = max(0.0, min(1.0, (remaining - HASTE_WARP_RIFT_FADE_DURATION
+                                 - HASTE_WARP_RIFT_CLOSED_HOLD_DURATION)
+                           / HASTE_WARP_RIFT_CLOSE_DURATION))
+    openness = max(0.02, closing * closing)
+    _draw_haste_rift(pygame_mod, screen, x1, y1, p.scale, elapsed, openness, rift_opacity)
+    _draw_haste_rift(pygame_mod, screen, x2, y2, p.scale, elapsed, openness, rift_opacity)
   if p.haste_rift is not None:
     rift_x, rift_y = p.haste_rift
-    rift_rect = pygame_mod.Rect(
-        round(rift_x - 12 * p.scale),
-        round(rift_y - 29 * p.scale),
-        round(24 * p.scale),
-        round(58 * p.scale),
-    )
-    pygame_mod.draw.ellipse(screen, (130, 65, 205), rift_rect, 3)
-    pygame_mod.draw.line(
-        screen, (225, 190, 255), rift_rect.midtop, rift_rect.midbottom, 2
-    )
+    _draw_haste_rift(pygame_mod, screen, rift_x, rift_y, p.scale, elapsed)
   if p.haste_slash is not None:
     slash_x, slash_y, remaining = p.haste_slash[:3]
     slash_scale = p.scale * haste_slash_size(remaining)
@@ -176,75 +256,48 @@ def _draw_haste_effects(pygame_mod, screen, geom, p) -> None:
       ):
         left.append((round(x + nx * half_width), round(y + ny * half_width)))
         right.append((round(x - nx * half_width), round(y - ny * half_width)))
-    pygame_mod.draw.polygon(screen, (180, 95, 245), outer_left + outer_right[::-1])
-    pygame_mod.draw.polygon(screen, (245, 225, 255), inner_left + inner_right[::-1])
+    glow = pygame_mod.Surface((geom.width, geom.height), pygame_mod.SRCALPHA)
+    pygame_mod.draw.lines(glow, (155, 65, 255, 55), False, outer_left,
+                          max(2, round(8 * slash_scale)))
+    for index in range(7):
+      fraction = -0.84 + index * 0.28
+      curve_x = slash_x + direction * slash_scale * (
+          HASTE_SLASH_TIP_OFFSET - HASTE_SLASH_CURVE * fraction * fraction
+      )
+      drift = (2 + 3 * ((elapsed * 5 + index * 0.37) % 1.0)) * slash_scale
+      point = (round(curve_x - direction * drift),
+               round(slash_y + fraction * HASTE_SLASH_HALF_HEIGHT * slash_scale))
+      pygame_mod.draw.circle(glow, (215, 175, 255, 130), point,
+                             max(1, round(slash_scale)))
+    screen.blit(glow, (0, 0))
+    pygame_mod.draw.polygon(screen, (170, 105, 230), outer_left + outer_right[::-1])
+    pygame_mod.draw.polygon(screen, (35, 12, 60), inner_left + inner_right[::-1])
+    pygame_mod.draw.lines(screen, (225, 200, 255), False, outer_left,
+                          max(1, round(slash_scale)))
 
 
 def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
   b_pos = (int(ball.x), int(ball.y))
+  draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
+  draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
   if ball.haste_strength() > 0:
     haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
     pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed)
-  if ball.curve_rate:
-    direction = 1 if ball.curve_rate > 0 else -1
-    intensity = min(1.0, abs(ball.curve_rate) / 0.9)
-    phase = direction * ball.spin_elapsed * (4.0 + 5.0 * intensity)
-    orbit = ball.radius + 12
-    margin = orbit + 12
-    effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-    for streak in range(2):
-      head_angle = phase + streak * math.pi
-      for segment in range(10):
-        start_angle = head_angle - direction * (10 - segment) * 0.12
-        end_angle = head_angle - direction * (9 - segment) * 0.12
-        start = (
-            round(margin + orbit * math.cos(start_angle)),
-            round(margin + orbit * math.sin(start_angle)),
-        )
-        end = (
-            round(margin + orbit * math.cos(end_angle)),
-            round(margin + orbit * math.sin(end_angle)),
-        )
-        alpha = int((35 + segment * 19) * (0.55 + 0.45 * intensity))
-        pygame_mod.draw.line(
-            effect,
-            (150, 230, 255, alpha),
-            start,
-            end,
-            2 + int(intensity > 0.55),
-        )
-      head = (
-          margin + orbit * math.cos(head_angle),
-          margin + orbit * math.sin(head_angle),
-      )
-      tangent = (-math.sin(head_angle) * direction, math.cos(head_angle) * direction)
-      normal = (math.cos(head_angle), math.sin(head_angle))
-      tip = (head[0] + tangent[0] * 5, head[1] + tangent[1] * 5)
-      for side in (-1, 1):
-        wing = (
-            head[0] - tangent[0] * 3 + normal[0] * side * 4,
-            head[1] - tangent[1] * 3 + normal[1] * side * 4,
-        )
-        pygame_mod.draw.line(effect, (225, 250, 255, 230), tip, wing, 2)
-    screen.blit(effect, (b_pos[0] - margin, b_pos[1] - margin))
   if ball.is_smashed:
-    if ball.smash_img:
-      rect = ball.smash_img.get_rect(center=b_pos)
-      screen.blit(ball.smash_img, rect)
-    elif ball.img:
-      rect = ball.img.get_rect(center=b_pos)
-      screen.blit(ball.img, rect)
-      pygame_mod.draw.circle(screen, RED, b_pos, ball.radius + 4, 3)
-    else:
-      pygame_mod.draw.circle(screen, YELLOW, b_pos, ball.radius)
-      pygame_mod.draw.circle(screen, RED, b_pos, ball.radius + 4, 3)
+    pygame_mod.draw.circle(screen, (36, 6, 78), b_pos, ball.radius)
+    for fraction, color in ((0.88, (66, 12, 120)), (0.7, (100, 22, 150)),
+                            (0.48, (145, 48, 180)), (0.25, (195, 110, 220))):
+      pygame_mod.draw.circle(screen, color, b_pos, max(1, round(ball.radius * fraction)))
+    pygame_mod.draw.circle(screen, (165, 80, 205), b_pos, ball.radius, 2)
+    draw_smash_lightning(pygame_mod, screen, ball, match_elapsed)
   else:
     if ball.img:
       rect = ball.img.get_rect(center=b_pos)
       screen.blit(ball.img, rect)
     else:
       pygame_mod.draw.circle(screen, WHITE, b_pos, ball.radius)
+  draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
     pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)
     bomb_radius = max(5, round(ball.radius * 0.55))
@@ -268,10 +321,26 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
     pygame_mod.draw.circle(
         effect, (255, 145, 45, round(90 * fade)), center, round(radius)
     )
+    for index in range(8):
+      angle = index * math.tau / 8 + 0.19
+      distance = radius * (0.2 + 0.45 * progress)
+      smoke_center = (round(center[0] + math.cos(angle) * distance),
+                      round(center[1] + math.sin(angle) * distance))
+      smoke_radius = max(1, round(radius * (0.1 + 0.15 * progress)))
+      pygame_mod.draw.circle(effect, (95, 70, 75, round(85 * fade * progress)),
+                             smoke_center, smoke_radius)
+      pygame_mod.draw.circle(effect, (255, 125, 40, round(65 * fade)),
+                             smoke_center, max(1, round(smoke_radius * 0.55)))
     pygame_mod.draw.circle(
         effect, (255, 225, 130, round(210 * fade)), center,
         round(radius * (0.25 + 0.75 * progress)), max(1, round(4 * fade)),
     )
+    draw_spark_burst(pygame_mod, effect, center, radius, progress, 12, (255, 180, 85))
+    if progress < 0.35:
+      pygame_mod.draw.circle(
+          effect, (255, 245, 210, round(175 * (1 - progress / 0.35))),
+          center, max(1, round(radius * (0.32 - progress * 0.5))),
+      )
     screen.blit(effect, (round(x - center[0]), round(y - center[1])))
 
 
@@ -308,10 +377,18 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   )
 
   players = (app_state.p1, app_state.p2, *app_state.extra_players)
+  positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
+  if getattr(app_state, '_wind_effect_ball', None) is not app_state.ball:
+    app_state._wind_effect_ball = app_state.ball
+    app_state._wind_effect_tracker = WindTrailTracker()
+  app_state._wind_effect_tracker.update(players, positions, app_state.match_elapsed)
+  draw_wind_trails(pygame_mod, screen, geom, app_state._wind_effect_tracker,
+                   app_state.match_elapsed)
   for p in players:
-    _draw_haste_effects(pygame_mod, screen, geom, p)
+    _draw_haste_effects(pygame_mod, screen, geom, p, app_state.match_elapsed)
     draw_x, draw_y = reconciled_draw_position(p, app_state.online_client)
     pos = (int(draw_x), int(draw_y))
+    draw_player_energy(pygame_mod, screen, p, pos, app_state.match_elapsed)
     draw_special_effect(pygame_mod, screen, p, app_state.match_elapsed)
     if p.dash_timer > 0:
       trail = pygame_mod.Surface(
@@ -360,13 +437,23 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
       txt = assets.font_s.render(f"BREAK {p.break_timer:.1f}s", True, YELLOW)
       screen.blit(txt, (pos[0] - txt.get_width() // 2, pos[1] - 45))
     else:
-      if p.power_timer > 0:
+      if p.power_timer > 0 and not (p.fixed_team and p.fixed_team[2] == "Power"):
         pygame_mod.draw.circle(screen, RED, pos, p.radius + 5, 2)
-      if p.speed_timer > 0:
-        pygame_mod.draw.circle(screen, CYAN, pos, p.radius + 9, 2)
+      if p.speed_timer > 0 and not (p.fixed_team and p.fixed_team[2] == "Speed"):
+        pygame_mod.draw.circle(screen, (105, 235, 165), pos, p.radius + 9, 2)
       if p.haste_mag_timer > 0:
         pygame_mod.draw.circle(
             screen, SKILL_COLORS["Haste"], pos, p.radius + 13, 2
         )
 
   _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed)
+  if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
+    app_state._hit_effect_ball = app_state.ball
+    app_state._hit_effect_tracker = HitImpactTracker()
+  tracker = app_state._hit_effect_tracker
+  tracker.update(app_state.ball, players, positions, app_state.match_elapsed)
+  draw_hit_impacts(pygame_mod, screen, tracker, app_state.match_elapsed)
+  draw_contact_sparks(pygame_mod, screen, app_state.ball, players,
+                      app_state.match_elapsed, positions,
+                      online=app_state.online_client is not None)
+  draw_impact_energy(pygame_mod, screen, app_state.ball)

@@ -141,14 +141,25 @@ def draw_doubles_stamina(pygame_mod, screen, player, geom) -> None:
       RED if player.is_broken else CYAN,
       (x + 1, y + height - 1 - fill, width - 2, fill),
   )
-  pygame_mod.draw.rect(screen, WHITE, rect, 1, border_radius=2)
+  border = (150, 235, 255) if player.giant_timer > 0 or player.speed_timer > 0 else WHITE
+  pygame_mod.draw.rect(screen, border, rect, 1, border_radius=2)
+
+
+def smash_charge_progress(sp: float, stock_limit: int) -> float:
+  """Show progress toward the next stock, or full at the stock limit."""
+  if sp >= MAX_SP * stock_limit:
+    return 1.0
+  return (max(0.0, sp) % MAX_SP) / MAX_SP
 
 
 def draw_doubles_sp_gauge(pygame_mod, screen, player, x, font) -> None:
   width, y = 122, 47
   rect = pygame_mod.Rect(x, y, width, 17)
   pygame_mod.draw.rect(screen, DARK_GRAY, rect, border_radius=3)
-  progress = (player.sp % MAX_SP) / MAX_SP
+  if player.sp >= MAX_SP:
+    pygame_mod.draw.rect(screen, (78, 45, 110), (x + 1, y + 1, width - 2, 15),
+                         border_radius=2)
+  progress = smash_charge_progress(player.sp, MAX_SMASH_STOCK)
   pygame_mod.draw.rect(
       screen,
       (165, 105, 235),
@@ -186,6 +197,29 @@ def draw_doubles_sp_gauge(pygame_mod, screen, player, x, font) -> None:
     pygame_mod.draw.polygon(screen, (235, 215, 255), points, 1)
 
 
+def gauge_effect_colors(player, healing, stamina_gain):
+  """Select subtle gauge highlights from active or recently observed effects."""
+  health = (110, 255, 190) if healing or player.heal_timer > 0 else (
+      (120, 225, 255) if player.shield_amount > 0 else None
+  )
+  stamina = (150, 235, 255) if stamina_gain or player.giant_timer > 0 else (
+      (100, 220, 255) if player.speed_timer > 0 else None
+  )
+  return health, stamina
+
+
+def _draw_gauge_glint(pygame_mod, screen, rect, color, elapsed):
+  """Sweep a translucent highlight inside the bar without covering its text."""
+  x, y, width, height = rect
+  layer = pygame_mod.Surface((width, height), pygame_mod.SRCALPHA)
+  pygame_mod.draw.rect(layer, (*color, 35), (0, 0, width, height))
+  sweep = round((elapsed * 85) % (width + 24)) - 12
+  pygame_mod.draw.line(layer, (*color, 110), (sweep, height - 1),
+                       (sweep + 12, 0), 3)
+  pygame_mod.draw.rect(layer, (*color, 150), (0, 0, width, height), 1)
+  screen.blit(layer, (x, y))
+
+
 def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, assets) -> None:
   bar_w = 260
   bx = base_x - bar_w if align_right else base_x
@@ -200,6 +234,22 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
     alert = assets.font_m.render("CORROSION!", True, (255, 105, 115))
     screen.blit(alert, alert.get_rect(center=(bx + bar_w // 2, 105)))
   total_hp = draw_health_bar(screen, p, bx, 18, bar_w, 22, pygame_mod=pygame_mod)
+  if getattr(app_state, '_gauge_effect_ball', None) is not app_state.ball:
+    app_state._gauge_effect_ball = app_state.ball
+    app_state._gauge_effects = {}
+  effects = app_state._gauge_effects
+  previous = effects.get(p.pid)
+  now = app_state.match_elapsed
+  heal_until = previous[2] if previous else 0.0
+  stamina_until = previous[3] if previous else 0.0
+  if previous and p.hp > previous[0] + 0.01:
+    heal_until = now + 0.5
+  if previous and p.stamina > previous[1] + 3.0:
+    stamina_until = now + 0.5
+  effects[p.pid] = (p.hp, p.stamina, heal_until, stamina_until)
+  hp_effect, stamina_effect = gauge_effect_colors(p, now < heal_until, now < stamina_until)
+  if hp_effect:
+    _draw_gauge_glint(pygame_mod, screen, (bx, 18, bar_w, 22), hp_effect, now)
   is_doubles_hud = (
       app_state.doubles_mode
       and app_state.online_client is None
@@ -233,6 +283,8 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
       YELLOW if p.is_broken else CYAN,
       (bx, 46, int(bar_w * st_ratio), 16),
   )
+  if stamina_effect:
+    _draw_gauge_glint(pygame_mod, screen, (bx, 46, bar_w, 16), stamina_effect, now)
   st_txt = assets.font_s.render(
       f"ST: {int(p.stamina)}/{int(MAX_STAMINA)}", True, WHITE
   )
@@ -254,6 +306,42 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   screen.blit(info_txt, (bx, 70))
 
 
+def _draw_smash_card(pygame_mod, screen, x, y, width, height, ready, flash, elapsed):
+  """Draw the smash palette and a compact, animated energy core."""
+  pygame_mod.draw.rect(screen, (36, 6, 78), (x, y, width, height), border_radius=8)
+  pygame_mod.draw.rect(screen, (66, 18, 112), (x + 3, y + 3, width - 6, height - 6),
+                       border_radius=6)
+  layer = pygame_mod.Surface((width, height), pygame_mod.SRCALPHA)
+  center = (width - 25, 23)
+  pulse = 0.5 + 0.5 * math.sin(elapsed * 4.5)
+  if ready:
+    for radius, alpha in ((24, 20), (19, 35), (15, 55)):
+      pygame_mod.draw.circle(layer, (170, 50, 240, round(alpha * (0.8 + 0.2 * pulse))),
+                             center, radius)
+  for radius, color in ((12, (66, 12, 120)), (9, (100, 22, 150)),
+                        (6, (145, 48, 180)), (3, (195, 110, 220))):
+    pygame_mod.draw.circle(layer, (*color, 235 if ready else 150), center, radius)
+  if ready:
+    for orbit in range(2):
+      tilt = -0.55 if orbit == 0 else 0.65
+      start = elapsed * (1.1 if orbit == 0 else -0.85) + orbit * math.pi
+      points = []
+      for step in range(20):
+        angle = start + step * 0.12
+        dx, dy = 17 * math.cos(angle), 7 * math.sin(angle)
+        points.append((round(center[0] + dx * math.cos(tilt) - dy * math.sin(tilt)),
+                       round(center[1] + dx * math.sin(tilt) + dy * math.cos(tilt))))
+      pygame_mod.draw.lines(layer, (195, 120, 255, 150), False, points, 2)
+      pygame_mod.draw.lines(layer, (235, 200, 255, 200), False, points[5:15], 1)
+  if flash > 0:
+    flash = max(0.0, min(1.0, flash))
+    pygame_mod.draw.rect(layer, (190, 95, 255, round(100 * flash)),
+                         (0, 0, width, height), border_radius=8)
+    pygame_mod.draw.circle(layer, (250, 215, 255, round(200 * flash)), center,
+                           round(10 + 12 * (1 - flash)), 2)
+  screen.blit(layer, (x, y))
+
+
 def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
   card_w, card_h = 110, 85
   gap = 12
@@ -273,26 +361,24 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         and cd <= FIXED_COOLDOWNS[2] - BOOOM_REMOTE_DELAY
     )
 
-    if sk and assets.card_imgs.get(sk):
+    if sk == "Smash Ball":
+      _draw_smash_card(pygame_mod, screen, x, y, card_w, card_h, p.sp >= MAX_SP,
+                       p.sp_flash_timer / SP_READY_FLASH_DURATION, app_state.match_elapsed)
+    elif sk and assets.card_imgs.get(sk):
       screen.blit(assets.card_imgs[sk], (x, y))
     else:
       col = SKILL_COLORS.get(sk, GRAY)
       pygame_mod.draw.rect(screen, col, (x, y, card_w, card_h), border_radius=8)
 
     if sk == "Smash Ball":
-      dark_height = int(card_h * (1.0 - min(1.0, p.sp / MAX_SP)))
+      dark_height = int(card_h * (1.0 - smash_charge_progress(p.sp, stock_limit)))
       if dark_height > 0:
         overlay = pygame_mod.Surface((card_w, dark_height), pygame_mod.SRCALPHA)
-        overlay.fill((0, 0, 0, 200))
+        overlay.fill((0, 0, 0, 125 if p.sp >= MAX_SP else 200))
         screen.blit(overlay, (x, y))
-      if p.sp_flash_timer > 0:
-        flash = pygame_mod.Surface((card_w, card_h), pygame_mod.SRCALPHA)
-        alpha = int(210 * p.sp_flash_timer / SP_READY_FLASH_DURATION)
-        flash.fill((255, 255, 255, alpha))
-        screen.blit(flash, (x, y))
-
-    pygame_mod.draw.rect(screen, WHITE, (x, y, card_w, card_h), 2, border_radius=8)
-    label_color = WHITE if sk == "Smash Ball" and p.sp < MAX_SP else BLACK
+    border_color = (195, 135, 235) if sk == "Smash Ball" else WHITE
+    pygame_mod.draw.rect(screen, border_color, (x, y, card_w, card_h), 2, border_radius=8)
+    label_color = WHITE if sk == "Smash Ball" else BLACK
     k_txt = assets.font_s.render(f"[{labels[i]}]", True, label_color)
     screen.blit(k_txt, (x + 6, y + 4))
     skill_label = (
@@ -320,7 +406,7 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
             (center[0] - 8, center[1]),
         ]
         pygame_mod.draw.polygon(
-            screen, YELLOW if p.sp >= (stock + 1) * MAX_SP else GRAY, points
+            screen, (195, 110, 220) if p.sp >= (stock + 1) * MAX_SP else GRAY, points
         )
         pygame_mod.draw.polygon(screen, WHITE, points, 1)
 

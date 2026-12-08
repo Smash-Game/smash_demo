@@ -48,6 +48,7 @@
 │  │  │  ├─ interpolator.py
 │  │  │  └─ reconciler.py
 │  │  └─ presentation/
+│  │     ├─ effects.py             # 試合状態に応じた視覚エフェクト
 │  │     ├─ field_renderer.py
 │  │     ├─ hud_renderer.py
 │  │     ├─ menu_renderer.py         # 画面状態から描画先を選ぶ互換ルーター
@@ -143,7 +144,7 @@
 | `shared/simulation/cpu_ai.py` | CPUの行動意図、陣形、スキル、低スタミナ時の回避 | CPU固有の判断を集約し、Player側の既存メソッドは委譲口として維持する |
 | `client/app/screen_handlers.py`、`client/app/scenes/` | `screen_handlers.py` は互換ファサード。画面操作は `actions.py`、入力イベントは `keyboard.py` と `controller.py` に分割済み | タイトル、セットアップ、ロビー、ポーズ、結果などの画面固有処理へ分ける場合は、独立した変更理由を確認してから行う |
 | `client/presentation/menu_renderer.py`、`client/presentation/ui/` | `menu_renderer.py` がルーターと互換入口を持ち、描画は共通部品、メインメニュー、ロビー、システムオーバーレイへ分割済み | 各グループ内で独立した変更理由が出た場合に限り、さらに画面別へ分ける |
-| `client/presentation/field_renderer.py`、`hud_renderer.py` | 試合フィールドとHUD描画 | 描画責務を維持し、必要になったらプレイヤー、ボール、HUD要素などの独立性に応じて分ける |
+| `client/presentation/field_renderer.py`、`effects.py`、`hud_renderer.py` | 試合フィールド、状態に応じたエフェクト、HUD描画 | エフェクトは表示専用で、試合状態の確定や通信には関与しない |
 | `client/app/local_match.py` | ローカル対戦の1フレーム更新、勝敗反映 | `runner.py` から呼び出す。共有Player/Ball更新後のローカル試合状態を管理する |
 | `client/app/match_factory.py` | ローカル・オンライン試合で使うPlayer/Ballとフィールド形状の生成 | 試合モード設定から初期エンティティを構成する |
 | `client/app/online_session.py` | オンライン接続、ロビー進行、Snapshot適用と予測更新 | 画面操作とrunnerから呼び出すオンライン試合のアプリケーション層 |

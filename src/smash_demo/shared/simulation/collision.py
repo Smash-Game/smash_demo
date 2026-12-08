@@ -108,7 +108,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
   inward = (ball.vx - player.vx) * nx + (ball.vy - player.vy) * ny
   if (
       ball.booom_owner is not None
-      and player.side != ball.booom_side
+      and (player.side != ball.booom_side or player.pid == ball.booom_owner)
       and (hit or (core_contact and inward < 0))
   ):
     ball.detonate_booom(players)
