@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any, Mapping
 
+from smash_demo.shared.rules.characters import CHARACTERS
+
 PROTOCOL_VERSION = 0x0200
 PROTOCOL_MAJOR = PROTOCOL_VERSION >> 8
 MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1
 ROOM_ALPHABET = frozenset("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
-CHARACTER_IDS = frozenset(("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom"))
+CHARACTER_IDS = frozenset(CHARACTERS)
 ROOM_PHASES = frozenset(("lobby", "team_select", "playing", "paused", "finished"))
 PLAYER_ROLES = frozenset(("spectator", "1p", "2p"))
 

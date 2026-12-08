@@ -4,11 +4,8 @@ from smash_demo.shared.rules.player import (
     CORROSION_FLASH_DURATION,
     PLAYER_RADIUS,
 )
-from smash_demo.shared.rules.skills import (
-    BOOOM_MAX_STACKS,
-    BOOOM_STACK_INTERVAL,
-    HEAL_AMOUNT,
-)
+from smash_demo.shared.rules.skills import HEAL_AMOUNT
+from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
 
 
 def advance_player_timers(player, dt):
@@ -39,22 +36,7 @@ def advance_player_timers(player, dt):
 
   old_special_cooldown = player.slot_cooldowns[2]
   player.slot_cooldowns = [max(0.0, cooldown - dt) for cooldown in player.slot_cooldowns]
-  if (
-      player.fixed_team
-      and player.fixed_team[2] == "Booom"
-      and player.booom_stacks < BOOOM_MAX_STACKS
-  ):
-    if old_special_cooldown > 0 and player.slot_cooldowns[2] == 0:
-      player.booom_stacks = max(1, player.booom_stacks)
-    player.booom_charge += max(0.0, dt - old_special_cooldown)
-    while (
-        player.booom_charge >= BOOOM_STACK_INTERVAL
-        and player.booom_stacks < BOOOM_MAX_STACKS
-    ):
-      player.booom_charge -= BOOOM_STACK_INTERVAL
-      player.booom_stacks += 1
-    if player.booom_stacks == BOOOM_MAX_STACKS:
-      player.booom_charge = 0.0
+  advance_booom_charge(player, dt, old_special_cooldown)
 
   player.booom_debuff_timer = max(0.0, player.booom_debuff_timer - dt)
   forced_delay = player.booom_forced_delay

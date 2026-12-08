@@ -1,8 +1,10 @@
-"""Haste斬撃の状態進行、接触、発射速度計算。"""
+"""Hasteキャラクターの固定スキル効果、斬撃状態進行、接触、発射速度計算。"""
 import math
 
 from smash_demo.shared.rules.skills import (
+    HASTE_BASIC_DURATION,
     HASTE_BOOST_DISTANCE,
+    HASTE_RIFT_DELAY,
     HASTE_SLASH_CENTER_PEAK,
     HASTE_SLASH_CURVE,
     HASTE_SLASH_END_STRENGTH,
@@ -12,9 +14,31 @@ from smash_demo.shared.rules.skills import (
     HASTE_SLASH_LIFETIME,
     HASTE_SLASH_MAX_LAUNCH_ANGLE,
     HASTE_SLASH_PERFECT_WINDOW,
-    HASTE_SLASH_TIP_OFFSET,
     HASTE_SLASH_SPEED,
+    HASTE_SLASH_TIP_OFFSET,
+    HASTE_SPECIAL_COOLDOWN,
+    HASTE_WARP_TRAIL_DURATION,
 )
+
+
+def apply_haste_skill(player, special: bool, _ball) -> tuple[bool, float | None]:
+  """Apply Haste's MAG sub skill or two-stage rift/warp/slash main skill."""
+  if not special:
+    player.haste_mag_timer = HASTE_BASIC_DURATION
+    return True, None
+  if player.haste_rift is None:
+    player.haste_rift = [player.x, player.y]
+    return True, HASTE_RIFT_DELAY
+  warp_x, warp_y = player.x, player.y
+  player.x, player.y = player.haste_rift
+  player.haste_rift = None
+  player.haste_warp_trail = [
+      warp_x, warp_y, player.x, player.y, HASTE_WARP_TRAIL_DURATION
+  ]
+  player.vx = player.vy = 0.0
+  player.dash_timer = 0.0
+  player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
+  return True, HASTE_SPECIAL_COOLDOWN
 
 
 def haste_slash_size(remaining: float) -> float:

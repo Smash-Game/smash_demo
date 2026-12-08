@@ -51,7 +51,7 @@ MatchState
 | フィールド境界応答 | `shared/simulation/ball_boundaries.py` | 上下壁と左右の城側境界で反射し、城ダメージとBall効果解除を行う |
 | ゾーン腐食 | `shared/simulation/zone_corrosion.py` | Ballの城側ゾーン滞在時間を進め、Playerの最大HPを腐食させる |
 | Player接触応答 | `shared/simulation/collision.py` | BallとPlayerのオーラ・コア接触、反射、ヒット結果を処理する |
-| スキル | `shared/simulation/skills.py`、`simulation/abilities/`、`haste.py` | 発動条件・クールダウン・カード処理、固定キャラクター効果、Booom爆発効果、Hasteブーストと斬撃処理に分かれている |
+| スキル | `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通の発動条件・クールダウンと、カードおよびキャラクター別の効果処理を分ける。Hasteのブーストと斬撃処理も `abilities/haste.py` に置く |
 | 城ダメージ・勝敗判定 | `shared/simulation/damage.py` | ダメージ適用と勝者判定を行う。ポップアップの数値イベントはBall状態に記録する |
 | ダメージポップアップ表示 | `client/presentation/hud_renderer.py` | 数値イベントのサイズ・色とHUD描画を扱う |
 | CPU行動 | `shared/simulation/cpu_ai.py` | CPUの移動・スキル判断と低スタミナ時のBall回避を行う |

@@ -2,20 +2,13 @@
 import random
 
 from smash_demo.shared.simulation.abilities import (
+    apply_card_skill,
     apply_fixed_skill,
     request_remote_skill,
 )
-from smash_demo.shared.rules.player import (
-    MAX_SP,
-    MAX_STAMINA,
-)
 from smash_demo.shared.rules.skills import (
     FIXED_COOLDOWNS,
-    HEAL_AMOUNT,
-    POWER_DURATION,
     SKILL_COOLDOWN,
-    SMASH_COOLDOWN,
-    SPEED_DURATION,
 )
 
 
@@ -67,31 +60,10 @@ def execute_skill(player, slot_idx: int, ball) -> None:
   if player.is_broken and skill != "speed":
     return
 
-  if skill == "Smash Ball" and (player.sp < MAX_SP or ball.is_smashed):
+  activated, cd, draw_next = apply_card_skill(player, skill, ball)
+  if not activated:
     return
 
-  if skill == "heal":
-    player.restore_hp(HEAL_AMOUNT)
-    player.deck.extend(["heal", "power"])
-    cd = SKILL_COOLDOWN
-  elif skill == "power":
-    player.power_timer = POWER_DURATION
-    player.deck.extend(["power", "speed"])
-    cd = SKILL_COOLDOWN
-  elif skill == "speed":
-    player.break_timer = 0.0
-    player.stamina = MAX_STAMINA
-    player.speed_timer = SPEED_DURATION
-    player.deck.extend(["heal", "speed"])
-    cd = SKILL_COOLDOWN
-  elif skill == "Smash Ball":
-    ball.activate_smash(player.pid, player.current_mag)
-    player.sp -= MAX_SP
-    player.sp_flash_timer = 0.0
-    cd = SMASH_COOLDOWN
-  else:
-    return
-
-  if skill != "Smash Ball":
+  if draw_next:
     player.slots[slot_idx] = draw_card(player)
   player.skill_cooldown = max(player.skill_cooldown, cd)

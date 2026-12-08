@@ -55,122 +55,132 @@ def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed) -> None:
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
 
 
+def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  # Flame bases follow the aura edge; their tips flicker outward and upward.
+  for index in range(12):
+    angle = index * math.tau / 12
+    nx, ny = math.cos(angle), math.sin(angle)
+    tx, ty = -ny, nx
+    x = margin + nx * (player.radius + player.scale)
+    y = margin + ny * (player.radius + player.scale)
+    flicker = 0.72 + 0.28 * math.sin(elapsed * 9 + index * 2.1)
+    height = 18 * player.scale * flicker
+    width = 5 * player.scale
+    sway = math.sin(elapsed * 5 + index * 1.7) * 3 * player.scale
+    def point(outward, sideways):
+      return (round(x + nx * outward + tx * sideways),
+              round(y + ny * outward + ty * sideways - outward * 0.18))
+    outer = [point(0, -width), point(height * 0.4, -width * 0.7),
+             point(height, sway), point(height * 0.35, width * 0.75), point(0, width)]
+    inner = [point(0, -width * 0.48), point(height * 0.55, sway * 0.35),
+             point(0, width * 0.48)]
+    pygame_mod.draw.polygon(effect, (225, 55, 18, 130), outer)
+    pygame_mod.draw.polygon(effect, (255, 165, 45, 160), inner)
+
+def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  for extra, alpha in ((18, 18), (11, 30), (5, 50)):
+    pygame_mod.draw.circle(effect, (90, 245, 200, alpha), (margin, margin),
+                           round(player.radius + extra), 2)
+  for index in range(7):
+    phase = (elapsed * 0.65 + index / 7) % 1.0
+    x = margin + 24 * math.sin(index * 2.4 + elapsed * 1.2)
+    y = margin + 38 - phase * 76
+    alpha = int(190 * math.sin(math.pi * phase))
+    pygame_mod.draw.line(
+        effect, (130, 245, 220, alpha), (round(x), round(y)), (round(x), round(y - 7)), 2
+    )
+    if index % 2 == 0:
+      pygame_mod.draw.line(
+          effect,
+          (220, 255, 240, alpha),
+          (round(x - 3), round(y - 3)),
+          (round(x + 3), round(y - 3)),
+          2,
+      )
+  for index in range(6):
+    phase = (elapsed * 0.55 + index / 6) % 1.0
+    x = margin + math.sin(index * 2.3 + elapsed) * 31 * player.scale
+    y = margin + (30 - phase * 60) * player.scale
+    alpha = round(120 * math.sin(math.pi * phase))
+    pygame_mod.draw.circle(effect, (155, 255, 225, alpha),
+                           (round(x), round(y)), max(1, round(2 * player.scale)))
+
+def _draw_speed_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  length = math.hypot(player.vx, player.vy)
+  dx, dy = (
+      (player.vx / length, player.vy / length)
+      if length > 1
+      else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
+  )
+  # Elliptical arcs read as circulating air even when standing still.
+  for strand in range(4):
+    start = elapsed * (1.5 if strand % 2 == 0 else -1.2) + strand * math.pi / 2
+    points = []
+    for step in range(16):
+      angle = start + step * 0.10
+      along = math.cos(angle) * (player.radius + (12 + strand * 3) * player.scale)
+      across = math.sin(angle) * (player.radius * 0.58 + strand * 3 * player.scale)
+      points.append((round(margin + dx * along - dy * across),
+                     round(margin + dy * along + dx * across)))
+    for step in range(len(points) - 1):
+      fade = math.sin(math.pi * (step + 0.5) / (len(points) - 1))
+      pygame_mod.draw.lines(effect, (120, 225, 165, round(22 * fade)), False,
+                            points[step:step + 2], max(1, round(7 * player.scale)))
+      pygame_mod.draw.lines(effect, (195, 255, 215, round(65 * fade)), False,
+                            points[step:step + 2], max(1, round(2 * player.scale)))
+  if length > 1:
+    for index in range(5):
+      offset = (index - 2) * 11 * player.scale
+      distance = (24 + (elapsed * 85 + index * 13) % 36) * player.scale
+      start = (round(margin - dx * distance - dy * offset),
+               round(margin - dy * distance + dx * offset))
+      end = (round(start[0] - dx * 16 * player.scale),
+             round(start[1] - dy * 16 * player.scale))
+      pygame_mod.draw.line(effect, (175, 245, 195, 100), start, end,
+                           max(1, round(player.scale)))
+
+def _draw_giant_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
+  radius = player.radius + 8
+  pygame_mod.draw.circle(effect, (180, 140, 255, 30), (margin, margin),
+                         round(radius + 8), max(1, round(5 * player.scale)))
+  for index in range(2):
+    phase = (elapsed * 0.65 + index * 0.5) % 1.0
+    ring_radius = radius + (4 + 22 * phase) * player.scale
+    pygame_mod.draw.circle(effect, (190, 175, 255, round(65 * (1 - phase))),
+                           (margin, margin), round(ring_radius),
+                           max(1, round(2 * player.scale)))
+  for index in range(4):
+    start = elapsed * 1.5 + index * math.tau / 4
+    points = [
+        (
+            round(margin + radius * math.cos(start + step * 0.09)),
+            round(margin + radius * math.sin(start + step * 0.09)),
+        )
+        for step in range(8)
+    ]
+    pygame_mod.draw.lines(effect, (205, 175, 255, 170), False, points, 2)
+
+_SPECIAL_AURA_RENDERERS = {
+    "Power": ("power_timer", _draw_power_aura),
+    "Rainbless": ("heal_timer", _draw_rainbless_aura),
+    "Speed": ("speed_timer", _draw_speed_aura),
+    "Giant": ("giant_timer", _draw_giant_aura),
+}
+
+
 def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   if not player.fixed_team:
     return
-  skill = player.fixed_team[2]
-  active = {
-      "Power": player.power_timer,
-      "Rainbless": player.heal_timer,
-      "Speed": player.speed_timer,
-      "Giant": player.giant_timer,
-  }.get(skill, 0)
-  if active <= 0:
+  entry = _SPECIAL_AURA_RENDERERS.get(player.fixed_team[2])
+  if entry is None:
+    return
+  timer_attr, renderer = entry
+  if getattr(player, timer_attr, 0) <= 0:
     return
 
   margin = round(player.radius + 75 * player.scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-  if skill == "Power":
-    # Flame bases follow the aura edge; their tips flicker outward and upward.
-    for index in range(12):
-      angle = index * math.tau / 12
-      nx, ny = math.cos(angle), math.sin(angle)
-      tx, ty = -ny, nx
-      x = margin + nx * (player.radius + player.scale)
-      y = margin + ny * (player.radius + player.scale)
-      flicker = 0.72 + 0.28 * math.sin(elapsed * 9 + index * 2.1)
-      height = 18 * player.scale * flicker
-      width = 5 * player.scale
-      sway = math.sin(elapsed * 5 + index * 1.7) * 3 * player.scale
-      def point(outward, sideways):
-        return (round(x + nx * outward + tx * sideways),
-                round(y + ny * outward + ty * sideways - outward * 0.18))
-      outer = [point(0, -width), point(height * 0.4, -width * 0.7),
-               point(height, sway), point(height * 0.35, width * 0.75), point(0, width)]
-      inner = [point(0, -width * 0.48), point(height * 0.55, sway * 0.35),
-               point(0, width * 0.48)]
-      pygame_mod.draw.polygon(effect, (225, 55, 18, 130), outer)
-      pygame_mod.draw.polygon(effect, (255, 165, 45, 160), inner)
-  elif skill == "Rainbless":
-    for extra, alpha in ((18, 18), (11, 30), (5, 50)):
-      pygame_mod.draw.circle(effect, (90, 245, 200, alpha), (margin, margin),
-                             round(player.radius + extra), 2)
-    for index in range(7):
-      phase = (elapsed * 0.65 + index / 7) % 1.0
-      x = margin + 24 * math.sin(index * 2.4 + elapsed * 1.2)
-      y = margin + 38 - phase * 76
-      alpha = int(190 * math.sin(math.pi * phase))
-      pygame_mod.draw.line(
-          effect, (130, 245, 220, alpha), (round(x), round(y)), (round(x), round(y - 7)), 2
-      )
-      if index % 2 == 0:
-        pygame_mod.draw.line(
-            effect,
-            (220, 255, 240, alpha),
-            (round(x - 3), round(y - 3)),
-            (round(x + 3), round(y - 3)),
-            2,
-        )
-    for index in range(6):
-      phase = (elapsed * 0.55 + index / 6) % 1.0
-      x = margin + math.sin(index * 2.3 + elapsed) * 31 * player.scale
-      y = margin + (30 - phase * 60) * player.scale
-      alpha = round(120 * math.sin(math.pi * phase))
-      pygame_mod.draw.circle(effect, (155, 255, 225, alpha),
-                             (round(x), round(y)), max(1, round(2 * player.scale)))
-  elif skill == "Speed":
-    length = math.hypot(player.vx, player.vy)
-    dx, dy = (
-        (player.vx / length, player.vy / length)
-        if length > 1
-        else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
-    )
-    # Elliptical arcs read as circulating air even when standing still.
-    for strand in range(4):
-      start = elapsed * (1.5 if strand % 2 == 0 else -1.2) + strand * math.pi / 2
-      points = []
-      for step in range(16):
-        angle = start + step * 0.10
-        along = math.cos(angle) * (player.radius + (12 + strand * 3) * player.scale)
-        across = math.sin(angle) * (player.radius * 0.58 + strand * 3 * player.scale)
-        points.append((round(margin + dx * along - dy * across),
-                       round(margin + dy * along + dx * across)))
-      for step in range(len(points) - 1):
-        fade = math.sin(math.pi * (step + 0.5) / (len(points) - 1))
-        pygame_mod.draw.lines(effect, (120, 225, 165, round(22 * fade)), False,
-                              points[step:step + 2], max(1, round(7 * player.scale)))
-        pygame_mod.draw.lines(effect, (195, 255, 215, round(65 * fade)), False,
-                              points[step:step + 2], max(1, round(2 * player.scale)))
-    if length > 1:
-      for index in range(5):
-        offset = (index - 2) * 11 * player.scale
-        distance = (24 + (elapsed * 85 + index * 13) % 36) * player.scale
-        start = (round(margin - dx * distance - dy * offset),
-                 round(margin - dy * distance + dx * offset))
-        end = (round(start[0] - dx * 16 * player.scale),
-               round(start[1] - dy * 16 * player.scale))
-        pygame_mod.draw.line(effect, (175, 245, 195, 100), start, end,
-                             max(1, round(player.scale)))
-  elif skill == "Giant":
-    radius = player.radius + 8
-    pygame_mod.draw.circle(effect, (180, 140, 255, 30), (margin, margin),
-                           round(radius + 8), max(1, round(5 * player.scale)))
-    for index in range(2):
-      phase = (elapsed * 0.65 + index * 0.5) % 1.0
-      ring_radius = radius + (4 + 22 * phase) * player.scale
-      pygame_mod.draw.circle(effect, (190, 175, 255, round(65 * (1 - phase))),
-                             (margin, margin), round(ring_radius),
-                             max(1, round(2 * player.scale)))
-    for index in range(4):
-      start = elapsed * 1.5 + index * math.tau / 4
-      points = [
-          (
-              round(margin + radius * math.cos(start + step * 0.09)),
-              round(margin + radius * math.sin(start + step * 0.09)),
-          )
-          for step in range(8)
-      ]
-      pygame_mod.draw.lines(effect, (205, 175, 255, 170), False, points, 2)
+  renderer(pygame_mod, effect, player, margin, elapsed)
   screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
 
 

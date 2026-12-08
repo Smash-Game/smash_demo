@@ -73,7 +73,7 @@ src/smash_demo/
   server/                    # server-architecture.mdに従う
 ```
 
-現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。固定スキル発動とBooom爆発効果は `shared/simulation/abilities/`、発動条件、クールダウン、カードスキルは `shared/simulation/skills.py` が扱う。Ballのtick準備は `ball_tick.py`、速度・スピン・サブステップ計算は `ball_motion.py`、一時表示・クールダウンは `ball_timers.py`、Smash状態は `ball_smash.py`、接触応答は `collision.py`、境界反射は `ball_boundaries.py`、ゾーン腐食は `zone_corrosion.py`、Hasteブースト・斬撃処理は `haste.py` に分離済み。Playerの制御入力は `player_control.py`、CPU固有の行動は `cpu_ai.py`、Playerの移動、時間効果、スタミナ・Break、HP・シールド、派生ステータス計算も専用モジュールへ分けている。残る更新処理は、呼び出し関係を確認しながら段階的に分ける。
+現行の `client/app/scenes/` では、画面操作とキーボード・コントローラー処理を分け、`screen_handlers.py` は互換ファサードとして残している。`client/presentation/ui/` ではメニュー描画を共通部品、メインメニュー、ロビー、システムオーバーレイへ分け、`menu_renderer.py` は描画先を選ぶ互換ルーターとなっている。発動条件とクールダウンは `shared/simulation/skills.py`、カードおよびキャラクター別の効果は `shared/simulation/abilities/` が扱う。Ballのtick準備は `ball_tick.py`、速度・スピン・サブステップ計算は `ball_motion.py`、一時表示・クールダウンは `ball_timers.py`、Smash状態は `ball_smash.py`、接触応答は `collision.py`、境界反射は `ball_boundaries.py`、ゾーン腐食は `zone_corrosion.py`、Hasteのスキル・ブースト・斬撃処理は `abilities/haste.py` に置く。Playerの制御入力は `player_control.py`、CPU固有の行動は `cpu_ai.py`、Playerの移動、時間効果、スタミナ・Break、HP・シールド、派生ステータス計算も専用モジュールへ分けている。残る更新処理は、呼び出し関係を確認しながら段階的に分ける。
 
 ## 5. ゲームルールと処理の境界
 
