@@ -10,7 +10,7 @@ from smash_demo.shared.rules.characters import ENABLE_EXPERIMENTAL_DOMAIN
 from smash_demo.shared.simulation.abilities.domain import (
     DOMAIN_CASTLE_DOT_DURATION, DOMAIN_CASTLE_DOT_PER_SECOND, DOMAIN_DURATION,
     DOMAIN_EXPAND_SECONDS, DOMAIN_SLOW_DURATION, DOMAIN_SLOW_FACTOR,
-    DOMAIN_SMASH_MULTIPLIER, domain_bounds,
+    DOMAIN_SMASH_MULTIPLIER, domain_bounds, domain_radius, in_domain,
 )
 from tests.unit.protocol.test_protocol import sample_snapshot
 
@@ -29,13 +29,24 @@ class DomainTests(unittest.TestCase):
 
   def test_expansion_reaches_own_side_and_dead_zone(self):
     self.owner.use_skill(2, self.ball)
-    self.assertEqual(domain_bounds(self.owner), (200, 200, 350, 350))
+    self.assertEqual(domain_bounds(self.owner), (174, 226, 324, 376))
     self.owner.update(DOMAIN_EXPAND_SECONDS, None, self.ball, move_override=(0, 0))
     left, right, top, bottom = domain_bounds(self.owner)
     self.assertEqual((left, right, top, bottom),
                      (self.ball.geometry.field_left, self.ball.geometry.right_move_limit,
                       self.ball.geometry.field_top, self.ball.geometry.field_bottom))
     self.assertEqual(self.owner.domain_timer, DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS)
+
+  def test_expansion_is_circular_before_filling_the_field(self):
+    self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS * 0.5
+    radius = domain_radius(self.owner)
+    self.ball.x, self.ball.y = self.owner.x + radius * 0.7, self.owner.y
+    self.assertTrue(in_domain(self.owner, self.ball))
+    self.ball.y = self.owner.y + radius * 0.9
+    self.assertFalse(in_domain(self.owner, self.ball))
+    self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS
+    self.ball.x, self.ball.y = self.ball.geometry.right_move_limit, self.ball.geometry.field_top
+    self.assertTrue(in_domain(self.owner, self.ball))
 
   def test_right_side_domain_is_mirrored(self):
     self.target.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS
@@ -56,15 +67,37 @@ class DomainTests(unittest.TestCase):
     self.assertAlmostEqual(self.owner.sp, 0.5)
     self.assertAlmostEqual(self.owner.stamina, game.MAX_STAMINA - 0.15)
 
-  def test_sp_gain_continues_during_break_without_resetting_break(self):
+  def test_break_cancels_domain_and_sp_gain(self):
     self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS
     self.owner.stamina = 0
     self.owner.break_timer = 2.0
     self.ball.x, self.ball.y = 400, 350
     self.ball.vx = self.ball.vy = 0
     self.ball.update(0.1, self.owner, self.target)
-    self.assertAlmostEqual(self.owner.sp, 0.5)
+    self.assertEqual(self.owner.sp, 0)
     self.assertEqual(self.owner.break_timer, 2.0)
+    self.assertEqual(self.owner.domain_timer, 0)
+
+  def test_domain_is_cancelled_immediately_when_stamina_runs_out(self):
+    self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS
+    self.owner.stamina = 0.05
+    self.ball.x, self.ball.y = 400, 350
+    self.ball.vx = self.ball.vy = 0
+    self.ball.update(0.1, self.owner, self.target)
+    self.assertTrue(self.owner.is_broken)
+    self.assertEqual(self.owner.domain_timer, 0)
+    sp_after_break = self.owner.sp
+    self.ball.update(0.1, self.owner, self.target)
+    self.assertEqual(self.owner.sp, sp_after_break)
+
+  def test_stamina_break_does_not_cancel_already_launched_special_smash(self):
+    self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS
+    self.owner.sp = game.MAX_SP
+    self.ball.x, self.ball.y = 400, 350
+    self.owner.use_skill(3, self.ball)
+    self.owner.consume_stamina(self.owner.stamina)
+    self.assertEqual(self.owner.domain_timer, 0)
+    self.assertEqual(self.ball.domain_smash_owner, self.owner.pid)
 
   def test_domain_has_no_aura_reflection_but_core_still_hits(self):
     self.owner.domain_timer = DOMAIN_DURATION - DOMAIN_EXPAND_SECONDS

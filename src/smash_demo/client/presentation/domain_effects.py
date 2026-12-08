@@ -1,11 +1,11 @@
 """Display-only effects for the experimental Domain character."""
 import math
 
-from smash_demo.shared.simulation.abilities.domain import domain_bounds, in_domain
+from smash_demo.shared.simulation.abilities.domain import domain_bounds, domain_radius, in_domain
 
 
 def draw_domain_field(pg, screen, player, elapsed):
-  """Render the exact active rectangle with animated energy along its edge."""
+  """Render the active circle clipped to the permitted domain area."""
   if player.domain_timer <= 0:
     return
   left, right, top, bottom = domain_bounds(player)
@@ -21,6 +21,8 @@ def draw_domain_field(pg, screen, player, elapsed):
     ring_radius = round(18 + phase * max(width, height) * 0.85)
     pg.draw.circle(layer, (105, 155, 255, round(60 * (1 - phase))),
                    origin, ring_radius, max(1, round(2 * player.scale)))
+  pg.draw.circle(layer, (155, 205, 255, 150), origin,
+                 max(1, round(domain_radius(player))), 2)
   pg.draw.rect(layer, (115, 165, 255, 105), (0, 0, width, height), 2)
   # The bright front is the actual domain boundary, not an attack hitbox.
   front = width - 2 if player.side == 1 else 1
@@ -44,6 +46,9 @@ def draw_domain_field(pg, screen, player, elapsed):
     y = round((index * 97 - elapsed * (8 + index % 4 * 4)) % height)
     alpha = round(35 + 35 * (0.5 + 0.5 * math.sin(elapsed * 3 + index)))
     pg.draw.circle(layer, (170, 205, 255, alpha), (x, y), 1)
+  mask = pg.Surface((width, height), pg.SRCALPHA)
+  pg.draw.circle(mask, (255, 255, 255, 255), origin, max(1, round(domain_radius(player))))
+  layer.blit(mask, (0, 0), special_flags=pg.BLEND_RGBA_MULT)
   screen.blit(layer, (round(left), round(top)))
 
 

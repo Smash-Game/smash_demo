@@ -42,7 +42,8 @@ class SmashEffectTests(unittest.TestCase):
     screen = MagicMock()
     geom = SimpleNamespace(field_left=60, field_right=1140, field_top=110,
                            field_bottom=590, left_move_limit=492, right_move_limit=708)
-    player = SimpleNamespace(domain_timer=4.0, geometry=geom, side=1, x=200, y=350)
+    player = SimpleNamespace(domain_timer=4.0, geometry=geom, side=1, x=200, y=350,
+                             radius=26, is_broken=False)
     ball = SimpleNamespace(domain_smash_owner=None, x=900, y=350, radius=32)
     draw_domain_charge(pygame, screen, ball, [player], 1.0)
     pygame.Surface.assert_not_called()
@@ -57,9 +58,10 @@ class SmashEffectTests(unittest.TestCase):
     geom = SimpleNamespace(field_left=60, field_right=1140, field_top=110,
                            field_bottom=590, left_move_limit=492, right_move_limit=708)
     player = SimpleNamespace(domain_timer=4.0, geometry=geom, side=1,
-                             x=200, y=350, scale=1)
+                             x=200, y=350, radius=26, scale=1)
     draw_domain_field(pygame, screen, player, 1.0)
-    pygame.Surface.assert_called_once_with((648, 480), pygame.SRCALPHA)
+    self.assertEqual(pygame.Surface.call_count, 2)
+    pygame.Surface.assert_any_call((648, 480), pygame.SRCALPHA)
     self.assertEqual(screen.blit.call_args.args[1], (60, 110))
 
   def test_spark_burst_moves_and_fades_over_time(self):

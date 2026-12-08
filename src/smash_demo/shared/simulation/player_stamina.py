@@ -42,6 +42,7 @@ def consume_stamina(player, amount, ball_contact=False):
   if player.stamina <= 0:
     player.stamina = 0.0
     player.break_timer = BREAK_DURATION
+    player.domain_timer = 0.0
 
 
 def advance_stamina(player, dt, forced_delay):
