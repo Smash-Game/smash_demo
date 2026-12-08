@@ -1,9 +1,8 @@
-"""Haste斬撃の状態進行、接触、曲面反射、ステアリング計算。"""
+"""Haste斬撃の状態進行、接触、発射速度計算。"""
 import math
 
 from smash_demo.shared.rules.skills import (
     HASTE_BOOST_DISTANCE,
-    HASTE_SLASH_ANGLE_RATIO,
     HASTE_SLASH_CENTER_PEAK,
     HASTE_SLASH_CURVE,
     HASTE_SLASH_END_STRENGTH,
@@ -11,11 +10,11 @@ from smash_demo.shared.rules.skills import (
     HASTE_SLASH_HALF_HEIGHT,
     HASTE_SLASH_INITIAL_SIZE,
     HASTE_SLASH_LIFETIME,
-    HASTE_SLASH_MIN_STEER_STRENGTH,
+    HASTE_SLASH_MAX_LAUNCH_ANGLE,
+    HASTE_SLASH_PERFECT_WINDOW,
     HASTE_SLASH_TIP_OFFSET,
     HASTE_SLASH_SPEED,
 )
-
 
 
 def haste_slash_size(remaining: float) -> float:
@@ -24,29 +23,12 @@ def haste_slash_size(remaining: float) -> float:
 
 
 def haste_slash_effect_factor(remaining: float) -> float:
-  remaining_fraction = max(0.0, min(1.0, remaining / HASTE_SLASH_LIFETIME))
+  decay_duration = HASTE_SLASH_LIFETIME - HASTE_SLASH_PERFECT_WINDOW
+  remaining_fraction = max(0.0, min(1.0, remaining / decay_duration))
   return HASTE_SLASH_END_STRENGTH + (1.0 - HASTE_SLASH_END_STRENGTH) * remaining_fraction
 
 
-def haste_steer_velocity(vx: float, vy: float, direction: int, strength: float) -> tuple[float, float]:
-  """Compress ball spread toward the opponent castle while preserving speed."""
-  speed = math.hypot(vx, vy)
-  if speed == 0:
-    return vx, vy
-  amount = max(0.0, min(1.0, strength))
-  if amount == 0:
-    return vx, vy
-  angle = math.atan2(vy, abs(vx))
-  angle *= 1.0 - (1.0 - HASTE_SLASH_ANGLE_RATIO) * amount
-  return direction * speed * math.cos(angle), speed * math.sin(angle)
-
-
-def haste_slash_steer_strength(contact_strength: float) -> float:
-  edge_fraction = max(0.0, min(1.0, (1.0 - contact_strength) / 0.75))
-  return 1.0 - (1.0 - HASTE_SLASH_MIN_STEER_STRENGTH) * edge_fraction
-
-
-def haste_reflect_velocity(
+def haste_slash_launch_velocity(
     vx: float,
     vy: float,
     ball_y: float,
@@ -54,16 +36,13 @@ def haste_reflect_velocity(
     direction: int,
     scale: float = 1.0,
 ) -> tuple[float, float]:
-  """Reflect the ball against the local normal of the slash's curved edge."""
-  half_height = HASTE_SLASH_HALF_HEIGHT * scale
-  fraction = max(-1.0, min(1.0, (ball_y - slash_y) / half_height))
-  normal_x = HASTE_SLASH_HALF_HEIGHT
-  normal_y = 2.0 * direction * HASTE_SLASH_CURVE * fraction
-  normal_length = math.hypot(normal_x, normal_y)
-  normal_x /= normal_length
-  normal_y /= normal_length
-  inward = vx * normal_x + vy * normal_y
-  return vx - 2.0 * inward * normal_x, vy - 2.0 * inward * normal_y
+  """接触位置に応じて敵城方向へ発射速度を決める。"""
+  speed = math.hypot(vx, vy)
+  if speed == 0:
+    return vx, vy
+  fraction = max(-1.0, min(1.0, (ball_y - slash_y) / (HASTE_SLASH_HALF_HEIGHT * scale)))
+  angle = HASTE_SLASH_MAX_LAUNCH_ANGLE * fraction
+  return direction * speed * math.cos(angle), speed * math.sin(angle)
 
 
 def haste_slash_contact(
@@ -76,7 +55,7 @@ def haste_slash_contact(
     direction: int,
     scale: float = 1.0,
 ) -> float:
-  """Return the hit strength for a moving curved slash, or zero on a miss."""
+  """移動する曲面斬撃のヒット強度を返す。ミスは0。"""
   half_height = HASTE_SLASH_HALF_HEIGHT * scale
   offset = abs(ball_y - slash_y)
   if offset > half_height + ball_radius:
@@ -90,7 +69,7 @@ def haste_slash_contact(
     falloff = max(
         0.0, (fraction - HASTE_SLASH_CENTER_PEAK) / (1.0 - HASTE_SLASH_CENTER_PEAK)
     )
-    return 1.0 - 0.75 * falloff
+    return 1.0 - 0.8 * falloff
   return 0.0
 
 
@@ -122,14 +101,11 @@ def advance_haste_slashes(
     ball,
     players,
     step_dt: float,
-    reflect_velocity=None,
-    steer_velocity=None,
+    launch_velocity=None,
 ) -> bool:
-  """Advance Haste slash state and apply any hit during one Ball substep."""
-  if reflect_velocity is None:
-    reflect_velocity = haste_reflect_velocity
-  if steer_velocity is None:
-    steer_velocity = haste_steer_velocity
+  """Hasteの斬撃状態を進め、Ballへの命中があれば発射速度を適用する。"""
+  if launch_velocity is None:
+    launch_velocity = haste_slash_launch_velocity
 
   adjust_haste_speed = bool(ball.haste_boost)
   if ball.haste_boost:
@@ -162,12 +138,8 @@ def advance_haste_slashes(
     if strength:
       effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
       ball.apply_haste_slash(effect_strength, player.pid)
-      if ball.vx * direction <= 0:
-        ball.vx, ball.vy = reflect_velocity(
-            ball.vx, ball.vy, ball.y, slash_y, direction, slash_scale
-        )
-      ball.vx, ball.vy = steer_velocity(
-          ball.vx, ball.vy, direction, haste_slash_steer_strength(strength)
+      ball.vx, ball.vy = launch_velocity(
+          ball.vx, ball.vy, ball.y, slash_y, direction, slash_scale
       )
       ball.spin_elapsed = 0.0
       adjust_haste_speed = True

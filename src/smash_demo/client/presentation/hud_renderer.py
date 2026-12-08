@@ -307,7 +307,7 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
     if p.fixed_team and i < 3:
       role = assets.font_s.render(
-          "SPECIAL" if i == 2 else f"BASIC {p.basic_uses_label(i)}", True, BLACK
+          "MAIN" if i == 2 else f"SUB {p.basic_uses_label(i)}", True, BLACK
       )
       screen.blit(role, (x + 8, y + 59))
     if sk == "Smash Ball":
@@ -350,7 +350,7 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
         screen, SKILL_COLORS.get(skill, GRAY), rect, border_radius=5
     )
     pygame_mod.draw.rect(screen, WHITE, rect, 2, border_radius=5)
-    role_text = "SPECIAL" if index == 2 else f"BASIC {player.basic_uses_label(index)}"
+    role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"
     top = (f"[{keys[index]}] " if player.control_id else "") + role_text
     key = assets.font_s.render(top, True, BLACK)
     screen.blit(key, (rect.x + 4, rect.y + 2))

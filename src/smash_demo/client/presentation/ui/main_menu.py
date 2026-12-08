@@ -145,9 +145,9 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   heading_txt = assets.font_l.render(heading, True, WHITE)
   screen.blit(heading_txt, heading_txt.get_rect(center=(cx, 100)))
   roles = (
-      ("基礎1 / 左ボタン", "基礎2 / 上ボタン", "特殊 / 右ボタン")
+      ("サブ1 / 左ボタン", "サブ2 / 上ボタン", "メイン / 右ボタン")
       if assets.use_jp
-      else ("BASIC 1 / LEFT", "BASIC 2 / TOP", "SPECIAL / RIGHT")
+      else ("SUB 1 / LEFT", "SUB 2 / TOP", "MAIN / RIGHT")
   )
   is_local_doubles = app_state.doubles_mode and not app_state.online_mode
   if assets.use_jp:
@@ -296,7 +296,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     screen.blit(cpu_label, cpu_label.get_rect(center=(cx, 590)))
   elif app_state.p2_is_cpu and not app_state.online_mode:
     cpu_label = assets.font_s.render(
-        f"CPU Lv{app_state.cpu_level}: {app_state.cpu_team[0]} / {app_state.cpu_team[1]} / {app_state.cpu_team[2]} (SPECIAL)",
+        f"CPU Lv{app_state.cpu_level}: {app_state.cpu_team[0]} / {app_state.cpu_team[1]} / {app_state.cpu_team[2]} ({'メイン' if assets.use_jp else 'MAIN'})",
         True,
         CYAN,
     )
@@ -310,9 +310,9 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     keyboard_text = assets.font_s.render(keyboard_hint, True, WHITE)
     screen.blit(keyboard_text, keyboard_text.get_rect(center=(cx, 590)))
   cooldown_hint = (
-      "基礎スキルはクールタイムを共有"
+      "サブスキルはクールタイムを共有"
       if assets.use_jp
-      else "Basic skills share a cooldown"
+      else "Sub skills share a cooldown"
   )
   cooldown_text = assets.font_s.render(cooldown_hint, True, YELLOW)
   screen.blit(cooldown_text, cooldown_text.get_rect(center=(cx, 620)))

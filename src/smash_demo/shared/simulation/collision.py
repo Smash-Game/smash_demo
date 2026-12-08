@@ -45,9 +45,6 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     ball.aura_locked[player.pid] = False
     return
 
-  if ball.booom_owner is not None and player.side != ball.booom_side:
-    ball.detonate_booom(players)
-
   player.stamina_regen_delay = (
       STAMINA_REGEN_DELAY
       * (DOUBLES_STAMINA_MULTIPLIER if player.doubles else 1.0)
@@ -108,6 +105,13 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
   if ball.is_smashed and smash_player is not None and smash_player.side != player.side:
     extra_cost += SMASH_EXTRA_STAMINA_COST
   hit = not ball.aura_locked[player.pid] and player.on_ball_hit(extra_cost)
+  inward = (ball.vx - player.vx) * nx + (ball.vy - player.vy) * ny
+  if (
+      ball.booom_owner is not None
+      and player.side != ball.booom_side
+      and (hit or (core_contact and inward < 0))
+  ):
+    ball.detonate_booom(players)
   if hit:
     ball.clear_smash()
     ball.last_touch_pid = player.pid
@@ -130,7 +134,6 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
         ball.x = px + nx * (ball.radius + player.radius + 0.01)
         ball.y = py + ny * (ball.radius + player.radius + 0.01)
   if core_contact:
-    inward = (ball.vx - player.vx) * nx + (ball.vy - player.vy) * ny
     if inward < 0:
       ball.vx -= 2 * inward * nx
       ball.vy -= 2 * inward * ny

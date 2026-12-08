@@ -27,13 +27,11 @@ from smash_demo.shared.simulation.haste import (
     advance_haste_slashes,
     apply_haste_slash,
     clear_haste_boost,
-    haste_strength,
-    haste_reflect_velocity,
     haste_slash_contact,
     haste_slash_effect_factor,
+    haste_slash_launch_velocity,
     haste_slash_size,
-    haste_slash_steer_strength,
-    haste_steer_velocity,
+    haste_strength,
 )
 from smash_demo.shared.simulation.zone_corrosion import advance_zone_corrosion
 from smash_demo.shared.simulation.ball_timers import (
@@ -136,8 +134,7 @@ class Ball:
         self,
         players,
         step_dt,
-        reflect_velocity=haste_reflect_velocity,
-        steer_velocity=haste_steer_velocity,
+        launch_velocity=haste_slash_launch_velocity,
     )
 
   def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float) -> None:

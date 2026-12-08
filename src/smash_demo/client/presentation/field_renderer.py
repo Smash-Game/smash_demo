@@ -183,7 +183,8 @@ def _draw_haste_effects(pygame_mod, screen, geom, p) -> None:
 def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
   b_pos = (int(ball.x), int(ball.y))
   if ball.haste_strength() > 0:
-    pygame_mod.draw.circle(screen, SKILL_COLORS["Haste"], b_pos, ball.radius + 9, 3)
+    haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
+    pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed)
   if ball.curve_rate:
     direction = 1 if ball.curve_rate > 0 else -1

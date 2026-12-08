@@ -99,7 +99,7 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
         else ("Recommended team", "Customize CPU")
     )
   return tuple(
-      f"{('基礎1', '基礎2', '特殊')[i] if use_jp else ('Basic 1', 'Basic 2', 'Special')[i]}:  < {skill} >"
+      f"{('サブ1', 'サブ2', 'メイン')[i] if use_jp else ('Sub 1', 'Sub 2', 'Main')[i]}:  < {skill} >"
       for i, skill in enumerate(app_state.cpu_team)
   ) + (("決定" if use_jp else "Confirm"),)
 
