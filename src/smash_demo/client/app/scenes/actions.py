@@ -1,0 +1,281 @@
+"""画面遷移およびメニュー・ポーズ・結果操作。"""
+import random
+
+from smash_demo.client.app.online_session import (
+    leave_online_session,
+    start_lobby_match,
+)
+from smash_demo.client.app.match_factory import create_match_entities
+from smash_demo.client.app.state import (
+    current_online_gameover_choices,
+    online_roster_has_matchup,
+)
+from smash_demo.client.input import KeyConfig
+from smash_demo.shared.rules import CHARACTERS, team_is_valid
+
+
+def back_to_title(app_state) -> None:
+  leave_online_session(app_state)
+  app_state.state = "title"
+  app_state.menu_stage, app_state.menu_cursor = "mode", 0
+
+def proceed_to_setup(app_state, assets, pygame_mod) -> None:
+  if app_state.doubles_mode:
+    app_state.doubles_cpu_teams = [list(app_state.cpu_team) for _ in range(4)]
+  if app_state.fixed_mode or app_state.doubles_mode:
+    app_state.setup_player = 0
+    app_state.setup_slot = 0
+    app_state.setup_slots = [0, 0]
+    app_state.setup_ready = [False, False]
+    app_state.state = "setup"
+  else:
+    create_match_entities(pygame_mod, app_state, assets)
+    app_state.winner = None
+    app_state.show_help_in_game = False
+    app_state.state = "playing"
+
+def menu_confirm(app_state, assets, pygame_mod) -> None:
+  stage = app_state.menu_stage
+  cursor = app_state.menu_cursor
+  if stage == "mode":
+    app_state.fixed_mode = cursor == 0
+    app_state.doubles_mode = cursor == 2
+    app_state.menu_stage = "opponent"
+  elif stage == "opponent":
+    app_state.p2_is_cpu = cursor == 1
+    app_state.online_mode = cursor == 2
+    if app_state.online_mode:
+      app_state.room_menu_selection = 0
+      app_state.state = "room_menu"
+    elif app_state.p2_is_cpu:
+      if app_state.doubles_mode:
+        app_state.doubles_assignments = ["1P", "CPU", "CPU", "CPU"]
+      app_state.menu_stage = "level"
+    else:
+      if app_state.doubles_mode:
+        app_state.doubles_assignments = ["1P", "CPU", "2P", "CPU"]
+      proceed_to_setup(app_state, assets, pygame_mod)
+  elif stage == "level":
+    app_state.cpu_level = cursor + 1
+    if app_state.fixed_mode or app_state.doubles_mode:
+      app_state.menu_stage = "cpu_team"
+    else:
+      proceed_to_setup(app_state, assets, pygame_mod)
+  elif stage == "cpu_team":
+    if cursor == 0:
+      app_state.cpu_team = random.sample(CHARACTERS, 3)
+      proceed_to_setup(app_state, assets, pygame_mod)
+    else:
+      app_state.menu_stage = "cpu_custom"
+  elif cursor < 3:
+    app_state.cpu_team[cursor] = CHARACTERS[
+        (CHARACTERS.index(app_state.cpu_team[cursor]) + 1) % len(CHARACTERS)
+    ]
+    return
+  elif team_is_valid(app_state.cpu_team):
+    proceed_to_setup(app_state, assets, pygame_mod)
+  else:
+    return
+  app_state.menu_cursor = 0
+
+def menu_back(app_state) -> None:
+  app_state.menu_stage = {
+      "opponent": "mode",
+      "level": "opponent",
+      "cpu_team": "level",
+      "cpu_custom": "cpu_team",
+  }.get(app_state.menu_stage, "mode")
+  app_state.menu_cursor = 0
+
+def back_one_step(app_state, assets, pygame_mod) -> None:
+  st = app_state.state
+  if st == "title":
+    menu_back(app_state)
+  elif st == "options":
+    app_state.state = app_state.options_return
+  elif st == "pairing":
+    app_state.state = app_state.pairing_return
+  elif st == "room_code":
+    app_state.state = "room_menu"
+  elif st == "room_menu":
+    app_state.state = "title"
+    app_state.menu_stage, app_state.menu_cursor = "opponent", 0
+  elif st in ("connecting", "room_lobby") or (
+      st == "setup" and app_state.online_client is not None
+  ):
+    leave_online_session(app_state)
+    app_state.state = "room_menu"
+  elif st == "setup":
+    app_state.setup_ready = [False, False]
+    app_state.state, app_state.menu_cursor = "title", 0
+  elif st == "paused" and app_state.online_client is not None:
+    leave_online_session(app_state)
+    app_state.state = "room_menu"
+  elif st in ("paused", "gameover"):
+    if app_state.online_client is not None:
+      leave_online_session(app_state)
+      app_state.state = "room_menu"
+    elif app_state.fixed_mode or app_state.doubles_mode:
+      proceed_to_setup(app_state, assets, pygame_mod)
+    else:
+      app_state.state = "title"
+      app_state.menu_stage = "level" if app_state.p2_is_cpu else "opponent"
+      app_state.menu_cursor = 0
+  elif st == "doubles_setup":
+    app_state.state, app_state.menu_stage, app_state.menu_cursor = (
+        "title",
+        "opponent",
+        0,
+    )
+
+def _pause_key_config_display(app_state, device_id):
+  return app_state.key_config.online_display_bindings(device_id)
+
+def _publish_pause_key_config(app_state, device_id):
+  client = app_state.online_client
+  if client is None or client.pid not in (1, 2):
+    return
+  display = _pause_key_config_display(app_state, device_id)
+  try:
+    client.request_pause_key_config(
+        "update", display["keyboard_keys"], display["controller_buttons"]
+    )
+    client.pause_key_config_bindings = {
+        **client.pause_key_config_bindings,
+        str(client.pid): display,
+    }
+  except OSError as exc:
+    app_state.online_message = f"Key settings sync failed: {exc}"
+
+def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
+  client = app_state.online_client
+  if client is not None and not client.is_pause_owner:
+    app_state.online_message = "Waiting for the player who paused to choose."
+    return
+  sel = app_state.pause_selection
+  if sel == 0:
+    if client is not None:
+      _toggle_online_pause(app_state)
+    else:
+      app_state.state = "playing"
+  elif client is not None:
+    if sel == 1:
+      if app_state.online_client.pid not in (1, 2):
+        app_state.online_message = "Only active players can request a rematch."
+        return
+      try:
+        app_state.online_client.request_rematch()
+        app_state.online_message = "Waiting for both players to confirm the rematch..."
+        app_state.state = "setup"
+      except OSError as exc:
+        app_state.online_message = f"Rematch request failed: {exc}"
+    elif sel == 2:
+      try:
+        display = _pause_key_config_display(
+            app_state, controllers.assignments[0]
+        )
+        client.request_pause_key_config(
+            "open", display["keyboard_keys"], display["controller_buttons"]
+        )
+        app_state.online_message = "Opening key settings for both players..."
+      except OSError as exc:
+        app_state.online_message = f"Key settings request failed: {exc}"
+    else:
+      back_to_title(app_state)
+  elif sel == 1:
+    create_match_entities(pygame_mod, app_state, assets)
+    app_state.winner, app_state.state = None, "playing"
+  elif sel == 2:
+    app_state.pairing_return, app_state.state = "paused", "pairing"
+    controllers.begin_assignment()
+  elif sel == 3:
+    back_one_step(app_state, assets, pygame_mod)
+  else:
+    back_to_title(app_state)
+
+def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
+  sel = app_state.gameover_selection
+  if sel == 0:
+    create_match_entities(pygame_mod, app_state, assets)
+    app_state.winner, app_state.state = None, "playing"
+  elif sel in (1, 2):
+    back_one_step(app_state, assets, pygame_mod)
+  else:
+    back_to_title(app_state)
+
+def activate_online_gameover_choice(app_state, use_jp: bool) -> None:
+  client = app_state.online_client
+  if client is None:
+    return
+  _, choices = current_online_gameover_choices(app_state, use_jp)
+  app_state.gameover_selection = min(app_state.gameover_selection, len(choices) - 1)
+  action, _ = choices[app_state.gameover_selection]
+  if action == "rematch":
+    if client.phase == "lobby":
+      app_state.online_rematch_pending = False
+      if online_roster_has_matchup(client.roster):
+        start_lobby_match(app_state, use_jp)
+      else:
+        app_state.online_message = (
+            "1Pと2Pを1人ずつ設定してください。"
+            if use_jp
+            else "Assign one participant to 1P and one to 2P."
+        )
+        app_state.online_returned_to_lobby = True
+        app_state.winner = None
+        app_state.state = "room_lobby"
+    else:
+      app_state.online_rematch_pending = True
+      app_state.online_message = (
+          "再試合の準備中..." if use_jp else "Preparing rematch..."
+      )
+  elif action == "lobby":
+    app_state.online_rematch_pending = False
+    app_state.online_returned_to_lobby = True
+    app_state.online_message = ""
+    app_state.winner = None
+    app_state.state = "room_lobby"
+  else:
+    leave_online_session(app_state)
+    app_state.state = "room_menu"
+
+def _cycle_character(app_state, player_index: int, slot_index: int, direction: int) -> None:
+  team = app_state.teams[player_index]
+  index = CHARACTERS.index(team[slot_index])
+  team[slot_index] = CHARACTERS[(index + direction) % len(CHARACTERS)]
+
+def _toggle_online_pause(app_state) -> None:
+  client = app_state.online_client
+  if client is None or client.pid not in (1, 2):
+    app_state.online_message = "Only active players can pause the match."
+    return
+  if app_state.state == "paused" and not client.is_pause_owner:
+    app_state.online_message = "Waiting for the player who paused to resume the match."
+    return
+  try:
+    if app_state.state == "playing":
+      client.request_pause()
+      app_state.pause_selection = 0
+      app_state.state = "paused"
+    elif app_state.state == "paused":
+      client.request_resume()
+      app_state.state = "playing"
+  except OSError as exc:
+    app_state.online_message = f"Pause request failed: {exc}"
+
+def _confirm_shared_pause_key_config(app_state) -> None:
+  client = app_state.online_client
+  if client is None or client.pause_key_config_ready:
+    return
+  try:
+    client.request_pause_key_config("ready")
+    client.pause_key_config_ready = True
+    app_state.online_message = "Waiting for the other player to confirm key settings..."
+  except OSError as exc:
+    app_state.online_message = f"Key settings confirmation failed: {exc}"
+
+def _ensure_key_config(app_state, pygame_mod):
+  if app_state.key_config is None:
+    app_state.key_config = KeyConfig(pygame_mod)
+  return app_state.key_config
+

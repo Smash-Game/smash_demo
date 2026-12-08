@@ -1,0 +1,4 @@
+msgpack>=1.0
+
+[client]
+pygame-ce>=2.5

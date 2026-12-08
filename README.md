@@ -12,7 +12,7 @@
 
 ### 1. Python をインストールする
 
-Python 3 がインストールされていない場合は、[Python の公式サイト](https://www.python.org/downloads/)からインストールしてください。インストール後、PowerShell を開いて次のコマンドを実行し、Python が使えることを確認します。
+Python 3.11 以上がインストールされていない場合は、[Python の公式サイト](https://www.python.org/downloads/)からインストールしてください。インストール後、PowerShell を開いて次のコマンドを実行し、Python が使えることを確認します。
 
 ```powershell
 py --version
@@ -51,20 +51,20 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ### 4. 必要なライブラリをインストールする
 
-ゲームクライアントを実行する場合は、仮想環境を有効にして次を実行します。
+プロジェクトは `pyproject.toml` を使用して依存関係を管理しています。開発環境をセットアップするには、仮想環境を有効にして次を実行します。
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install pygame msgpack
+python -m pip install -e ".[client]"
 ```
 
-サーバーだけを実行する環境ではpygameは不要です。代わりにサーバー用依存関係をインストールします。
+これにより、ゲームクライアントを実行するのに必要なすべてのライブラリ（pygame, msgpack）がインストールされます。
+
+サーバーだけを実行する環境では、次のようにしてサーバー用依存関係をインストールします。
 
 ```powershell
-python -m pip install -r requirements-server.txt
+python -m pip install -e .
 ```
-
-`requirements-server.txt`には通信プロトコルで使用するMessagePackが含まれます。
 
 ### 5. ゲームを起動する
 
@@ -73,6 +73,28 @@ python main.py
 ```
 
 ゲームを終了するには、ウィンドウを閉じてください。次回以降は、PowerShell でプロジェクトフォルダーへ移動して仮想環境を有効化してから起動してください。
+
+### 開発者向け
+
+変更時の責務分担、ゲームルール・通信の扱い、テストとドキュメント更新の方針は [開発ポリシー](docs/development-policy.md) を参照してください。
+
+このプロジェクトはモジュール化された構造を持ち、以下のディレクトリレイアウトとなっています：
+
+```
+smash_demo/
+├── src/smash_demo/       # ソースコード（クライアント・サーバー・共有）
+├── tests/               # テストファイル（unit/integration/load/server）
+├── docs/                # 設計文書
+├── main.py              # クライアント起動スクリプト
+├── server.py            # サーバー起動スクリプト
+└── pyproject.toml       # 依存関係定義
+```
+
+テストを実行するには：
+
+```powershell
+python -m unittest discover tests/
+```
 
 ## ゲームモードと操作
 
@@ -107,28 +129,115 @@ Hasteをオンラインで使う場合は、サーバーと参加者全員の `m
 
 オンライン試合中は、FPSとフレーム時間（FT）の平均、直近2秒間の95パーセンタイル（P95）と最大値（MAX）も表示します。値は0.5秒ごとに更新され、描画の一時的な引っ掛かりを見つける目安になります。
 
-### 1. サーバーを起動する
+### 1. サーバーを常時実行する方法
 
-サーバー専用環境ではpygameは不要です。プロジェクトフォルダーで仮想環境を有効にし、サーバー用依存関係をインストールしてから起動します。
+サーバーを常時実行するには、以下のいずれかの方法をおすすめします。
 
-```powershell
-python -m pip install -r requirements-server.txt
-python server.py --host 0.0.0.0 --port 8765
-```
+#### Windows サービスとして実行する（推奨）
 
-通信量と60Hz tick処理時間を確認する場合は、`--stats` を付けます。既定では10秒ごとに受信・送信レート、tick平均・最大時間、遅延tick数を表示します。間隔は `--stats-interval` で秒単位に変更できます。
+PowerShell を管理者として実行し、以下の手順でサービスを作成します。
 
-```powershell
-python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5
-```
-
-Windowsで `max_lag` が大きい場合は、`--high-resolution-timer` を付けて比較できます。1msタイマーを要求してtickの起床遅延を減らす設定ですが、消費電力が増える可能性があるため、既定では無効です。
+**1. 必要なモジュールをインストール**
 
 ```powershell
-python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 5 --high-resolution-timer
+Install-Module -Name ServiceControl -Force
 ```
 
-サーバーを止めるときは、サーバーを実行しているウィンドウで `Ctrl+C` を押します。
+**2. サービス定義ファイルを作成**
+
+`C:\Program Files\smash_server\` にフォルダーを作成し、`server.ps1` を配置します。
+
+```powershell
+New-Item -ItemType Directory -Path "C:\Program Files\smash_server"
+```
+
+`C:\Program Files\smash_server\server.ps1` に以下を記述：
+
+```powershell
+# サーバー実行スクリプト
+$projectPath = "C:\Users\show5\smash_demo"
+Set-Location $projectPath
+
+# 仮想環境を有効化
+. .\.venv\Scripts\Activate.ps1
+
+# サーバーを起動
+python server.py --host 0.0.0.0 --port 8765 --stats --stats-interval 60
+```
+
+**3. サービスを作成**
+
+```powershell
+New-Service -Name "SmashServer" `
+  -BinaryPathName "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -File `"C:\Program Files\smash_server\server.ps1`"" `
+  -DisplayName "Smash Game Server" `
+  -Description "Air Hockey Skill Battle Server" `
+  -StartupType Automatic
+```
+
+**4. サービスを開始**
+
+```powershell
+Start-Service SmashServer
+```
+
+**5. サービスの確認と管理**
+
+```powershell
+# 状態確認
+Get-Service SmashServer
+
+# 手動停止
+Stop-Service SmashServer
+
+# 自動開始設定を解除
+Set-Service SmashServer -StartupType Disabled
+
+# サービス削除
+Remove-Service SmashServer
+```
+
+#### WinSW を使用する方法（より柔軟）
+
+[WinSW](https://github.com/winsw/winsw) を使うと、より詳細な設定が可能です。
+
+**1. WinSW をダウンロード**
+
+`C:\Program Files\smash_server\winsw.exe` に配置します。
+
+**2. 設定ファイルを作成**
+
+`C:\Program Files\smash_server\winsw.xml`：
+
+```xml
+<service>
+  <id>smash-server</id>
+  <name>Smash Game Server</name>
+  <description>Air Hockey Skill Battle Server</description>
+  <executable>python</executable>
+  <arguments>-m venv .venv 2>$null; .\.venv\Scripts\Activate.ps1; python server.py --host 0.0.0.0 --port 8765 --stats</arguments>
+  <log mode="roll"></log>
+  <onfailure action="restart" delay="10 sec"/>
+  <log_on_as>
+    <domain>NT AUTHORITY</domain>
+    <account>NETWORK SERVICE</account>
+    <password></password>
+  </log_on_as>
+</service>
+```
+
+**3. サービスをインストール**
+
+```powershell
+cd "C:\Program Files\smash_server"
+.\winsw.exe install
+.\winsw.exe start
+```
+
+#### その他の方法
+
+- **タスクスケジューラー**: ログオン時に自動起動するように設定可能
+- **nssm (Non-Sucking Service Manager)**: よりシンプルなサービス化ツール
 
 ### 2. プレイヤーがサーバーに接続する
 

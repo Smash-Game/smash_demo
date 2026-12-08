@@ -1,0 +1,65 @@
+"""Playerのスタミナ消費・回復、Break、SP獲得。"""
+
+from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
+from smash_demo.shared.rules.player import (
+    BREAK_DURATION,
+    HIT_COOLDOWN,
+    MAX_SMASH_STOCK,
+    MAX_SP,
+    MAX_STAMINA,
+    SP_READY_FLASH_DURATION,
+    STAMINA_REGEN_PER_SEC,
+    STAMINA_COST_ON_HIT,
+)
+
+
+def calculate_stamina_cost(player, amount):
+  if player.doubles:
+    amount *= DOUBLES_STAMINA_MULTIPLIER
+  if player.giant_timer > 0:
+    amount *= 0.75
+  return max(0.0, amount)
+
+
+def register_ball_hit(player, extra_stamina_cost=0.0):
+  if player.hit_cooldown_timer > 0 or player.is_broken:
+    return False
+  player.hit_cooldown_timer = HIT_COOLDOWN
+  player.consume_stamina(
+      STAMINA_COST_ON_HIT + extra_stamina_cost, ball_contact=True
+  )
+  return True
+
+
+def consume_stamina(player, amount, ball_contact=False):
+  spent = min(player.stamina, calculate_stamina_cost(player, amount))
+  player.stamina -= spent
+  if ball_contact:
+    old_sp = player.sp
+    player.sp = min(MAX_SP * MAX_SMASH_STOCK, player.sp + spent)
+    if int(old_sp // MAX_SP) < int(player.sp // MAX_SP):
+      player.sp_flash_timer = SP_READY_FLASH_DURATION
+  if player.stamina <= 0:
+    player.stamina = 0.0
+    player.break_timer = BREAK_DURATION
+
+
+def advance_stamina(player, dt, forced_delay):
+  regen_dt = max(
+      0.0,
+      dt
+      - max(
+          forced_delay,
+          0.0 if player.giant_timer > 0 else player.stamina_regen_delay,
+      ),
+  )
+  player.stamina_regen_delay = max(0.0, player.stamina_regen_delay - dt)
+  if player.is_broken:
+    player.break_timer -= dt
+    if player.break_timer <= 0:
+      player.break_timer = 0.0
+      player.stamina = MAX_STAMINA
+  elif player.stamina < MAX_STAMINA:
+    player.stamina = min(
+        MAX_STAMINA, player.stamina + STAMINA_REGEN_PER_SEC * regen_dt
+    )

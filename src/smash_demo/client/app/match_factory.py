@@ -1,0 +1,163 @@
+"""ローカル・オンライン試合で使うPlayerとBallの生成を担当する。"""
+
+from smash_demo.client.input import KeyConfig
+from smash_demo.client.presentation.theme import BLUE, RED
+from smash_demo.shared.rules import (
+    BALL_RADIUS,
+    DOUBLES_LEVEL_GROWTH,
+    DOUBLES_SCALE,
+    MAX_HP,
+    PLAYER_CORE_RADIUS,
+    MatchGeometry,
+)
+from smash_demo.shared.simulation import Ball, Player
+
+
+def create_match_entities(pygame_mod, app_state, assets) -> None:
+  if app_state.key_config is None:
+    app_state.key_config = KeyConfig(pygame_mod)
+  is_local_doubles = app_state.doubles_mode and not app_state.online_mode
+  geom = MatchGeometry.for_mode(is_local_doubles)
+  app_state.geometry = geom
+  app_state.match_elapsed = 0.0
+  app_state.extra_players = []
+  if is_local_doubles:
+    left_health, right_health = [MAX_HP], [MAX_HP]
+    left_limit, right_limit = [MAX_HP], [MAX_HP]
+    left_shields, right_shields = [], []
+    seat_info = ((1, 1, 0.34), (3, 1, 0.66), (2, 2, 0.34), (4, 2, 0.66))
+    double_players = []
+    for seat, (pid, side, y_ratio) in enumerate(seat_info):
+      role = app_state.doubles_assignments[seat]
+      control = 1 if role == "1P" else 2 if role == "2P" else None
+      key_map = (
+          {
+              "up": pygame_mod.K_w,
+              "down": pygame_mod.K_s,
+              "left": pygame_mod.K_a,
+              "right": pygame_mod.K_d,
+          }
+          if control != 2
+          else {
+              "up": pygame_mod.K_i,
+              "down": pygame_mod.K_k,
+              "left": pygame_mod.K_j,
+              "right": pygame_mod.K_l,
+          }
+      )
+      skill_keys = (
+          (app_state.key_config.keyboard_skill_keys.copy() if control == 1 else
+           [pygame_mod.K_1, pygame_mod.K_2, pygame_mod.K_3, pygame_mod.K_4])
+          if control != 2
+          else [pygame_mod.K_7, pygame_mod.K_8, pygame_mod.K_9, pygame_mod.K_0]
+      )
+      team = (
+          app_state.teams[control - 1]
+          if control
+          else app_state.doubles_cpu_teams[seat]
+      )
+      img = assets.p1_img if side == 1 else assets.p2_img
+      if img:
+        diameter = max(2, round(PLAYER_CORE_RADIUS * 2 * DOUBLES_SCALE))
+        img = pygame_mod.transform.smoothscale(img, (diameter, diameter))
+      player = Player(
+          pid,
+          geom.field_left + 130 if side == 1 else geom.field_right - 130,
+          geom.field_top + geom.field_height * y_ratio,
+          BLUE if side == 1 else RED,
+          key_map,
+          skill_keys,
+          img,
+          is_cpu=control is None,
+          fixed_team=team,
+          side=side,
+          scale=DOUBLES_SCALE,
+          health=left_health if side == 1 else right_health,
+          control_id=control,
+          shields=left_shields if side == 1 else right_shields,
+          health_limit=left_limit if side == 1 else right_limit,
+          geometry=geom,
+      )
+      player.doubles = True
+      player.cpu_level = app_state.cpu_level
+      double_players.append(player)
+    double_players[0].teammate, double_players[1].teammate = (
+        double_players[1],
+        double_players[0],
+    )
+    double_players[2].teammate, double_players[3].teammate = (
+        double_players[3],
+        double_players[2],
+    )
+    app_state.p1, app_state.p2 = double_players[0], double_players[2]
+    app_state.extra_players = [double_players[1], double_players[3]]
+    diameter = max(2, round(BALL_RADIUS * 2 * DOUBLES_SCALE))
+    scaled_ball = (
+        pygame_mod.transform.smoothscale(assets.ball_img, (diameter, diameter))
+        if assets.ball_img
+        else None
+    )
+    scaled_smash = (
+        pygame_mod.transform.smoothscale(assets.smash_ball_img, (diameter, diameter))
+        if assets.smash_ball_img
+        else None
+    )
+    app_state.ball = Ball(
+        scaled_ball,
+        scaled_smash,
+        scale=DOUBLES_SCALE,
+        level_growth=DOUBLES_LEVEL_GROWTH,
+        geometry=geom,
+    )
+    return
+
+  p1 = Player(
+      1,
+      geom.field_left + 140,
+      geom.center_y_int,
+      BLUE,
+      {
+          "up": pygame_mod.K_w,
+          "down": pygame_mod.K_s,
+          "left": pygame_mod.K_a,
+          "right": pygame_mod.K_d,
+      },
+      app_state.key_config.keyboard_skill_keys.copy(),
+      assets.p1_img,
+      is_cpu=False,
+      fixed_team=(
+          app_state.teams[0]
+          if app_state.fixed_mode or app_state.online_mode
+          else None
+      ),
+      geometry=geom,
+  )
+  p2 = Player(
+      2,
+      geom.field_right - 140,
+      geom.center_y_int,
+      RED,
+      {
+          "up": pygame_mod.K_i,
+          "down": pygame_mod.K_k,
+          "left": pygame_mod.K_j,
+          "right": pygame_mod.K_l,
+      },
+      [pygame_mod.K_7, pygame_mod.K_8, pygame_mod.K_9, pygame_mod.K_0],
+      assets.p2_img,
+      is_cpu=app_state.p2_is_cpu and not app_state.online_mode,
+      fixed_team=(
+          (
+              app_state.cpu_team
+              if app_state.p2_is_cpu and not app_state.online_mode
+              else app_state.teams[1]
+          )
+          if app_state.fixed_mode or app_state.online_mode
+          else None
+      ),
+      geometry=geom,
+  )
+  p2.cpu_level = app_state.cpu_level
+  app_state.p1 = p1
+  app_state.p2 = p2
+  app_state.ball = Ball(assets.ball_img, assets.smash_ball_img, geometry=geom)

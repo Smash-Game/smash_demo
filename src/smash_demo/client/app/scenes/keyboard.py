@@ -1,0 +1,364 @@
+"""クライアント画面のキーボードイベント処理。"""
+import random
+import time
+
+from smash_demo.client.app.online_session import (
+    cycle_lobby_role,
+    leave_online_session,
+    start_lobby_match,
+    start_online_session,
+    submit_online_team,
+)
+from smash_demo.client.app.match_factory import create_match_entities
+from smash_demo.client.app.state import (
+    current_online_gameover_choices,
+    cycle_doubles_roles,
+    menu_choices,
+)
+from smash_demo.client.app.scenes.actions import (
+    _confirm_shared_pause_key_config,
+    _cycle_character,
+    _ensure_key_config,
+    _publish_pause_key_config,
+    _toggle_online_pause,
+    activate_gameover_choice,
+    activate_online_gameover_choice,
+    activate_pause_choice,
+    back_one_step,
+    back_to_title,
+    menu_back,
+    menu_confirm,
+)
+from smash_demo.client.input import validate_username
+from smash_demo.shared.rules import CHARACTERS, team_is_valid
+
+
+def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bool) -> None:
+  _ensure_key_config(app_state, pygame_mod)
+  st = app_state.state
+  key = event.key
+  if (key == pygame_mod.K_TAB and app_state.online_client is not None
+      and st in ("playing", "paused")):
+    _toggle_online_pause(app_state)
+    return
+  if key == pygame_mod.K_TAB and st in (
+      "playing", "paused", "title", "setup", "doubles_setup", "gameover",
+      "options", "connecting", "room_menu", "room_code", "room_lobby",
+  ):
+    if st == "room_lobby" and app_state.lobby_leave_confirm:
+      return
+    if st == "options":
+      app_state.state = app_state.options_return
+    else:
+      app_state.options_return, app_state.options_selection, app_state.state = st, 0, "options"
+    return
+  if st == "keybinds":
+    client = app_state.online_client
+    shared_online_config = (
+        client is not None and app_state.key_config_return == "paused"
+    )
+    if shared_online_config and client.pause_key_config_ready:
+      return
+    before_keys = tuple(app_state.key_config.keyboard_skill_keys)
+    result = app_state.key_config.handle_keydown(key)
+    if (
+        shared_online_config
+        and tuple(app_state.key_config.keyboard_skill_keys) != before_keys
+    ):
+      _publish_pause_key_config(app_state, controllers.assignments[0])
+    if result == "back":
+      if shared_online_config:
+        if (
+            key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE)
+            and app_state.key_config.keyboard_selection == 4
+        ):
+          _confirm_shared_pause_key_config(app_state)
+      else:
+        app_state.state = app_state.key_config_return
+    return
+  if st == "username":
+    if app_state.ime_text:
+      return
+    if key == pygame_mod.K_BACKSPACE:
+      app_state.player_name = app_state.player_name[:-1]
+      app_state.player_name_error = ""
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
+      validated_name, app_state.player_name_error = validate_username(
+          app_state.player_name, use_jp, 24
+      )
+      if not app_state.player_name_error:
+        app_state.player_name = validated_name
+        app_state.state = "title"
+  elif st == "title":
+    if key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.menu_cursor = (app_state.menu_cursor - 1) % len(
+          menu_choices(app_state, use_jp)
+      )
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.menu_cursor = (app_state.menu_cursor + 1) % len(
+          menu_choices(app_state, use_jp)
+      )
+    elif (
+        app_state.menu_stage == "cpu_custom"
+        and app_state.menu_cursor < 3
+        and key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_RIGHT, pygame_mod.K_d)
+    ):
+      delta = -1 if key in (pygame_mod.K_LEFT, pygame_mod.K_a) else 1
+      cur = app_state.cpu_team[app_state.menu_cursor]
+      app_state.cpu_team[app_state.menu_cursor] = CHARACTERS[
+          (CHARACTERS.index(cur) + delta) % len(CHARACTERS)
+      ]
+    elif key == pygame_mod.K_ESCAPE:
+      menu_back(app_state)
+    elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN):
+      menu_confirm(app_state, assets, pygame_mod)
+  elif st == "doubles_setup":
+    if key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.doubles_cursor = (app_state.doubles_cursor - 1) % 4
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.doubles_cursor = (app_state.doubles_cursor + 1) % 4
+    elif key in (pygame_mod.K_LEFT, pygame_mod.K_a):
+      cycle_doubles_roles(app_state.doubles_assignments, app_state.doubles_cursor, -1)
+    elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d):
+      cycle_doubles_roles(app_state.doubles_assignments, app_state.doubles_cursor, 1)
+    elif key == pygame_mod.K_ESCAPE:
+      back_one_step(app_state, assets, pygame_mod)
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE):
+      app_state.p2_is_cpu = "2P" not in app_state.doubles_assignments
+      app_state.doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
+      app_state.setup_player, app_state.setup_slot = 0, 0
+      app_state.setup_slots = [0, 0]
+      app_state.setup_ready = [False, False]
+      app_state.state = "setup"
+  elif st == "room_menu":
+    if key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.room_menu_selection = (app_state.room_menu_selection - 1) % 2
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.room_menu_selection = (app_state.room_menu_selection + 1) % 2
+    elif key == pygame_mod.K_ESCAPE:
+      back_one_step(app_state, assets, pygame_mod)
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE):
+      app_state.room_action = "create" if app_state.room_menu_selection == 0 else "join"
+      if app_state.room_action == "create":
+        start_online_session(app_state, assets, pygame_mod)
+      else:
+        app_state.room_code = ""
+        app_state.state = "room_code"
+  elif st == "room_code":
+    if key == pygame_mod.K_ESCAPE:
+      app_state.state = "room_menu"
+    elif key == pygame_mod.K_BACKSPACE:
+      app_state.room_code = app_state.room_code[:-1]
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
+      if len(app_state.room_code) == 6:
+        app_state.room_action = "join"
+        start_online_session(app_state, assets, pygame_mod)
+    elif (
+        len(app_state.room_code) < 6
+        and event.unicode.upper() in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    ):
+      app_state.room_code += event.unicode.upper()
+  elif st == "room_lobby":
+    if app_state.lobby_leave_confirm:
+      if key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_UP, pygame_mod.K_w):
+        app_state.lobby_leave_selection = (app_state.lobby_leave_selection - 1) % 2
+      elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_DOWN, pygame_mod.K_s):
+        app_state.lobby_leave_selection = (app_state.lobby_leave_selection + 1) % 2
+      elif key == pygame_mod.K_ESCAPE:
+        app_state.lobby_leave_confirm = False
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+        app_state.lobby_leave_confirm = False
+        if app_state.lobby_leave_selection == 0:
+          leave_online_session(app_state)
+          app_state.state, app_state.menu_cursor = "title", 0
+    elif key == pygame_mod.K_ESCAPE:
+      if app_state.online_client is not None:
+        if not app_state.lobby_leave_confirm:
+          app_state.lobby_leave_confirm = True
+          app_state.lobby_leave_selection = 1
+      else:
+        back_one_step(app_state, assets, pygame_mod)
+    elif app_state.online_client and app_state.online_client.phase == "lobby":
+      if key in (pygame_mod.K_UP, pygame_mod.K_w) and app_state.online_client.roster:
+        app_state.lobby_cursor = (app_state.lobby_cursor - 1) % len(
+            app_state.online_client.roster
+        )
+      elif key in (pygame_mod.K_DOWN, pygame_mod.K_s) and app_state.online_client.roster:
+        app_state.lobby_cursor = (app_state.lobby_cursor + 1) % len(
+            app_state.online_client.roster
+        )
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
+        cycle_lobby_role(app_state)
+      elif key == pygame_mod.K_SPACE:
+        start_lobby_match(app_state, use_jp)
+  elif st == "connecting":
+    if key == pygame_mod.K_ESCAPE:
+      back_one_step(app_state, assets, pygame_mod)
+  elif st == "setup":
+    if app_state.lobby_leave_confirm:
+      if key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_UP, pygame_mod.K_w):
+        app_state.lobby_leave_selection = (app_state.lobby_leave_selection - 1) % 2
+      elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_DOWN, pygame_mod.K_s):
+        app_state.lobby_leave_selection = (app_state.lobby_leave_selection + 1) % 2
+      elif key == pygame_mod.K_ESCAPE:
+        app_state.lobby_leave_confirm = False
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+        app_state.lobby_leave_confirm = False
+        if app_state.lobby_leave_selection == 0:
+          app_state.setup_ready = [False, False]
+          back_to_title(app_state)
+      return
+    if app_state.online_client is not None and key == pygame_mod.K_ESCAPE:
+      if not app_state.lobby_leave_confirm:
+        app_state.lobby_leave_confirm = True
+        app_state.lobby_leave_selection = 1
+      return
+    key_player = (
+        1
+        if not app_state.online_mode
+        and not app_state.p2_is_cpu
+        and key in (pygame_mod.K_i, pygame_mod.K_k, pygame_mod.K_j, pygame_mod.K_l, pygame_mod.K_7)
+        else app_state.setup_player
+    )
+    if (
+        not app_state.online_mode
+        and not app_state.p2_is_cpu
+        and key in (pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d, pygame_mod.K_1)
+    ):
+      key_player = 0
+    if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_i):
+      app_state.setup_ready[key_player] = False
+      app_state.setup_slots[key_player] = max(0, app_state.setup_slots[key_player] - 1)
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s, pygame_mod.K_k):
+      app_state.setup_ready[key_player] = False
+      app_state.setup_slots[key_player] = min(2, app_state.setup_slots[key_player] + 1)
+    elif key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_j):
+      app_state.setup_ready[key_player] = False
+      _cycle_character(app_state, key_player, app_state.setup_slots[key_player], -1)
+    elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_l):
+      app_state.setup_ready[key_player] = False
+      _cycle_character(app_state, key_player, app_state.setup_slots[key_player], 1)
+    elif key == pygame_mod.K_TAB and not app_state.online_mode and not app_state.p2_is_cpu:
+      app_state.setup_player = 1 - app_state.setup_player
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
+      app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
+      if app_state.setup_ready[key_player] and app_state.online_mode:
+        submit_online_team(app_state)
+      elif app_state.setup_ready[key_player] and (
+          app_state.p2_is_cpu or all(app_state.setup_ready)
+      ):
+        create_match_entities(pygame_mod, app_state, assets)
+        app_state.winner = None
+        app_state.show_help_in_game = False
+        app_state.state = "playing"
+      elif app_state.setup_ready[key_player] and key in (
+          pygame_mod.K_RETURN,
+          pygame_mod.K_SPACE,
+      ):
+        app_state.setup_player = 1 - key_player
+    app_state.setup_slot = app_state.setup_slots[app_state.setup_player]
+  elif st == "options":
+    if key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.options_selection = max(0, app_state.options_selection - 1)
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.options_selection = min(3, app_state.options_selection + 1)
+    elif key == pygame_mod.K_ESCAPE:
+      app_state.state = app_state.options_return
+    elif key == pygame_mod.K_RETURN:
+      if app_state.options_selection == 0:
+        app_state.pairing_return, app_state.state = "options", "pairing"
+        controllers.begin_assignment()
+      elif app_state.options_selection == 1:
+        app_state.key_config.enter()
+        app_state.state = "keybinds"
+      elif app_state.options_selection == 2:
+        back_one_step(app_state, assets, pygame_mod)
+      else:
+        back_to_title(app_state)
+  elif st == "pairing":
+    if key in (pygame_mod.K_ESCAPE, pygame_mod.K_RETURN):
+      app_state.state = app_state.pairing_return
+  elif st == "playing":
+    if key == pygame_mod.K_SPACE and app_state.online_client is None:
+      app_state.show_help_in_game = not app_state.show_help_in_game
+    elif key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game and app_state.online_client is None:
+      for player in (app_state.p1, app_state.p2, *app_state.extra_players):
+        if not player.is_cpu:
+          skill_keys = (
+              app_state.key_config.keyboard_skill_keys
+              if player is app_state.p1 or player.control_id == 1
+              else player.skill_keys
+          )
+          for idx, k in enumerate(skill_keys):
+            if key == k:
+              player.use_skill(idx, app_state.ball)
+  elif st == "paused":
+    if (app_state.online_client is not None
+        and not app_state.online_client.is_pause_owner):
+      return
+    if key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.pause_selection = max(0, app_state.pause_selection - 1)
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.pause_selection = min(
+          3 if app_state.online_client is not None else 4,
+          app_state.pause_selection + 1,
+      )
+    elif key in (pygame_mod.K_ESCAPE, pygame_mod.K_SPACE):
+      if app_state.online_client is not None:
+        _toggle_online_pause(app_state)
+      else:
+        app_state.state = "playing"
+    elif key == pygame_mod.K_RETURN:
+      activate_pause_choice(app_state, assets, pygame_mod, controllers)
+  elif st == "gameover":
+    if app_state.online_client is not None:
+      _, choices = current_online_gameover_choices(app_state, use_jp)
+      app_state.gameover_selection = min(
+          app_state.gameover_selection, len(choices) - 1
+      )
+      if key in (pygame_mod.K_UP, pygame_mod.K_w):
+        app_state.gameover_selection = (app_state.gameover_selection - 1) % len(choices)
+      elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+        app_state.gameover_selection = (app_state.gameover_selection + 1) % len(choices)
+      elif time.monotonic() - app_state.online_gameover_entered_at >= 0.4:
+        if app_state.lobby_leave_confirm:
+          if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_LEFT, pygame_mod.K_a):
+            app_state.lobby_leave_selection = (app_state.lobby_leave_selection - 1) % 2
+          elif key in (pygame_mod.K_DOWN, pygame_mod.K_s, pygame_mod.K_RIGHT, pygame_mod.K_d):
+            app_state.lobby_leave_selection = (app_state.lobby_leave_selection + 1) % 2
+          elif key == pygame_mod.K_ESCAPE:
+            app_state.lobby_leave_confirm = False
+          elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+            app_state.lobby_leave_confirm = False
+            if app_state.lobby_leave_selection == 0:
+              leave_online_session(app_state)
+              app_state.state, app_state.menu_cursor = "title", 0
+        else:
+          if key in (pygame_mod.K_UP, pygame_mod.K_w):
+            app_state.gameover_selection = (app_state.gameover_selection - 1) % len(choices)
+          elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+            app_state.gameover_selection = (app_state.gameover_selection + 1) % len(choices)
+          elif key == pygame_mod.K_ESCAPE:
+            app_state.lobby_leave_confirm = True
+            app_state.lobby_leave_selection = 1
+          elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+            activate_online_gameover_choice(app_state, use_jp)
+    elif key in (pygame_mod.K_UP, pygame_mod.K_w):
+      app_state.gameover_selection = max(0, app_state.gameover_selection - 1)
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      app_state.gameover_selection = min(3, app_state.gameover_selection + 1)
+    elif key == pygame_mod.K_ESCAPE:
+      if not app_state.lobby_leave_confirm:
+        app_state.lobby_leave_confirm = True
+        app_state.lobby_leave_selection = 1
+      return
+    elif key == pygame_mod.K_RETURN:
+      activate_gameover_choice(app_state, assets, pygame_mod)
+    elif key == pygame_mod.K_r:
+      create_match_entities(pygame_mod, app_state, assets)
+      app_state.winner = None
+      app_state.state = "playing"
+    elif key in (pygame_mod.K_SPACE,):
+      back_one_step(app_state, assets, pygame_mod)
+
+
