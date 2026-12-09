@@ -267,7 +267,7 @@ Player状態フィールド（すべて必須。wire上の配列順序はプロ�
 | `slot_cooldowns` | array[3] of float32 | 0以上 |
 | `basic_uses` | array[2] of uint8 | 0以上 |
 | `skill_cooldown` | float32 | 0以上 |
-| `attack_growth` | uint16 | 0以上 |
+| `attack_growth` | uint16 | 0以上。互換性のため維持し、現在は0（速度に応じた成長はBallの基礎ダメージとして計算） |
 | `base_speed`, `radius` | float32 | 正の値 |
 | `power_timer`, `speed_timer`, `basic_power_timer` | float32 | 0以上 |
 | `heal_timer`, `giant_timer`, `haste_mag_timer` | float32 | 0以上 |

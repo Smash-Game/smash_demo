@@ -274,6 +274,9 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
     )
     draw_doubles_sp_gauge(pygame_mod, screen, p, bx, assets.font_s)
     draw_doubles_sp_gauge(pygame_mod, screen, teammate, bx + 138, assets.font_s)
+    speed_text = f"{doubles_player_label(p)} {p.current_speed:.0f}  {doubles_player_label(teammate)} {teammate.current_speed:.0f}"
+    speed = assets.font_s.render(f"SPD: {speed_text}", True, WHITE)
+    screen.blit(speed, (bx, 94))
     return
 
   st_ratio = p.stamina / MAX_STAMINA
@@ -304,6 +307,8 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
       status_str, True, YELLOW if p.sp >= MAX_SP else WHITE
   )
   screen.blit(info_txt, (bx, 70))
+  speed = assets.font_s.render(f"SPD: {p.current_speed:.0f}", True, WHITE)
+  screen.blit(speed, speed.get_rect(topright=(bx + bar_w, 70)))
 
 
 def _draw_smash_card(pygame_mod, screen, x, y, width, height, ready, flash, elapsed):
@@ -529,11 +534,17 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:
 
   if app_state.state in ("playing", "paused", "gameover"):
     elapsed_seconds = int(app_state.match_elapsed)
-    timer_bg = pygame_mod.Rect(geom.center_x - 88, 5, 176, 52)
+    ball_speed = math.hypot(app_state.ball.vx, app_state.ball.vy)
+    speed_txt = assets.font_s.render(
+        f"BALL SPD: {ball_speed:.0f}  LV: {app_state.ball.game_level}", True, WHITE
+    )
+    timer_txt = assets.font_m.render(f"{elapsed_seconds}s", True, WHITE)
+    panel_width = max(176, speed_txt.get_width() + 24, timer_txt.get_width() + 24)
+    timer_bg = pygame_mod.Rect(geom.center_x - panel_width // 2, 5, panel_width, 52)
     pygame_mod.draw.rect(screen, PANEL_BG, timer_bg, border_radius=9)
     pygame_mod.draw.rect(screen, CYAN, timer_bg, 2, border_radius=9)
-    timer_txt = assets.font_l.render(f"{elapsed_seconds}s", True, WHITE)
-    screen.blit(timer_txt, timer_txt.get_rect(center=timer_bg.center))
+    screen.blit(timer_txt, timer_txt.get_rect(center=(geom.center_x, 20)))
+    screen.blit(speed_txt, speed_txt.get_rect(center=(geom.center_x, 43)))
 
   if app_state.state == "playing":
     if online_client is not None and online_client.role == "spectator":

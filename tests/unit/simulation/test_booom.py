@@ -101,7 +101,7 @@ class BooomTests(unittest.TestCase):
     self.ball.update(0.01, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
     self.assertIsNotNone(self.ball.booom_blast)
-    self.assertEqual(self.target.hp, game.MAX_HP - game.BASE_ATK - 18)
+    self.assertEqual(self.target.hp, game.MAX_HP - game.BASE_ATK - game.BALL_BASE_DAMAGE - 15)
 
   def test_remote_detonation_requires_one_second_and_preserves_cooldown(self):
     p = self.attacker
@@ -130,12 +130,12 @@ class BooomTests(unittest.TestCase):
     self.target.x = 1090
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 24)
+    self.assertEqual(self.target.hp, game.MAX_HP - 20)
     self.assertEqual(self.target.stamina, game.MAX_STAMINA - 12)
     self.assertEqual(self.target.booom_forced_delay, 2 * game.STAMINA_REGEN_DELAY)
     self.assertGreater(self.target.booom_knockback_x, 0)
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 24)
+    self.assertEqual(self.target.hp, game.MAX_HP - 20)
 
   def test_stack_effects_scale_towards_three_stack_strength(self):
     for stacks, expected_ratio in ((1, 0.6), (2, 0.8), (3, 1.0)):
@@ -147,7 +147,7 @@ class BooomTests(unittest.TestCase):
         self.ball.detonate_booom((self.attacker, target))
         range_bonus = 1.25 if stacks == 3 else 1.0
         self.assertAlmostEqual(self.ball.booom_blast[2], 117 * expected_ratio * range_bonus)
-        self.assertEqual(target.hp, game.MAX_HP - round(30 * expected_ratio))
+        self.assertEqual(target.hp, game.MAX_HP - round(25 * expected_ratio))
         self.assertAlmostEqual(target.stamina, game.MAX_STAMINA - 15 * expected_ratio)
         self.assertAlmostEqual(target.booom_knockback_x, 60 * expected_ratio)
 
@@ -155,9 +155,9 @@ class BooomTests(unittest.TestCase):
     self.ball.x, self.ball.y = 1090, 350
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
     self.attacker.basic_power_timer = 4
-    self.attacker.attack_growth = 2
+    self.ball.speed_hit_credit = 200 / game.BALL_SPEED_PER_HIT
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 40)
+    self.assertEqual(self.target.hp, game.MAX_HP - 45)
 
   def test_forced_delay_blocks_giant_regeneration(self):
     p = self.target

@@ -12,6 +12,26 @@ def player(pid):
 
 
 class DamagePopupTests(unittest.TestCase):
+  def test_ball_damage_growth_combines_with_attack_before_smash(self):
+    attacker, defender = player(1), player(2)
+    ball = main.Ball(None)
+    ball.speed_hit_credit = 200 / main.BALL_SPEED_PER_HIT
+    ball.activate_smash(attacker.pid)
+    ball._damage_castle(defender, attacker)
+    self.assertEqual(ball.base_damage, 22)
+    self.assertEqual(attacker.current_atk, 10)
+    self.assertEqual(defender.hp, main.MAX_HP - 64)
+
+  def test_ball_base_damage_is_reconstructed_from_snapshot(self):
+    attacker, defender = player(1), player(2)
+    ball = main.Ball(None)
+    ball.speed_hit_credit = 200 / main.BALL_SPEED_PER_HIT
+    state = {"players": [server_snapshot.player_state(attacker), server_snapshot.player_state(defender)],
+             "ball": server_snapshot.ball_state(ball)}
+    client_ball = main.Ball(None)
+    main.apply_online_snapshot((attacker, defender), client_ball, state)
+    self.assertEqual(client_ball.base_damage, 22)
+
   def test_popup_uses_damage_after_shield_and_expires(self):
     attacker, defender = player(1), player(2)
     defender.hp = 80

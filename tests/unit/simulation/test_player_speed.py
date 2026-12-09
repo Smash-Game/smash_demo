@@ -10,7 +10,7 @@ class PlayerSpeedTests(unittest.TestCase):
     p2 = game.Player(2, 1000, 350, (0, 0, 0), {}, [], None)
     ball = game.Ball(None)
     previous_margin = float("inf")
-    for growth in (0, 1, 50, 100, 200, 270):
+    for growth in (0, 1, 50, 100, 200, 270, 400, 800):
       ball.elapsed = growth / game.BALL_SPEED_PER_SECOND
       ball.update(0.0, p1, p2)
       margin = p1.base_speed - ball.normal_speed
@@ -18,6 +18,17 @@ class PlayerSpeedTests(unittest.TestCase):
       self.assertLess(margin, previous_margin)
       self.assertAlmostEqual(p1.base_speed, p2.base_speed)
       previous_margin = margin
+
+  def test_ball_speed_keeps_growing_past_former_cap(self):
+    ball = game.Ball(None, scale=1.5, level_growth=2.0)
+    ball.elapsed = 400
+    ball.speed_hit_credit = 20
+    expected = (game.BALL_BASE_SPEED + (400 * game.BALL_SPEED_PER_SECOND
+                + 20 * game.BALL_SPEED_PER_HIT) * 2.0) * 1.5
+    self.assertGreater(expected, 560 * ball.scale)
+    self.assertAlmostEqual(ball.normal_speed, expected)
+    ball.elapsed += 10
+    self.assertGreater(ball.normal_speed, expected)
 
   def test_early_growth_matches_previous_rate(self):
     p1 = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
@@ -27,6 +38,46 @@ class PlayerSpeedTests(unittest.TestCase):
     ball.update(0.0, p1, p2)
     previous_speed = game.BALL_BASE_SPEED + game.PLAYER_SPEED_MARGIN + 10 * game.PLAYER_SPEED_GROWTH_RATIO
     self.assertLess(abs(p1.base_speed - previous_speed), 0.3)
+
+  def test_speed_margin_shrinks_more_slowly(self):
+    p1 = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
+    p2 = game.Player(2, 1000, 350, (0, 0, 0), {}, [], None)
+    ball = game.Ball(None)
+    ball.elapsed = 200 / game.BALL_SPEED_PER_SECOND
+    ball.update(0.0, p1, p2)
+    self.assertAlmostEqual(p1.base_speed - ball.normal_speed, 42.072766, places=5)
+
+  def test_speed_margin_approaches_twenty(self):
+    p1 = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
+    p2 = game.Player(2, 1000, 350, (0, 0, 0), {}, [], None)
+    ball = game.Ball(None)
+    ball.elapsed = 10000 / game.BALL_SPEED_PER_SECOND
+    ball.update(0.0, p1, p2)
+    self.assertAlmostEqual(p1.base_speed - ball.normal_speed, 20.0, places=5)
+
+  def test_ball_base_damage_grows_for_each_100_ball_speed_increase(self):
+    p1 = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
+    p2 = game.Player(2, 1000, 350, (0, 0, 0), {}, [], None)
+    ball = game.Ball(None, scale=1.5, level_growth=2.0)
+    ball.elapsed = 100
+    for hit_credit, expected in ((3.3, 0), (10 / 3, 1), (20, 2)):
+      with self.subTest(hit_credit=hit_credit):
+        ball.speed_hit_credit = hit_credit
+        ball.update(0.0, p1, p2)
+        self.assertEqual(ball.game_level, expected)
+        self.assertEqual(ball.base_damage, 20 + expected)
+        self.assertEqual(p1.current_atk, 10)
+        self.assertEqual(p2.current_atk, 10)
+
+  def test_progress_and_level_ignore_smash_speed(self):
+    ball = game.Ball(None)
+    self.assertEqual(ball.progress, 0)
+    self.assertEqual(ball.game_level, 0)
+    ball.elapsed = 250
+    self.assertEqual(ball.progress, 100)
+    ball.activate_smash(1)
+    self.assertEqual(ball.progress, 100)
+    self.assertEqual(ball.game_level, 1)
 
   def test_dash_distance_increases_with_movement_speed(self):
     ball = game.Ball(None)

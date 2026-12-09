@@ -13,7 +13,7 @@ from smash_demo.shared.rules.skills import (
 
 
 def current_atk(player):
-  atk = BASE_ATK + player.attack_growth
+  atk = BASE_ATK
   if player.power_timer > 0:
     atk += POWER_ATK_BONUS
   if player.basic_power_timer > 0:

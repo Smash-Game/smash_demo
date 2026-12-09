@@ -1,14 +1,10 @@
 """Ball tick前半の経過時間・イベント・派生Player値の更新。"""
 import math
 
-from smash_demo.shared.rules.ball import (
-    ATTACK_GROWTH_AMOUNT,
-    ATTACK_GROWTH_INTERVAL,
-    BALL_BASE_SPEED,
-)
 from smash_demo.shared.rules.player import (
     PLAYER_SPEED_GROWTH_RATIO,
     PLAYER_SPEED_MARGIN,
+    PLAYER_SPEED_MIN_MARGIN,
 )
 from smash_demo.shared.rules.skills import BOOOM_BASIC_DURATION
 from smash_demo.shared.simulation.ball_timers import advance_blast_lifetime
@@ -34,12 +30,9 @@ def prepare_ball_tick(ball, dt, players) -> float:
 
   normal_speed = ball.normal_speed
   for player in players:
-    growth = max(0.0, normal_speed / ball.scale - BALL_BASE_SPEED)
-    convergence_scale = PLAYER_SPEED_MARGIN / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
-    speed_margin = PLAYER_SPEED_MARGIN * math.exp(-growth / convergence_scale)
+    growth = ball.progress
+    shrinking_margin = PLAYER_SPEED_MARGIN - PLAYER_SPEED_MIN_MARGIN
+    convergence_scale = shrinking_margin / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
+    speed_margin = PLAYER_SPEED_MIN_MARGIN + shrinking_margin * math.exp(-growth / convergence_scale)
     player.base_speed = (normal_speed / ball.scale + speed_margin) * player.scale
-    player.attack_growth = (
-        int(ball.elapsed * ball.level_growth / ATTACK_GROWTH_INTERVAL)
-        * ATTACK_GROWTH_AMOUNT
-    )
   return normal_speed

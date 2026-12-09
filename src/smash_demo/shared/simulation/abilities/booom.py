@@ -4,7 +4,7 @@ import math
 from smash_demo.shared.rules.skills import (
     BOOOM_BLAST_DURATION,
     BOOOM_BLAST_RADIUS_PER_STACK,
-    BOOOM_CASTLE_ATK_RATIO_PER_STACK,
+    BOOOM_CASTLE_MAX_ATK_MULTIPLIER,
     BOOOM_FLINCH_DURATION,
     BOOOM_MAX_KNOCKBACK,
     BOOOM_MAX_STACKS,
@@ -102,7 +102,7 @@ def detonate_booom(ball, players) -> None:
   attacker = next((player for player in players if player.pid == owner), None)
   if target is not None and attacker is not None and abs(castle_x - ball.x) <= radius:
     damage = math.ceil(
-        attacker.current_atk * BOOOM_CASTLE_ATK_RATIO_PER_STACK * BOOOM_MAX_STACKS * ratio
+        attacker.current_atk * BOOOM_CASTLE_MAX_ATK_MULTIPLIER * ratio
     )
     damage = target.absorb_damage(damage)
     if damage > 0 and target.hp > 0:

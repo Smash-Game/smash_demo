@@ -4,10 +4,11 @@ import random
 
 from smash_demo.shared.rules.ball import (
     BALL_BASE_SPEED,
+    BALL_BASE_DAMAGE,
+    GAME_LEVEL_PROGRESS_INTERVAL,
     BALL_RADIUS,
     BALL_SPEED_PER_HIT,
     BALL_SPEED_PER_SECOND,
-    MAX_BALL_SPEED,
 )
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
@@ -80,12 +81,23 @@ class Ball:
     self.reset()
 
   @property
-  def normal_speed(self):
-    growth = (
+  def progress(self):
+    return max(0.0, (
         self.elapsed * BALL_SPEED_PER_SECOND
         + self.speed_hit_credit * BALL_SPEED_PER_HIT
-    ) * self.level_growth
-    return min(MAX_BALL_SPEED, BALL_BASE_SPEED + growth) * self.scale
+    ) * self.level_growth)
+
+  @property
+  def game_level(self):
+    return int(self.progress / GAME_LEVEL_PROGRESS_INTERVAL)
+
+  @property
+  def normal_speed(self):
+    return (BALL_BASE_SPEED + self.progress) * self.scale
+
+  @property
+  def base_damage(self):
+    return BALL_BASE_DAMAGE + self.game_level
 
   def reset(self):
     self.x = float(self.geometry.center_x)

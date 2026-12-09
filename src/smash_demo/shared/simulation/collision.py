@@ -7,6 +7,10 @@ from smash_demo.shared.rules.ball import (
     CURVE_FROM_RUBBING,
     GIANT_OUTWARD_IMPULSE,
     MIN_SPIN_RATE,
+    SPIN_GROWTH_START_LEVEL,
+    SPIN_GROWTH_LEVEL_INTERVAL,
+    SPIN_GROWTH_INITIAL_BONUS,
+    SPIN_GROWTH_PER_STEP,
     SPIN_STAMINA_COST_PER_RATE,
 )
 from smash_demo.shared.rules.modes import (
@@ -80,8 +84,14 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
         ),
     )
     tangent_speed = -player.vx * ny + player.vy * nx
+    spin_bonus = 0.0
+    if ball.game_level >= SPIN_GROWTH_START_LEVEL:
+      spin_steps = ((ball.game_level - SPIN_GROWTH_START_LEVEL)
+                    // SPIN_GROWTH_LEVEL_INTERVAL)
+      spin_bonus = SPIN_GROWTH_INITIAL_BONUS + spin_steps * SPIN_GROWTH_PER_STEP
     ball.rubbing[player.pid] += (
         tangent_speed / ball.scale * depth * CURVE_FROM_RUBBING * step_dt
+        * (1.0 + spin_bonus)
     )
   pressing = player.vx * nx + player.vy * ny > math.hypot(ball.vx, ball.vy)
   if not ball.aura_locked[player.pid] and not player.is_broken:
