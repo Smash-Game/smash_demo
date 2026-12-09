@@ -6,6 +6,7 @@ from unittest import mock
 import main
 from smash_demo.server import snapshot as server_snapshot
 from smash_demo.shared.simulation import ball_physics
+from smash_demo.shared.simulation.ball_motion import apply_ball_spin
 
 
 def player(pid, team):
@@ -160,12 +161,28 @@ class HasteTests(unittest.TestCase):
     self.assertAlmostEqual(ball.curve_rate, 0.6)
     self.assertAlmostEqual(ball.spin_elapsed, 0.0)
     start_angle = math.atan2(ball.vy, ball.vx)
-    for _ in range(30):
-      ball.update(0.01, attacker, defender)
+    remaining_delay = main.SPIN_DELAY_DISTANCE - ball.spin_distance
+    speed = math.hypot(ball.vx, ball.vy)
+    apply_ball_spin(ball, remaining_delay / speed * 0.9)
     self.assertAlmostEqual(math.atan2(ball.vy, ball.vx), start_angle, places=8)
-    for _ in range(12):
-      ball.update(0.01, attacker, defender)
+    apply_ball_spin(ball, remaining_delay / speed * 0.2)
     self.assertGreater(math.atan2(ball.vy, ball.vx), start_angle)
+
+  def test_slash_weakens_boost_for_ball_from_own_castle(self):
+    for pid, direction, x in ((1, 1, 500), (2, -1, 700)):
+      strengths = []
+      for vx in (-direction * 290, direction * 290, 0):
+        attacker = player(pid, ["Power", "Rainbless", "Haste"])
+        attacker.haste_slash = [x, 250, main.HASTE_SLASH_LIFETIME, False]
+        ball = main.Ball(None)
+        ball.x, ball.y, ball.vx, ball.vy = x, 250, vx, 290 if vx == 0 else 0
+        ball._step_haste_slashes((attacker,), 0.001)
+        self.assertTrue(attacker.haste_slash[3])
+        self.assertGreater(ball.vx * direction, 0)
+        strengths.append(ball.haste_boost)
+      self.assertGreater(strengths[0], 0)
+      self.assertAlmostEqual(strengths[1], strengths[0] * 0.7)
+      self.assertAlmostEqual(strengths[2], strengths[0])
 
   def test_haste_boost_survives_wall_but_ends_on_player_contact(self):
     attacker = player(1, ["Power", "Rainbless", "Haste"])

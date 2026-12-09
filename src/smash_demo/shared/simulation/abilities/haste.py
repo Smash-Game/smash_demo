@@ -5,6 +5,7 @@ from smash_demo.shared.rules.skills import (
     HASTE_BASIC_DURATION,
     HASTE_BOOST_DISTANCE,
     HASTE_RIFT_DELAY,
+    HASTE_SAME_DIRECTION_STRENGTH,
     HASTE_SLASH_CENTER_PEAK,
     HASTE_SLASH_CURVE,
     HASTE_SLASH_END_STRENGTH,
@@ -161,6 +162,8 @@ def advance_haste_slashes(
     )
     if strength:
       effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
+      if ball.vx * direction > 0:
+        effect_strength *= HASTE_SAME_DIRECTION_STRENGTH
       ball.apply_haste_slash(effect_strength, player.pid)
       ball.vx, ball.vy = launch_velocity(
           ball.vx, ball.vy, ball.y, slash_y, direction, slash_scale
