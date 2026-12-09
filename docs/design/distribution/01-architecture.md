@@ -157,6 +157,8 @@ Unity/C#側の実装ライブラリは現時点で未確定とする。
 
 最初にPython `aioquic` と.NET 10 + MsQuic C# Bindingsのコンソールハーネス間でQUIC v1、TLS 1.3、Stream、DATAGRAMの基礎通信を検証し、その後Unity導入時に同じバインディングをUnityへ統合できるか検証する。Unity/C#側の採用判断は、Unity EditorとWindows Standalone PlayerでQUIC v1、TLS 1.3、Stream、DATAGRAMおよび証明書検証を確認した後に行う。
 
+Unity導入前の先行検証用として、`experiments/quic-poc/client-dotnet/` にWindows x64・.NET 10コンソールハーネスを配置する。Microsoft公式MsQuic C# Bindingsはソースプロジェクトとして提供されるため、PoCでは `microsoft/msquic` の `v2.6.4` タグから必要なC#ライブラリソースをMITライセンス・出典情報付きで隔離して配置し、.NET Standard 2.1をターゲットとする。ネイティブWindowsランタイムは `Microsoft.Native.Quic.MsQuic.Schannel` NuGetパッケージ `2.6.4` を使用する。最初の実行ゲートはMsQuic APIのロード・初期化のみとし、成功後に接続、証明書検証、Stream、DATAGRAMの順に実装・検証する。現時点ではソースとプロジェクトの追加までで、ローカルビルド・実行結果は未確認である。
+
 PoCで要件を満たせない場合は、通信方式を再検討する。
 
 DATAGRAMを単純にStreamへ置き換えることは禁止し、設計レビューを必要とする。
