@@ -480,7 +480,7 @@ D1のデータについて、バックアップまたはエクスポートの手
 #### Unity導入前の先行検証（.NET 10）
 
 - [ ] Windows x64の.NET 10コンソール参照クライアントを作成する。
-- [ ] Python `aioquic`サーバーと.NET `Microsoft MsQuic C# Bindings`間でQUIC v1接続を確認する。
+- [ ] Python `aioquic`サーバーと.NET 10 + Microsoft公式MsQuic C# Bindings間でQUIC v1接続を確認する。
 - [ ] TLS 1.3の証明書チェーン・ホスト名・有効期間検証と異常系拒否を確認する。
 - [ ] QUIC Streamの双方向送受信を確認する。
 - [ ] QUIC DATAGRAMの双方向送受信と欠落・サイズ境界を確認する。
@@ -601,7 +601,7 @@ QUIC接続失敗時に旧UDPへ無条件でフォールバックしないこと�
 
 ## 21. QUIC相互接続PoCの必須合格条件
 
-本番統合へ進む前に、Unity導入前の先行検証としてPython `aioquic`サーバーと.NET 10 + Microsoft MsQuic C# Bindingsコンソールハーネスで基礎通信を確認する。その後、Unity導入後にPython `aioquic`サーバーとUnity/C#クライアント（採用候補実装）で以下の必須合格条件をすべて確認する。先行検証の成功はUnity/C#相互接続PoCの合格を意味しない。
+本番統合へ進む前に、Unity導入前の先行検証としてPython `aioquic`サーバーと.NET 10 + Microsoft公式MsQuic C# Bindingsコンソールハーネスで基礎通信を確認する。その後、Unity導入後にPython `aioquic`サーバーとUnity/C#クライアント（採用候補実装）で以下の必須合格条件をすべて確認する。先行検証の成功はUnity/C#相互接続PoCの合格を意味しない。
 
 - QUIC v1接続が成立する。
 - TLS 1.3でサーバー証明書検証が成功し、不正証明書・ホスト名不一致を拒否する。
