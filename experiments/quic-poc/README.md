@@ -54,7 +54,7 @@ No C# implementation has been selected for production. `System.Net.Quic` is expl
 
 ### Initial local test
 
-- OS: Windows 11 development workstation (first local baseline).
+- OS: Windows 11 Home, build 26300 (confirmed development workstation; first local baseline).
 - Python: Python 3.11 or newer; the existing repository requires Python 3.11+. Use an isolated virtual environment inside this PoC.
 - Python QUIC library: `aioquic` (install only in the PoC virtual environment).
 - Pre-Unity C# harness: `.NET 10` LTS, Windows x64 console application using Microsoft's official MsQuic C# bindings; .NET 10 SDK 10.0.203 and runtime 10.0.7 are present in the current development environment. Keep SDK/runtime on current patches. The `System.Net.Quic` public API is Stream-only for this PoC and is not a DATAGRAM-capable substitute.
@@ -94,6 +94,7 @@ Therefore:
 - [ ] Exact Unity Editor version recorded when Unity integration begins.
 - [ ] Minimum supported Windows version decided.
 - [ ] Official MsQuic release and Windows TLS provider selected for the target OS baseline.
+- [x] Development OS baseline confirmed: Windows 11 Home build 26300; use Windows x64 + Schannel for the initial local PoC, subject to TLS 1.3 handshake verification.
 - [ ] Verify official C# binding exposes usable DATAGRAM send/receive APIs and builds as a .NET 10 console harness.
 - [ ] Confirm the official C# binding's compatibility in the selected Unity Editor.
 
