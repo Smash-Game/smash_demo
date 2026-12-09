@@ -70,6 +70,7 @@ class Ball:
     self.castle_damage_cooldowns = {1: 0.0, 2: 0.0}
     self.curve_rate = 0.0
     self.spin_elapsed = 0.0
+    self.spin_distance = 0.0
     self.damage_popups = []
     self.zone_hold_time = [0.0, 0.0]
     self.booom_owner = None

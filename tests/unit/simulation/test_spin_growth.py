@@ -3,6 +3,7 @@ import unittest
 
 import game_logic as game
 from smash_demo.shared.simulation.collision import collide_player
+from smash_demo.shared.simulation.ball_motion import apply_ball_spin
 
 
 def rub_at_level(level):
@@ -21,6 +22,38 @@ def rub_at_level(level):
 
 
 class SpinGrowthTests(unittest.TestCase):
+  def test_spin_delay_and_ramp_follow_distance(self):
+    ball = game.Ball(None)
+    ball.curve_rate = 1.0
+    ball.vx, ball.vy = game.BALL_BASE_SPEED, 0.0
+    apply_ball_spin(ball, 0.35)
+    self.assertAlmostEqual(ball.spin_distance, game.SPIN_DELAY_DISTANCE)
+    self.assertAlmostEqual(ball.vy, 0.0)
+    apply_ball_spin(ball, 0.5)
+    self.assertAlmostEqual(ball.spin_distance, game.SPIN_DELAY_DISTANCE + game.SPIN_RAMP_DISTANCE)
+    self.assertGreater(ball.vy, 0.0)
+
+  def test_smash_counts_half_distance_without_resetting_progress(self):
+    ball = game.Ball(None)
+    ball.curve_rate = 1.0
+    ball.vx, ball.vy = 600, 0
+    apply_ball_spin(ball, 0.1)
+    self.assertAlmostEqual(ball.spin_distance, 60)
+    ball.activate_smash(1)
+    apply_ball_spin(ball, 0.1)
+    self.assertAlmostEqual(ball.spin_distance, 120)
+    ball.clear_smash()
+    ball.vx, ball.vy = 600, 0
+    apply_ball_spin(ball, 0.1)
+    self.assertAlmostEqual(ball.spin_distance, 180)
+
+  def test_distance_is_scaled_for_doubles(self):
+    ball = game.Ball(None, scale=1.5)
+    ball.curve_rate = 1.0
+    ball.vx, ball.vy = 870, 0
+    apply_ball_spin(ball, 0.1)
+    self.assertAlmostEqual(ball.spin_distance, 58)
+
   def test_level_steps_increase_rubbing(self):
     baseline, _ = rub_at_level(0)
     for level, multiplier in ((2, 1.0), (3, 1.1), (4, 1.2),

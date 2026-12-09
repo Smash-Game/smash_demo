@@ -27,6 +27,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
+    ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}
   elif ball.x + ball.radius >= geom.field_right:
     ball.detonate_booom(players)
@@ -40,4 +41,5 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
+    ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}

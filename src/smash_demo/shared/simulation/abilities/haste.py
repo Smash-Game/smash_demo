@@ -166,6 +166,7 @@ def advance_haste_slashes(
           ball.vx, ball.vy, ball.y, slash_y, direction, slash_scale
       )
       ball.spin_elapsed = 0.0
+      ball.spin_distance = 0.0
       adjust_haste_speed = True
       already_hit = True
     remaining -= active_dt

@@ -43,6 +43,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
             abs(spin) * SPIN_STAMINA_COST_PER_RATE, ball_contact=True
         )
       ball.spin_elapsed = 0.0
+      ball.spin_distance = 0.0
       ball.in_aura[player.pid] = False
       ball.rubbing[player.pid] = 0.0
     ball.aura_timers[player.pid] = 0.0
@@ -64,6 +65,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     ball.rubbing[player.pid] = 0.0
     ball.curve_rate = 0.0
     ball.spin_elapsed = 0.0
+    ball.spin_distance = 0.0
   if not player.is_broken:
     player.consume_stamina(AURA_STAMINA_COST_PER_SEC * step_dt, ball_contact=True)
 

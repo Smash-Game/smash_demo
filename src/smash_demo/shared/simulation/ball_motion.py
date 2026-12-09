@@ -3,8 +3,8 @@ import math
 
 from smash_demo.shared.rules.ball import (
     MIN_SPIN_TURN_RADIUS,
-    SPIN_DELAY,
-    SPIN_RAMP_DURATION,
+    SPIN_DELAY_DISTANCE,
+    SPIN_RAMP_DISTANCE,
 )
 from smash_demo.shared.rules.skills import HASTE_SPEED_BONUS
 
@@ -48,20 +48,28 @@ def apply_ball_spin(ball, step_dt: float) -> None:
   """Advance spin timing and curve the Ball velocity for one substep."""
   if not ball.curve_rate:
     return
-  start_time = ball.spin_elapsed
   ball.spin_elapsed += step_dt
-  active_dt = max(0.0, ball.spin_elapsed - max(start_time, SPIN_DELAY))
-  start_strength = min(
-      1.0, max(0.0, (start_time - SPIN_DELAY) / SPIN_RAMP_DURATION)
-  )
-  end_strength = min(
-      1.0, max(0.0, (ball.spin_elapsed - SPIN_DELAY) / SPIN_RAMP_DURATION)
-  )
-  max_turn_rate = math.hypot(ball.vx, ball.vy) / (
+  speed = math.hypot(ball.vx, ball.vy)
+  distance = speed * step_dt / ball.scale / (2.0 if ball.is_smashed else 1.0)
+  if distance <= 0:
+    return
+  start_distance = ball.spin_distance
+  ball.spin_distance += distance
+
+  def integrated_strength(position):
+    ramp_distance = max(0.0, position - SPIN_DELAY_DISTANCE)
+    if ramp_distance < SPIN_RAMP_DISTANCE:
+      return ramp_distance * ramp_distance / (2.0 * SPIN_RAMP_DISTANCE)
+    return ramp_distance - SPIN_RAMP_DISTANCE / 2.0
+
+  average_strength = (
+      integrated_strength(ball.spin_distance) - integrated_strength(start_distance)
+  ) / distance
+  max_turn_rate = speed / (
       MIN_SPIN_TURN_RADIUS * ball.scale
   )
   turn_rate = max(-max_turn_rate, min(max_turn_rate, ball.curve_rate))
-  angle = turn_rate * (start_strength + end_strength) * 0.5 * active_dt
+  angle = turn_rate * average_strength * step_dt
   cosine, sine = math.cos(angle), math.sin(angle)
   ball.vx, ball.vy = (
       ball.vx * cosine - ball.vy * sine,
