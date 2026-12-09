@@ -1,0 +1,108 @@
+# Smash QUIC Interoperability PoC
+
+## Purpose
+
+This directory contains an isolated proof of concept for interoperability between a Python `aioquic` server and a Unity/C# client.
+
+The PoC is not production GameServer code. Do not import the current MessagePack UDP implementation or modify the existing game server as part of this experiment.
+
+Parent tracking issue: [#8](https://github.com/Smash-Game/smash_demo/issues/8)  
+Execution issue: [#16](https://github.com/Smash-Game/smash_demo/issues/16)
+
+## Phase 1 decisions
+
+### Repository placement
+
+PoC root: `experiments/quic-poc/`
+
+Planned layout (create each directory when its first real file is added):
+
+```text
+experiments/quic-poc/
+├─ README.md
+├─ server-python/       # aioquic server
+├─ client-unity/        # minimal Unity project / C# client
+├─ client-dotnet/       # optional reference harness; not the Unity acceptance client
+├─ certificates/        # local-only test certificates; never commit private keys
+└─ reports/             # test conditions, measurements, Go / No-Go report
+```
+
+The Python and Unity clients exchange only test payloads. No production ticket issuer, Workers API, D1, Launcher IPC, game rules, or room/session allocation is included.
+
+### Candidate comparison
+
+| Candidate | Unity compatibility | QUIC DATAGRAM | Advantages | Risks / limitations | PoC decision |
+|---|---|---|---|---|---|
+| Microsoft MsQuic official C# bindings (`src/cs/lib`) | The binding project currently targets `.NET Standard 2.0/2.1`; Unity 6 supports .NET Standard 2.1 managed plug-ins. Must verify actual import/build in the selected Unity version. | MsQuic transport supports DATAGRAM; confirm the binding exposes the required send/receive APIs. | First-party Microsoft implementation; C# interop source is available; MIT-licensed upstream; avoids implementing the full QUIC transport. | Low-level/unsafe API and callbacks; native `msquic.dll` must be shipped; platform/TLS provider requirements; binding is not a Unity-specific package. | **Primary candidate for Unity integration PoC.** |
+| StirlingLabs.MsQuic (`StirlingLabs.MsQuic`) | Project currently targets `.NET Standard 2.0/2.1`; technically plausible as a Unity managed plug-in, subject to Unity import and dependency tests. | Project describes cross-platform datagram support. | Higher-level wrapper around MsQuic; targets .NET Standard; NuGet distribution. | Third-party, small project/community; multiple dependencies and native packaging need review; maintenance and exact release compatibility must be checked before production. | **Secondary comparison candidate; do not adopt without a focused smoke test and maintenance review.** |
+| `.NET System.Net.Quic` | Not a direct Unity candidate: Unity's documented managed profiles are .NET Standard 2.1 and .NET Framework; .NET Core-targeted plug-ins are unsupported. | .NET QUIC APIs depend on MsQuic; API support must be checked for the chosen runtime. | High-level official .NET API; useful for a standalone .NET reference client and API behavior comparison. | Unity runtime/profile incompatibility means a successful .NET console test does not prove Unity compatibility. | **Reference harness only, not the acceptance client.** |
+
+### Provisional implementation direction
+
+1. Use `aioquic` for the Python server.
+2. First test Microsoft's official C# bindings against the selected Unity Editor and Windows Standalone Player.
+3. Keep the C# transport behind a small Smash-owned adapter interface so the underlying binding can be replaced without changing game code.
+4. If direct official bindings prove too low-level or awkward in Unity, evaluate a small native C ABI shim around MsQuic. Keep that as a fallback, not an assumed requirement.
+5. Keep StirlingLabs.MsQuic as a secondary candidate only. Do not add it as a production dependency during Phase 1.
+6. Use `.NET System.Net.Quic` only for optional standalone reference tests; never treat that as a substitute for Unity interop acceptance.
+
+No C# implementation has been selected for production. Final selection is gated on Unity Editor + Windows Player tests for QUIC v1, TLS 1.3 certificate validation, Stream, and DATAGRAM.
+
+## Development environment
+
+### Initial local test
+
+- OS: Windows 11 development workstation (first local baseline).
+- Python: Python 3.11 or newer; the existing repository requires Python 3.11+. Use an isolated virtual environment inside this PoC.
+- Python QUIC library: `aioquic` (install only in the PoC virtual environment).
+- C# / native build: Visual Studio 2022 Build Tools with Desktop development with C++, Windows SDK, and a .NET SDK capable of building `.NET Standard 2.1`.
+- Unity: use the Unity Editor version already selected for the game; record the exact version before creating the Unity project. Do not silently choose a new Unity version in this PoC.
+- Network: begin with loopback on one Windows PC; then test two Windows devices on a LAN; only after that test remote Internet connectivity.
+
+The Unity Editor version and the minimum supported Windows client version are not yet recorded. These must be confirmed before locking native binaries and distribution requirements.
+
+### Windows TLS provider considerations
+
+MsQuic's Windows Schannel configuration requires Windows 11 or Windows Server 2022 for the documented TLS 1.3 support baseline. An OpenSSL-based MsQuic build can support most Windows 10-based systems, but introduces native dependency packaging and maintenance considerations.
+
+Therefore:
+- First establish a Windows 11 local baseline.
+- Do not claim Windows 10 support until the OpenSSL-based package has been built and tested on a clean Windows 10 machine.
+- Package the user-mode `msquic.dll` with the application as required; do not assume it is present just because Windows has QUIC-related kernel components.
+- Record the exact MsQuic release, TLS provider, architecture, and native dependencies in the PoC report.
+
+## Security rules for the PoC
+
+- Use a dedicated test certificate and test private key. Never reuse production keys.
+- Keep private keys, PFX files, and generated secrets out of Git.
+- The client must validate the server certificate chain, validity period, and expected DNS name.
+- Do not use an insecure certificate-validation callback as a passing configuration.
+- Use a dedicated ALPN identifier for this PoC (for example, `smash-quic-poc/1`).
+- Do not send real Game Tickets. A clearly marked dummy string may be sent over a QUIC Stream to test transport only.
+- Do not implement fallback to the existing unauthenticated UDP protocol.
+
+## Phase 1 exit criteria
+
+- [x] Isolated PoC root selected: `experiments/quic-poc/`.
+- [x] Python server candidate selected: `aioquic`.
+- [x] Unity/C# candidates compared at the architecture level.
+- [x] Primary Unity integration candidate selected for testing: official Microsoft MsQuic C# bindings.
+- [ ] Exact Unity Editor version recorded.
+- [ ] Minimum supported Windows version decided.
+- [ ] Official MsQuic release and Windows TLS provider selected for the target OS baseline.
+- [ ] Confirm the official C# binding's DATAGRAM API surface and its compatibility in the selected Unity Editor.
+
+Phase 1 is not complete until the remaining environment facts are recorded. No production library selection is implied by this provisional direction.
+
+## References
+
+- [Microsoft MsQuic repository](https://github.com/microsoft/msquic)
+- [Microsoft MsQuic C# bindings](https://github.com/microsoft/msquic/tree/main/src/cs)
+- [MsQuic platform support](https://github.com/microsoft/msquic/blob/main/docs/Platforms.md)
+- [MsQuic API](https://github.com/microsoft/msquic/blob/main/docs/API.md)
+- [Unity .NET profile support](https://docs.unity3d.com/Manual/dotnetProfileSupport.html)
+- [Unity native plug-ins](https://docs.unity3d.com/Manual/NativePlugins.html)
+- [StirlingLabs.MsQuic](https://github.com/StirlingLabs/MsQuic.Net)
+- [System.Net.Quic overview](https://learn.microsoft.com/dotnet/fundamentals/networking/quic/quic-overview)
+- [aioquic documentation](https://aioquic.readthedocs.io/en/latest/)
+- [aioquic on PyPI](https://pypi.org/project/aioquic/)
