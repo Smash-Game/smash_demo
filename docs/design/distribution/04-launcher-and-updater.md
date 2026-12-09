@@ -46,7 +46,7 @@ Launcherは以下を担当する。
 
 LauncherはWorkersの認証APIを利用して招待コードを検証する。
 
-認証成功後、利用者IDと端末IDを紐付ける。
+招待コード検証後、Launcherは端末固有のEd25519鍵ペアを生成する。秘密鍵はWindows DPAPIで保護し、公開鍵を`device/register`へ登録する。初回登録では`auth/redeem`が返した短期・単回proofを使用する。Refresh要求には端末秘密鍵によるProof of Possession署名を付ける。
 
 ### 4.2 トークン管理
 
@@ -77,9 +77,9 @@ LauncherはCloudflare WorkersのHTTPS APIを利用する。
 
 | API | 用途 |
 |---|---|
-| `POST /api/v1/auth/redeem` | 初回認証 |
-| `POST /api/v1/auth/refresh` | トークン更新 |
-| `POST /api/v1/device/register` | 端末登録 |
+| `POST /api/v1/auth/redeem` | 招待検証・利用者登録 |
+| `POST /api/v1/device/register` | 端末公開鍵登録 |
+| `POST /api/v1/auth/refresh` | 端末署名付きトークン更新 |
 | `POST /api/v1/device/revoke` | 端末失効 |
 | `GET /api/v1/releases/latest` | 最新リリース取得 |
 | `GET /api/v1/releases/{version}` | バージョン情報取得 |
@@ -110,7 +110,7 @@ Launcherは起動時または利用者の更新操作時に最新リリース情
 
 ### 7.1 Manifest仕様
 
-ManifestはJSON形式とする。
+ManifestはJSON形式とする。署名対象はRFC 8785 JCSで正規化したManifest全体のUTF-8バイト列とし、`key_id`（`kid`）もManifest内に含めて署名対象にする。署名ファイルはBase64URL no-paddingのASCIIとする。
 
 署名方式はEd25519とする。
 
@@ -136,9 +136,7 @@ Launcherは以下の順序で検証する。
 
 ### 7.3 公開鍵管理
 
-LauncherにはManifest検証用の公開鍵を含める。
-
-複数の公開鍵を保持できる設計とする。
+Launcherには初期Trust Root公開鍵を内蔵する。署名鍵の更新情報はTrust Rootまたは現在信頼済みの更新鍵による署名を検証してから信頼鍵へ追加する。複数の公開鍵を保持できる設計とする。鍵情報をHTTPSで取得しただけで無条件に信頼してはならない。
 
 秘密鍵はLauncherやゲーム本体に含めない。
 
@@ -191,35 +189,25 @@ LauncherはWorkersからダウンロード用の期限付きアクセス情報�
 
 Launcherはゲーム本体を子プロセスとして起動する。
 
-起動時には以下を渡す。
-
-- 接続先GameServer情報
-- ゲーム接続チケット
-- Launcherとの連携に必要な情報
+起動時に接続先GameServer情報とLauncher連携用の一時情報を渡す。ゲーム接続チケットは起動引数・環境変数に含めない。LauncherはGameプロセス起動後、接続直前にWorkersからチケットを取得し、ACLを限定したNamed PipeでGameプロセスへ渡す。
 
 ゲーム接続チケットは60秒有効のEd25519署名付きJWSとする。
 
-ゲームチケットはQUIC Stream上でGameServerへ送信する。
+GameプロセスはTLS 1.3のQUIC接続を確立してサーバー証明書を検証した後、QUIC Streamでチケットを送信する。平文UDPでゲームチケットを送信しない。トークンやチケットをコマンドライン引数・環境変数・ログへ出力しない。
 
-平文UDPでゲームチケットを送信しない。
+### 10.2 Named Pipeによる制御・チケット受け渡し
 
-トークンやチケットをコマンドライン引数やログへ不用意に露出させない。受け渡し方式は、権限を制限したIPCなどを利用する。
+Launcherとゲーム本体の間でランダムな名前付きパイプ（Named Pipe）を使用する。Pipe名は暗号学的乱数で生成し、Windowsのセキュリティ記述子で現在のユーザーSIDに限定したACLを設定する。Pipe名の秘匿だけを認証手段にしない。
 
-### 10.2 Named Pipeによる起動確認
+LauncherはPipe接続時にクライアントプロセスIDを取得し、自身が起動したGameプロセスのPIDと一致することを確認する。Game側も想定したLauncherプロセスとの接続であることを検証する。
 
-Launcherとゲーム本体の間でランダムな名前付きパイプ（Named Pipe）を使用する。
+Pipeは起動状態通知と、ゲーム接続直前のTicket受け渡しに使用する。Ticketは一度だけ読み出せるメッセージとして渡し、受け渡し後はメモリ上から可能な範囲で消去する。
 
-起動時にLauncherがランダムな識別子を生成する。
-
-ゲーム本体はウィンドウ初期化完了後に `READY` を送信する。
-
-LauncherはREADYを受信することで初期化成功を確認する。
+ゲーム本体はウィンドウ初期化完了後に `WINDOW_READY` を送信する。Launcherはこれを受信することでウィンドウ初期化成功を確認する。
 
 ### 10.3 タイムアウト
 
-Launcherは起動後30秒以内にREADYを受信することを要求する。
-
-30秒以内に受信できなかった場合、起動失敗と判定する。
+Launcherは起動後30秒以内に`WINDOW_READY`を受信することを要求する。30秒以内に受信できなかった場合、起動失敗と判定する。
 
 起動失敗時にはゲームプロセスの終了を確認し、必要に応じてロールバックを行う。
 
@@ -229,11 +217,11 @@ Launcherは起動後30秒以内にREADYを受信することを要求する。
 
 起動確認に失敗した場合、直前の正常バージョンへ戻す。
 
-ロールバック対象はREADY受信前の起動失敗とする。
+ロールバック対象は`WINDOW_READY`受信前の起動失敗とする。`WINDOW_READY`後の認証・接続・ゲームプレイ中の失敗は自動ロールバック対象外とする。
 
 ### 11.2 ロールバック手順
 
-1. 新バージョンの起動失敗を検出する。
+1. `WINDOW_READY`前の新バージョン起動失敗を検出する。
 2. ゲームプロセスの終了を確認する。
 3. 新バージョンを失敗状態として記録する。
 4. 直前の正常バージョンを選択する。
@@ -283,7 +271,7 @@ Launcherは以下を記録する。
 - Manifest署名検証結果
 - SHA-256検証結果
 - ゲーム起動結果
-- READY受信結果
+- `PROCESS_STARTED` / `WINDOW_READY` / `AUTHENTICATED` / `CONNECTED` / `IN_GAME` の状態遷移
 - ロールバック結果
 - エラーコード
 
@@ -349,3 +337,17 @@ Launcher自身の更新機能は、ゲーム本体の自動更新が安定した
 - Windows向けAuthenticode署名の導入時期
 
 以上を実装前の確認事項とする。
+
+## 18. ゲーム起動状態モデル
+
+LauncherとGameは次の状態を区別する。
+
+| 状態 | 意味 | 自動ロールバック |
+|---|---|---|
+| `PROCESS_STARTED` | Gameプロセス生成成功 | 対象 |
+| `WINDOW_READY` | ウィンドウ初期化完了 | ここを超えた後は対象外 |
+| `AUTHENTICATED` | Game Ticket検証成功 | 対象外 |
+| `CONNECTED` | GameServerとのゲーム接続確立 | 対象外 |
+| `IN_GAME` | ゲームプレイ開始 | 対象外 |
+
+状態通知はNamed Pipeで送信し、Launcherはプロセス終了・タイムアウト・状態遷移を区別してログへ記録する。`READY`という曖昧な単一状態は使用せず、`WINDOW_READY`を初期化完了通知として扱う。
