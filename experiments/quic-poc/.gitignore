@@ -1,0 +1,27 @@
+# Local certificates and private material
+certificates/**
+!certificates/README.md
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Python
+server-python/.venv/
+server-python/__pycache__/
+server-python/**/*.pyc
+server-python/.pytest_cache/
+
+# .NET
+client-dotnet/bin/
+client-dotnet/obj/
+
+# Unity generated files
+client-unity/Library/
+client-unity/Temp/
+client-unity/Obj/
+client-unity/Build/
+client-unity/Builds/
+client-unity/Logs/
+client-unity/UserSettings/
+client-unity/.vs/
