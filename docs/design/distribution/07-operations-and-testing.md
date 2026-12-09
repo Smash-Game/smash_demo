@@ -480,7 +480,11 @@ D1のデータについて、バックアップまたはエクスポートの手
 #### Unity導入前の先行検証（.NET 10）
 
 - [x] 開発基準OSをWindows 11 Home build 26300として記録する。
-- [ ] Windows x64の.NET 10コンソール参照クライアントを作成する。
+- [x] Windows x64の.NET 10コンソール参照クライアントのソース・プロジェクトを作成する（`client-dotnet/`）。
+- [x] Microsoft公式C# Bindingsのソースを `v2.6.4` タグから隔離配置し、MITライセンスと出典を記録する。
+- [x] ネイティブMsQuic依存を `Microsoft.Native.Quic.MsQuic.Schannel` NuGet `2.6.4` に固定する。
+- [ ] 開発PCでNuGet restore・Release buildを実行する。
+- [ ] MsQuic native DLLのロードとAPI v2初期化を実行確認する。
 - [ ] Python `aioquic`サーバーと.NET 10 + Microsoft公式MsQuic C# Bindings間でQUIC v1接続を確認する。
 - [ ] TLS 1.3の証明書チェーン・ホスト名・有効期間検証と異常系拒否を確認する。
 - [ ] QUIC Streamの双方向送受信を確認する。
