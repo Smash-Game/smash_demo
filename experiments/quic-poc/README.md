@@ -21,8 +21,8 @@ Planned layout (create each directory when its first real file is added):
 experiments/quic-poc/
 ├─ README.md
 ├─ server-python/       # aioquic server
-├─ client-unity/        # minimal Unity project / C# client
-├─ client-dotnet/       # optional reference harness; not the Unity acceptance client
+├─ client-dotnet/       # .NET 10 console reference client (pre-Unity transport test)
+├─ client-unity/        # later: minimal Unity project / C# acceptance client
 ├─ certificates/        # local-only test certificates; never commit private keys
 └─ reports/             # test conditions, measurements, Go / No-Go report
 ```
@@ -40,11 +40,13 @@ The Python and Unity clients exchange only test payloads. No production ticket i
 ### Provisional implementation direction
 
 1. Use `aioquic` for the Python server.
-2. First test Microsoft's official C# bindings against the selected Unity Editor and Windows Standalone Player.
-3. Keep the C# transport behind a small Smash-owned adapter interface so the underlying binding can be replaced without changing game code.
-4. If direct official bindings prove too low-level or awkward in Unity, evaluate a small native C ABI shim around MsQuic. Keep that as a fallback, not an assumed requirement.
-5. Keep StirlingLabs.MsQuic as a secondary candidate only. Do not add it as a production dependency during Phase 1.
-6. Use `.NET System.Net.Quic` only for optional standalone reference tests; never treat that as a substitute for Unity interop acceptance.
+2. Before Unity is installed, build a Windows x64 console reference client with `.NET 10` and `System.Net.Quic` to validate the Python server, TLS certificate checks, Stream, and DATAGRAM behavior independently of Unity.
+3. Treat the .NET console client strictly as a transport/server interoperability harness. A passing result does not prove Unity compatibility and does not satisfy the Unity/C# acceptance criteria in Issue #16.
+4. After Unity is introduced, test Microsoft's official C# bindings against the selected Unity Editor and Windows Standalone Player.
+5. Keep the C# transport behind a small Smash-owned adapter interface so the underlying binding can be replaced without changing game code.
+6. If direct official bindings prove too low-level or awkward in Unity, evaluate a small native C ABI shim around MsQuic. Keep that as a fallback, not an assumed requirement.
+7. Keep StirlingLabs.MsQuic as a secondary candidate only. Do not add it as a production dependency during Phase 1.
+8. Use `.NET System.Net.Quic` only for the pre-Unity standalone reference harness; never treat that as a substitute for Unity interop acceptance.
 
 No C# implementation has been selected for production. Final selection is gated on Unity Editor + Windows Player tests for QUIC v1, TLS 1.3 certificate validation, Stream, and DATAGRAM.
 
@@ -55,8 +57,9 @@ No C# implementation has been selected for production. Final selection is gated 
 - OS: Windows 11 development workstation (first local baseline).
 - Python: Python 3.11 or newer; the existing repository requires Python 3.11+. Use an isolated virtual environment inside this PoC.
 - Python QUIC library: `aioquic` (install only in the PoC virtual environment).
-- C# / native build: Visual Studio 2022 Build Tools with Desktop development with C++, Windows SDK, and a .NET SDK capable of building `.NET Standard 2.1`.
-- Unity: use the Unity Editor version already selected for the game; record the exact version before creating the Unity project. Do not silently choose a new Unity version in this PoC.
+- Pre-Unity C# reference client: `.NET 10` LTS, Windows x64 console application using `System.Net.Quic`; install the .NET 10 SDK. .NET 10 is actively supported LTS through November 2028 (keep the SDK/runtime on current patches).
+- Native/Unity candidate investigation: Visual Studio Build Tools with Desktop development with C++, Windows SDK, and a .NET SDK capable of building `.NET Standard 2.1`.
+- Unity: not required for the initial .NET reference harness. When the game begins Unity integration, use the Unity Editor version selected for the game; record the exact version before creating the Unity project. Do not silently choose a new Unity version in this PoC.
 - Network: begin with loopback on one Windows PC; then test two Windows devices on a LAN; only after that test remote Internet connectivity.
 
 The Unity Editor version and the minimum supported Windows client version are not yet recorded. These must be confirmed before locking native binaries and distribution requirements.
@@ -87,12 +90,13 @@ Therefore:
 - [x] Python server candidate selected: `aioquic`.
 - [x] Unity/C# candidates compared at the architecture level.
 - [x] Primary Unity integration candidate selected for testing: official Microsoft MsQuic C# bindings.
-- [ ] Exact Unity Editor version recorded.
+- [x] Pre-Unity reference client target selected: Windows x64 console app on `.NET 10` LTS using `System.Net.Quic` (this is not the Unity acceptance client).
+- [ ] Exact Unity Editor version recorded when Unity integration begins.
 - [ ] Minimum supported Windows version decided.
 - [ ] Official MsQuic release and Windows TLS provider selected for the target OS baseline.
 - [ ] Confirm the official C# binding's DATAGRAM API surface and its compatibility in the selected Unity Editor.
 
-Phase 1 is not complete until the remaining environment facts are recorded. No production library selection is implied by this provisional direction.
+Phase 1 is not complete until the remaining environment facts are recorded. No production library selection is implied by this provisional direction. The .NET 10 reference harness is a preparatory test tool only; it does not replace the later Unity/C# interoperability PoC.
 
 ## References
 
