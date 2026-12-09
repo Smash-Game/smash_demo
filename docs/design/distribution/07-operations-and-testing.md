@@ -479,6 +479,7 @@ D1のデータについて、バックアップまたはエクスポートの手
 
 #### Unity導入前の先行検証（.NET 10）
 
+- [x] 開発基準OSをWindows 11 Home build 26300として記録する。
 - [ ] Windows x64の.NET 10コンソール参照クライアントを作成する。
 - [ ] Python `aioquic`サーバーと.NET 10 + Microsoft公式MsQuic C# Bindings間でQUIC v1接続を確認する。
 - [ ] TLS 1.3の証明書チェーン・ホスト名・有効期間検証と異常系拒否を確認する。
