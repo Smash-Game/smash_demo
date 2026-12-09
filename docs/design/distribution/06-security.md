@@ -373,10 +373,7 @@ Launcherとゲーム本体の連携にはランダム名Named Pipeを使用す�
 
 - Unity/C#向けQUICライブラリ
 - MsQuicネイティブ連携方式
-- GameServerへの失効情報認証方式
-- 失効情報の署名データ形式
-- Named Pipeの認証・アクセス制御詳細
-- ゲームチケットのIPC受け渡し方式
+- Trust Root自体が侵害された場合のLauncher緊急更新・復旧手順
 - Windows向けAuthenticode署名の導入時期
 - APIレート制限の具体的な閾値
 - Cloudflare側のアクセス制御詳細
