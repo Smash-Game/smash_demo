@@ -144,6 +144,10 @@ QUIC DATAGRAMは再送を保証しないため、リアルタイム性が重要�
 
 Python側は `aioquic` を第一候補とする。
 
+Unity導入前の先行検証では、Windows x64の.NET 10 LTSコンソールアプリと `System.Net.Quic` を参照クライアントとして使用する。目的はPython `aioquic` サーバーとのQUIC接続、TLS 1.3証明書検証、Stream、DATAGRAMの基礎動作をUnity非依存で確認することである。`.NET System.Net.Quic` はUnityの受け入れクライアントではなく、この検証の成功をUnity互換性の証明として扱わない。
+
+.NET 10は2026年12月時点でサポート中のLTSであり、SDK/runtimeは最新パッチを維持する。
+
 Unity/C#側は以下を比較・検証する。
 
 - MsQuic Native APIを利用した実装
@@ -151,7 +155,7 @@ Unity/C#側は以下を比較・検証する。
 
 Unity/C#側の実装ライブラリは現時点で未確定とする。
 
-PythonとUnity/C#間の相互接続PoCを実施し、QUIC v1、TLS 1.3、Stream、DATAGRAMの動作を確認した後に決定する。
+最初にPythonと.NET 10参照クライアント間で基礎通信を検証し、その後Unity導入時にPythonとUnity/C#間の相互接続PoCを実施する。Unity/C#側の採用判断は、Unity EditorとWindows Standalone PlayerでQUIC v1、TLS 1.3、Stream、DATAGRAMおよび証明書検証を確認した後に行う。
 
 PoCで要件を満たせない場合は、通信方式を再検討する。
 
