@@ -30,6 +30,7 @@ from smash_demo.client.app.scenes.actions import (
     menu_confirm,
 )
 from smash_demo.client.input import validate_username
+from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE, is_menu_owner
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
 
@@ -37,8 +38,20 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   _ensure_key_config(app_state, pygame_mod)
   st = app_state.state
   key = event.key
+  keyboard_is_1p = controllers.auto_assign or controllers.assignments[0] in (
+      KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
+  )
+  keyboard_device = next((device for device in controllers.assignments
+                          if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)), KEYBOARD_DEVICE)
+  owns_menu = is_menu_owner(controllers, getattr(app_state, "menu_owner", None), keyboard_device)
+  if st in ("paused", "options") and not owns_menu:
+    return
+  if not keyboard_is_1p and st not in ("username", "pairing", "setup", "keybinds", "playing", "paused", "options") and key != pygame_mod.K_TAB:
+    return
   if (key == pygame_mod.K_TAB and app_state.online_client is not None
       and st in ("playing", "paused")):
+    if st == "playing":
+      app_state.menu_owner = keyboard_device
     _toggle_online_pause(app_state)
     return
   if key == pygame_mod.K_TAB and st in (
@@ -50,6 +63,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     if st == "options":
       app_state.state = app_state.options_return
     else:
+      app_state.menu_owner = keyboard_device
       app_state.options_return, app_state.options_selection, app_state.state = st, 0, "options"
     return
   if st == "keybinds":
@@ -60,7 +74,16 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     if shared_online_config and client.pause_key_config_ready:
       return
     before_keys = tuple(app_state.key_config.keyboard_skill_keys)
-    result = app_state.key_config.handle_keydown(key)
+    keyboard_index = 0
+    if not shared_online_config and not controllers.auto_assign:
+      keyboard_slots = [i for i, device in enumerate(controllers.assignments)
+                        if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)]
+      if not keyboard_slots:
+        if key == pygame_mod.K_ESCAPE:
+          app_state.state = app_state.key_config_return
+        return
+      keyboard_index = keyboard_slots[0]
+    result = app_state.key_config.handle_keydown(key, keyboard_index)
     if (
         shared_online_config
         and tuple(app_state.key_config.keyboard_skill_keys) != before_keys
@@ -226,6 +249,11 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         and key in (pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d, pygame_mod.K_1)
     ):
       key_player = 0
+    if not controllers.auto_assign and not app_state.online_mode and not app_state.p2_is_cpu:
+      keyboard_slots = [i for i, device in enumerate(controllers.assignments)
+                        if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)]
+      if keyboard_slots:
+        key_player = keyboard_slots[0]
     if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_i):
       app_state.setup_ready[key_player] = False
       app_state.setup_slots[key_player] = max(0, app_state.setup_slots[key_player] - 1)
@@ -276,19 +304,31 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       else:
         back_to_title(app_state)
   elif st == "pairing":
-    if key in (pygame_mod.K_ESCAPE, pygame_mod.K_RETURN):
+    if key == pygame_mod.K_SPACE:
+      controllers.assign(KEYBOARD_DEVICE)
+    elif key in (pygame_mod.K_ESCAPE, pygame_mod.K_RETURN) and (
+        controllers.assignments[0] is None or is_menu_owner(
+            controllers, getattr(app_state, "menu_owner", None) if app_state.pairing_return == "options" else None, keyboard_device
+        )
+    ):
       app_state.state = app_state.pairing_return
   elif st == "playing":
-    if key == pygame_mod.K_SPACE and app_state.online_client is None:
+    if key == pygame_mod.K_SPACE and keyboard_is_1p and app_state.online_client is None:
       app_state.show_help_in_game = not app_state.show_help_in_game
     elif key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game and app_state.online_client is None:
       for player in (app_state.p1, app_state.p2, *app_state.extra_players):
         if not player.is_cpu:
-          skill_keys = (
-              app_state.key_config.keyboard_skill_keys
-              if player is app_state.p1 or player.control_id == 1
-              else player.skill_keys
-          )
+          control = player.control_id if app_state.doubles_mode else player.pid
+          if not controllers.auto_assign:
+            if control not in (1, 2) or controllers.assignments[control - 1] not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
+              continue
+            skill_keys = app_state.key_config.keyboard_skill_keys
+          else:
+            skill_keys = (
+                app_state.key_config.keyboard_skill_keys
+                if player is app_state.p1 or player.control_id == 1
+                else player.skill_keys
+            )
           for idx, k in enumerate(skill_keys):
             if key == k:
               player.use_skill(idx, app_state.ball)

@@ -178,6 +178,7 @@ class ClientAppState:
   pause_selection: int = 0
   options_selection: int = 0
   options_return: str = "title"
+  menu_owner: Any = None
   pairing_return: str = "title"
   key_config: Any = None
   key_config_return: str = "options"

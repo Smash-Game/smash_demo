@@ -1,5 +1,7 @@
 """キーボードとコントローラーごとのスキル割当設定。"""
 
+from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
+
 
 class KeyConfig:
   DEFAULT_CONTROLLER_BINDINGS = (0, 1, 2, 5)
@@ -24,7 +26,7 @@ class KeyConfig:
     self.controller_selections = [0, 0]
     self.controller_waiting = [False, False]
 
-  def handle_keydown(self, key):
+  def handle_keydown(self, key, player_index=0):
     pygame = self.pygame
     if self.keyboard_waiting:
       if key == pygame.K_ESCAPE:
@@ -38,10 +40,10 @@ class KeyConfig:
         self.keyboard_waiting = False
     elif key in (pygame.K_UP, pygame.K_w):
       self.keyboard_selection = max(0, self.keyboard_selection - 1)
-      self.controller_selections[0] = self.keyboard_selection
+      self.controller_selections[player_index] = self.keyboard_selection
     elif key in (pygame.K_DOWN, pygame.K_s):
       self.keyboard_selection = min(4, self.keyboard_selection + 1)
-      self.controller_selections[0] = self.keyboard_selection
+      self.controller_selections[player_index] = self.keyboard_selection
     elif key in (pygame.K_RETURN, pygame.K_SPACE):
       if self.keyboard_selection == 4:
         return "back"
@@ -201,10 +203,22 @@ class KeyConfig:
     column_x = (16, center_x + 16)
     card_top = height // 2 - 205
     for controller_index, device_id in enumerate(controllers.assignments):
-      heading = (f"コントローラー{controller_index + 1}" if use_jp
-                 else f"Controller {controller_index + 1}")
+      keyboard_column = device_id in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
+      if controllers.auto_assign and controller_index == 0:
+        keyboard_column = True
+      controller_column = device_id is not None and device_id not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
+      if device_id == KEYBOARD_DEVICE:
+        device_label = "キーボード" if use_jp else "Keyboard"
+      elif device_id == KEY_MOUSE_DEVICE:
+        device_label = "キーマウ" if use_jp else "Key + Mouse"
+      elif controller_column:
+        device_label = "コントローラー" if use_jp else "Controller"
+      else:
+        device_label = "未登録" if use_jp else "Not assigned"
+      heading = f"{controller_index + 1}P: {device_label}"
       if device_id is None:
-        heading += "（未接続）" if use_jp else " (not connected)"
+        if keyboard_column:
+          heading = "1P: キーボード" if use_jp else "1P: Keyboard"
       heading_text = font_m.render(heading, True, cyan)
       screen.blit(heading_text, heading_text.get_rect(
           center=(column_x[controller_index] + column_width // 2,
@@ -223,19 +237,19 @@ class KeyConfig:
                          rect, border_radius=8)
         pygame.draw.rect(screen, cyan if selected else gray, rect, 2,
                          border_radius=8)
-        button_name = "" if is_done else self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
+        button_name = "" if is_done or not controller_column else self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
         waiting = self.controller_waiting[controller_index] or (
-            controller_index == 0 and self.keyboard_waiting
+            keyboard_column and self.keyboard_waiting
             and action_index == self.keyboard_selection)
         suffix = ("（ボタンを押してください）" if use_jp else " (Press a button)") if waiting and selected else ""
-        button_text = f"{label}{'' if is_done else ' / ' + button_name}{suffix}"
+        button_text = f"{label}{' / ' + button_name if button_name else ''}{suffix}"
         action_text = font_m.render(button_text, True, white)
         if is_done:
           screen.blit(action_text, action_text.get_rect(center=rect.center))
         else:
           screen.blit(action_text, action_text.get_rect(
               midleft=(rect.x + 16, rect.y + 26)))
-        if is_done:
+        if is_done or not keyboard_column:
           continue
         key_name = pygame.key.name(self.keyboard_skill_keys[action_index]).upper()
         key_label = "キーボード" if use_jp else "Keyboard"

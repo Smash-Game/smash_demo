@@ -325,12 +325,15 @@ def step_online_session(
       if app_state.state == "playing":
         if client.role == "player":
           keys = pygame_mod.key.get_pressed()
+          from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
+          device = controllers.assignments[0]
+          keyboard_enabled = controllers.auto_assign or device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
           move = (
-              float(keys[pygame_mod.K_d] - keys[pygame_mod.K_a]) + sticks[0][0],
-              float(keys[pygame_mod.K_s] - keys[pygame_mod.K_w]) + sticks[0][1],
+              (float(keys[pygame_mod.K_d] - keys[pygame_mod.K_a]) if keyboard_enabled else 0.0) + sticks[0][0],
+              (float(keys[pygame_mod.K_s] - keys[pygame_mod.K_w]) if keyboard_enabled else 0.0) + sticks[0][1],
           )
           local_player = app_state.p1 if client.pid == 1 else app_state.p2
-          if mouse_canvas_pos is not None:
+          if mouse_canvas_pos is not None and (controllers.auto_assign or device == KEY_MOUSE_DEVICE):
             move = mouse_move_input(
                 (local_player.x, local_player.y), mouse_canvas_pos
             )
@@ -341,7 +344,7 @@ def step_online_session(
           skills = [
               i
               for i, key in enumerate(app_state.key_config.keyboard_skill_keys)
-              if keys[key]
+              if keyboard_enabled and keys[key]
           ]
           local_controller = inputs.get(controllers.assignments[0])
           if local_controller:

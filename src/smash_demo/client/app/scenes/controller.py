@@ -30,6 +30,7 @@ from smash_demo.client.app.scenes.actions import (
     menu_confirm,
 )
 from smash_demo.client.input import move_menu_cursor
+from smash_demo.client.input.controller import is_menu_owner
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
 
@@ -45,7 +46,11 @@ def handle_controller_inputs(
     for device_id, data in inputs.items():
       if data["guide_edge"] or data["confirm_edge"]:
         controllers.assign(device_id)
-      if data["options_edge"] or data["skill_edges"][2]:
+      if (data["options_edge"] or data["skill_edges"][2]) and (
+          controllers.assignments[0] is None or is_menu_owner(
+              controllers, getattr(app_state, "menu_owner", None) if app_state.pairing_return == "options" else None, device_id
+          )
+      ):
         back_one_step(app_state, assets, pygame_mod)
         break
     return sticks
@@ -54,6 +59,15 @@ def handle_controller_inputs(
     if device_id not in inputs:
       continue
     data = inputs[device_id]
+    if app_state.state in ("paused", "options"):
+      if not is_menu_owner(controllers, getattr(app_state, "menu_owner", None), device_id):
+        continue
+    elif player_index != 0 and app_state.state not in ("playing", "setup", "keybinds"):
+      if not data["options_edge"]:
+        continue
+      data = {**data, "skill_edges": [False] * len(data["skill_edges"])}
+    if player_index != 0 and app_state.state == "setup":
+      data = {**data, "skill_edges": [*data["skill_edges"][:2], False, *data["skill_edges"][3:]]}
     if (app_state.state == "paused" and app_state.online_client is not None
         and not app_state.online_client.is_pause_owner):
       continue
@@ -138,9 +152,12 @@ def handle_controller_inputs(
         continue
       if (app_state.online_client is not None
           and app_state.state in ("playing", "paused")):
+        if app_state.state == "playing":
+          app_state.menu_owner = device_id
         _toggle_online_pause(app_state)
       elif app_state.state == "playing":
         app_state.show_help_in_game = False
+        app_state.menu_owner = device_id
         app_state.pause_selection, app_state.state = 0, "paused"
       elif app_state.state == "paused":
         if app_state.online_client is not None:
@@ -150,6 +167,7 @@ def handle_controller_inputs(
       elif app_state.state == "options":
         app_state.state = app_state.options_return
       else:
+        app_state.menu_owner = device_id
         app_state.options_return = app_state.state
         app_state.options_selection = 0
         app_state.state = "options"

@@ -23,6 +23,7 @@ from smash_demo.client.input import (
     KeyConfig,
     append_username_text,
 )
+from smash_demo.client.input.controller import KEY_MOUSE_DEVICE
 from smash_demo.client.presentation import (
     BLACK,
     draw_damage_popups,
@@ -161,13 +162,21 @@ async def main() -> None:
         app_state.player_name_error = ""
       elif (
           app_state.state == "pairing"
+          and event.type == pygame_mod.MOUSEBUTTONDOWN
+          and event.button == 1
+      ):
+        controllers.assign(KEY_MOUSE_DEVICE)
+      elif (
+          app_state.state == "pairing"
           and event.type == pygame_mod.CONTROLLERBUTTONDOWN
           and event.button
           in (pygame_mod.CONTROLLER_BUTTON_GUIDE, pygame_mod.CONTROLLER_BUTTON_A)
       ):
-        pairing_events.append(
-            getattr(event, "instance_id", getattr(event, "which", None))
-        )
+        device_id = getattr(event, "instance_id", getattr(event, "which", None))
+        if device_id in controllers.devices:
+          controllers.assign(device_id)
+        else:
+          pairing_events.append(device_id)
       elif event.type == pygame_mod.KEYDOWN:
         handle_keydown(
             app_state, event, pygame_mod, assets, controllers, assets.use_jp
@@ -236,7 +245,7 @@ async def main() -> None:
           assets.use_jp,
       )
     elif app_state.state == "playing" and not app_state.show_help_in_game:
-      step_local_match(app_state, pygame_mod, dt, sticks, mouse_canvas_pos)
+      step_local_match(app_state, pygame_mod, dt, sticks, mouse_canvas_pos, controllers)
 
     if app_state.state != "paused" and (
         app_state.online_client is not None or app_state.state != "playing"

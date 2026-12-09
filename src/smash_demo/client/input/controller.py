@@ -5,6 +5,18 @@ import time
 CONTROLLER_DEADZONE = 0.2
 MENU_STICK_REPEAT_DELAY = 0.4
 MENU_STICK_REPEAT_INTERVAL = 0.13
+KEYBOARD_DEVICE = "keyboard"
+KEY_MOUSE_DEVICE = "key_mouse"
+
+
+def is_menu_owner(controllers, owner, device) -> bool:
+  """Check the temporary menu owner, falling back to 1P if disconnected."""
+  if owner is not None:
+    if owner in controllers.assignments or (controllers.auto_assign and owner == KEYBOARD_DEVICE):
+      return device == owner
+  return device == controllers.assignments[0] or (
+      controllers.auto_assign and device == KEYBOARD_DEVICE
+  )
 
 
 def controller_skill_edges(data) -> list[bool]:
@@ -156,5 +168,9 @@ class ControllerManager:
     return inputs
 
   def assign(self, device_id) -> None:
+    if device_id in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE) and any(
+        assigned in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE) for assigned in self.assignments
+    ):
+      return
     if device_id not in self.assignments and None in self.assignments:
       self.assignments[self.assignments.index(None)] = device_id

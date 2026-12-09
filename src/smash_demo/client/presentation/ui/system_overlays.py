@@ -51,31 +51,40 @@ def _draw_options(pygame_mod, screen, geom, app_state, assets, _controllers) -> 
 
 
 def _draw_pairing(pygame_mod, screen, geom, _app_state, assets, controllers) -> None:
+  from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
   screen.blit(_make_overlay(pygame_mod, geom, 225), (0, 0))
   cx = geom.center_x
-  title = assets.font_l.render("CONTROLLER CONNECTION", True, WHITE)
+  title = assets.font_l.render("DEVICE CONNECTION", True, WHITE)
   screen.blit(title, title.get_rect(center=(cx, 180)))
   hint = (
-      "ホームボタンを1P、2Pの順に押してください"
+      "1P、2Pの順に登録してください"
       if assets.use_jp
-      else "Press Home on the 1P controller, then 2P"
+      else "Register devices in 1P, 2P order"
   )
   hint_text = assets.font_m.render(hint, True, YELLOW)
   screen.blit(hint_text, hint_text.get_rect(center=(cx, 260)))
   fallback = (
-      "反応しない場合は下ボタンでも登録できます"
+      "コントローラー: ホーム / 下ボタン"
       if assets.use_jp
-      else "If Home is unavailable, use the bottom button"
+      else "Controller: Home / bottom button"
   )
   fallback_text = assets.font_m.render(fallback, True, WHITE)
   screen.blit(fallback_text, fallback_text.get_rect(center=(cx, 300)))
+  keyboard_hint = ("Space: キーボード / 左クリック: キーマウ" if assets.use_jp
+                   else "Space: Keyboard / Left click: Key + Mouse")
+  keyboard_text = assets.font_m.render(keyboard_hint, True, WHITE)
+  screen.blit(keyboard_text, keyboard_text.get_rect(center=(cx, 335)))
   for index, device_id in enumerate(controllers.assignments):
-    connected = device_id in controllers.devices
+    connected = device_id in controllers.devices or device_id in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
     status = (
         ("登録済み" if connected else "待機中")
         if assets.use_jp
         else ("CONNECTED" if connected else "WAITING")
     )
+    if device_id == KEYBOARD_DEVICE:
+      status = "キーボード" if assets.use_jp else "KEYBOARD"
+    elif device_id == KEY_MOUSE_DEVICE:
+      status = "キーマウ" if assets.use_jp else "KEY + MOUSE"
     label = assets.font_l.render(
         f"{index + 1}P: {status}", True, CYAN if connected else GRAY
     )
