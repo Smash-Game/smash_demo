@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>MsQuicTool</AssemblyName>
+    <RootNamespace>Smash.Quic.Poc</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="vendor\Microsoft.Quic\Microsoft.Quic.csproj" />
+    <PackageReference Include="Microsoft.Native.Quic.MsQuic.Schannel" Version="2.6.4" />
+  </ItemGroup>
+</Project>
