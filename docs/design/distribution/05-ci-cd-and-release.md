@@ -140,7 +140,7 @@ GitHub Actionsで対象ブランチ・タグのソースコードを取得する
 - ダウンロード
 - ゲーム本体の起動
 - GameServerへの接続
-- READY通知
+- `WINDOW_READY`通知
 - 更新・ロールバック
 
 ## 8. Manifest生成
