@@ -232,3 +232,18 @@ tests/
 - ルートの `online_net.py`、`protocol.py`、`game_logic.py`、`server_components.py` は、利用中の互換APIがある間はパッケージへ委譲する。
 - 分割時は関連する `game-development-architecture.md`、`game-logic.md`、`migration-plan.md` も必要に応じて更新する。
 - 移行完了後は本節の「現在の構成」を実装に合わせて更新し、目標案とのずれを残さない。
+
+## 8. 配布システムの配置境界
+
+配布システムとゲーム本体は別のアプリケーション・責務として扱う。配布システムの設計は`docs/design/distribution/`を参照する。
+
+- LauncherはWindows上で動作する独立アプリケーションであり、ゲーム本体の`src/smash_demo/client/`や`src/smash_demo/server/`の子モジュールとして配置しない。
+- GitHub Actionsのworkflow、ビルドスクリプト、Workers API、D1 migration等のソース配置は、それぞれの実装を開始する際にリポジトリ構成と合わせて決定する。現時点で未確定のパスを先行して固定しない。
+- Launcherの実行時データ配置案（`%LOCALAPPDATA%\Smash\Launcher\`、`Versions\`、`staging\`、`cache\`、`logs\`等）は、開発用ソースツリーではなくWindows端末上のインストール先である。
+- GameServerは既存の`src/smash_demo/server/`を基礎とし、Cloudflare WorkersのAPI実装をGameServer内部へ混在させない。
+- クライアント配布パッケージにサーバー側ソース、Workersの秘密情報、署名秘密鍵、R2資格情報を含めない。
+- Python/PygameからUnity/C#へ移行しても、Launcher・Workers・D1・R2との境界は可能な範囲で維持し、ゲーム本体のビルド・起動アダプターは移行時に別途定義する。
+
+実際にLauncherやWorkers等のコードを追加した段階で、本節と「現在の構成」を実装に合わせて更新する。
+
+設計案だけを理由に空ディレクトリや空モジュールを作成しない。

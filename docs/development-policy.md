@@ -114,3 +114,39 @@ python -m unittest discover tests/
 - 適切なテストまたは手動確認を行い、結果を記録した。
 - 関連する設計書とREADMEを必要に応じて更新した。
 - 互換ファサード、依存関係、未実行の確認事項を明らかにした。
+
+## 11. 配布・認証・リリース開発
+
+Windows向け配布、Launcher、認証API、Cloudflare構成、CI/CD、鍵管理の設計は`docs/design/distribution/`を参照する。
+
+ゲーム本体の設計と配布基盤の設計を混在させず、両者の境界を明確に保つ。
+
+### 11.1 変更時に更新する資料
+
+| 変更内容 | 更新する資料 |
+|---|---|
+| 配布システム全体構成 | `docs/design/distribution/01-architecture.md` |
+| 招待・利用者・端末・ゲーム接続認証 | `docs/design/distribution/02-authentication.md`、必要に応じて`server-architecture.md`、`protocol-specification.md` |
+| Workers API、D1、R2 | `docs/design/distribution/03-cloud-api-and-database.md` |
+| Launcher、更新、ロールバック | `docs/design/distribution/04-launcher-and-updater.md` |
+| ビルド、署名、CI/CD、リリース | `docs/design/distribution/05-ci-cd-and-release.md` |
+| 暗号、鍵、脅威対策 | `docs/design/distribution/06-security.md` |
+| 運用、監視、受け入れ・負荷テスト | `docs/design/distribution/07-operations-and-testing.md` |
+
+配布認証がUDP接続仕様に影響する場合は、配布設計書だけで完結させず、ゲームサーバーとプロトコルの既存設計書も同じ変更で更新する。
+
+### 11.2 セキュリティルール
+
+- API通信はHTTPSを必須とし、秘密情報やtokenをURL・ログ・例外メッセージへ出力しない。
+- Ed25519マニフェスト署名鍵、ゲーム接続トークン署名鍵、R2資格情報、Workers秘密情報は用途を分離し、Gitリポジトリや配布パッケージへ保存しない。
+- GitHub Actions Secrets、保護されたEnvironment、Workers Secrets等を使用し、最小権限とローテーション手順を定義する。
+- 署名検証は真正性・改ざん検出のために使用する。署名だけで暗号化やリプレイ防止が実現すると扱わない。
+- UDP上のゲーム接続トークンは盗聴・再利用リスクを評価し、nonce/ticket、期限、セッション結合、メッセージ保護等の対策を決める前に本番導入しない。
+- 認証失敗時はセッションやゲーム状態を作成しない。未認証の旧プロトコルを本番で認証迂回経路として残さない。
+- 依存サービスの料金・無料枠・利用上限は導入時と定期運用時に確認し、利用量を監視する。
+
+### 11.3 実装前の確認
+
+設計書に「未決定」と記載されたAPI schema、token claim、署名対象の正規化、鍵ローテーション、失効反映時間、起動ヘルスチェック等は、実装開始前に決定してテスト可能な仕様へ落とし込む。
+
+設計案を実装済みとして記載しない。
