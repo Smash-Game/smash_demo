@@ -89,7 +89,7 @@ Refresh Tokenは256 bit以上のランダム値とする。
 - 更新：使用時にローテーション
 - 再利用検知：トークンファミリーを失効
 
-Refresh Tokenの漏えいが疑われる場合、関連する認証情報を失効させる。
+Refresh Tokenの漏えいが疑われる場合、関連する認証情報を失効させる。Refresh要求は端末固有Ed25519秘密鍵によるProof of Possession署名を必須とし、公開鍵は端末登録時にD1へ保存する。秘密鍵はWindows DPAPIで保護し、`device_id`単体を認証根拠にしない。
 
 ## 5. 端末セキュリティ
 
@@ -109,7 +109,7 @@ device_idは端末識別子であり、本人確認の証明ではない。
 
 ### 5.3 ローカル保存
 
-Refresh TokenはWindows DPAPIを利用して保護する。
+Refresh Tokenと端末固有Ed25519秘密鍵はWindows DPAPIを利用して保護する。公開鍵はサーバーへ登録し、Refresh要求にはnonce・timestamp・要求本文ハッシュを含む署名を付ける。サーバーはnonce再利用とtimestampの鮮度を検証する。
 
 トークンを平文ファイルに保存しない。
 
@@ -172,7 +172,7 @@ GameServerは以下を確認する。
 
 ## 7. 失効情報
 
-GameServerはWorkersから署名付き失効情報を60秒間隔で取得する。
+GameServerはWorkersから署名付き失効情報を60秒間隔で取得する。取得APIはGameServer専用サービス資格情報で認証し、一般Launcherからアクセスできないようにする。レスポンス本文はEd25519署名し、`kid`、`issued_at`、`expires_at`、単調増加する`version`を含める。GameServerはAPI認証と本文署名の両方を検証し、古いversionへの巻き戻しを拒否する。
 
 失効情報はローカルにキャッシュする。
 
@@ -188,11 +188,7 @@ GameServerはWorkersから署名付き失効情報を60秒間隔で取得する�
 
 ### 8.1 Manifest署名
 
-ManifestはEd25519で署名する。
-
-正規化にはRFC 8785 JCSを使用する。
-
-署名ファイルはDetached Signatureとする。
+ManifestはEd25519で署名する。正規化にはRFC 8785 JCSを使用する。署名対象はJCS正規化後のUTF-8バイト列とし、`key_id`（`kid`）をManifest内に含めて署名対象にする。UTF-8 BOMは付けない。署名ファイルはBase64URL no-paddingのASCIIによるDetached Signatureとする。
 
 ### 8.2 ファイルハッシュ
 
@@ -234,7 +230,7 @@ Cloudflare API Tokenも用途ごとに分離し、必要最小限の権限にす
 
 通常の鍵ローテーションでは30日間の移行期間を設ける。
 
-Launcherは複数の公開鍵を保持できるようにする。
+Launcherには初期Trust Root公開鍵を内蔵し、更新鍵情報はTrust Rootまたは現在信頼済み鍵による署名を検証してから信頼する。Launcherは複数の公開鍵を保持できるようにする。HTTPSで取得しただけの公開鍵を信頼してはならない。
 
 秘密鍵の漏えいが確認された場合は緊急対応とし、対象鍵を即時失効させる。
 
@@ -293,17 +289,9 @@ GameServerは受信データを検証する。
 
 ## 12. LauncherとGame間のIPC
 
-Launcherとゲーム本体の連携にはNamed Pipeを使用する。
+Launcherとゲーム本体の連携にはランダム名Named Pipeを使用する。Pipe ACLは現在のユーザーSIDに限定し、Launcherは接続元PIDが起動したGameプロセスと一致することを確認する。Pipe名の秘匿だけを認証手段にしない。
 
-Named Pipe名はランダムに生成する。
-
-第三者プロセスによるなりすましを防ぐため、アクセス権限を必要なプロセスに限定する。
-
-ゲーム本体のREADY通知を受け取る際には、想定したプロセスとの通信であることを確認する。
-
-ゲーム接続チケットなどの秘密情報は、コマンドライン引数やログに出力しない。
-
-具体的なIPC認証・チケット受け渡し方式は実装前に確定する。
+起動状態通知とゲーム接続直前のTicket受け渡しに同じ制御チャネルを使用する。Ticketは短期・単回のメッセージとして渡し、コマンドライン引数・環境変数・ログへ出力しない。GameはTLS 1.3のQUIC接続でサーバー証明書を検証した後、QUIC StreamでTicketを送信する。
 
 ## 13. ログ・監査
 
@@ -394,3 +382,17 @@ Named Pipe名はランダムに生成する。
 - Cloudflare側のアクセス制御詳細
 
 以上をSmash配布システムのセキュリティ基準とする。
+
+## 17. TLS認証とアプリケーション認証の順序
+
+1. GameクライアントがGameServerへQUIC接続を開始する。
+2. QUIC v1のTLS 1.3ハンドシェイクを完了し、クライアントはサーバー証明書チェーン・ホスト名・有効期間を検証する。
+3. TLS認証成功後、QUIC StreamでGame Ticketを提示する。
+4. GameServerはJWS署名、`iss`、`aud`、`sub`、`device_id`、`iat`、`exp`、`kid`、jti未使用、端末・利用者失効状態を検証する。
+5. すべて成功した場合のみ接続を認証済みとし、セッション・ルーム・プレイヤー枠を確保する。
+
+TLS接続が成立したことだけで利用者認証済みとみなしてはならない。Ticket検証前にゲームリソースを確保しない。
+
+## 18. 信頼鍵の初期確立と緊急失効
+
+Launcherには初期Trust Root公開鍵をアプリケーションに同梱する。通常の鍵追加はTrust Rootまたは現在信頼済み鍵で署名された鍵メタデータを検証して行う。鍵メタデータには用途、`kid`、公開鍵、有効期間、発行・失効時刻を含める。緊急失効時は侵害鍵を直ちに拒否し、旧鍵との重複期間を設けない。Trust Root自体の侵害はLauncher更新を含む別の緊急復旧手順を必要とする。
