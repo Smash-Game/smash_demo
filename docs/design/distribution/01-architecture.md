@@ -171,6 +171,8 @@ LauncherはWorkersのHTTPS APIを通じて認証する。
 
 ### 6.2 端末管理
 
+端末ごとにEd25519鍵ペアを生成し、秘密鍵はWindows DPAPIで保護する。公開鍵をWorkersへ登録し、Refreshなど端末認証を伴う要求では端末秘密鍵によるProof of Possession署名を必須とする。`device_id`は識別子であり認証証明ではない。
+
 1利用者につき有効端末は最大2台とする。
 
 3台目の登録要求は拒否する。
@@ -189,7 +191,7 @@ Workersが発行するゲーム接続チケットを使用する。
 
 ゲームチケットはQUIC Stream上で送信する。
 
-GameServerは署名、有効期限、接続先、端末情報、再利用の有無を検証する。
+QUIC接続時は、最初にTLS 1.3ハンドシェイクとサーバー証明書検証を完了し、その後QUIC Stream上でゲームチケットを提示する。GameServerはアプリケーション認証（署名、有効期限、接続先、端末情報、jti再利用、失効状態）を完了するまでセッション・ルーム・プレイヤー枠を確保しない。
 
 ## 7. 失効情報の同期
 
@@ -225,7 +227,7 @@ Manifestには以下の情報を含める。
 - BOM：なし
 - 署名形式：Detached Signature
 
-LauncherはManifest署名を検証した後、ダウンロードしたファイルのSHA-256を検証する。
+署名対象はManifestのRFC 8785 JCS正規化後のUTF-8バイト列とする。`key_id`（`kid`）は正規化対象Manifest内に含め、署名対象に含める。Detached SignatureファイルはBase64URL no-paddingのASCII表現とし、署名対象バイト列の再構成規則を固定する。LauncherはManifest署名を検証した後、ダウンロードしたファイルのSHA-256を検証する。
 
 署名検証またはハッシュ検証に失敗した場合、ゲーム本体を起動しない。
 
@@ -235,7 +237,7 @@ Manifest署名鍵とゲームチケット署名鍵を分離する。
 
 秘密鍵はGitHub Actions SecretsまたはCloudflare Workers Secretsで管理する。
 
-秘密鍵をLauncherやゲーム本体に含めない。
+秘密鍵をLauncherやゲーム本体に含めない。Launcherには初期Trust Root公開鍵を内蔵し、更新鍵情報はTrust Rootまたは現在信頼済み鍵による署名を検証してから追加する。
 
 ## 9. 更新・ロールバック
 
@@ -247,11 +249,7 @@ Launcherはゲーム本体をバージョン別に管理する。
 - 直前のバージョン
 - その1つ前のバージョン
 
-ゲーム本体は起動後、初期化完了時にLauncherへ `READY` を通知する。
-
-Launcherは30秒以内にREADYを受信できた場合のみ起動成功と判定する。
-
-READYを受信できなかった場合は起動失敗とし、直前の正常バージョンへロールバックする。
+起動状態は `PROCESS_STARTED` → `WINDOW_READY` → `AUTHENTICATED` → `CONNECTED` → `IN_GAME` に分離する。`WINDOW_READY`はウィンドウ初期化完了のみを示し、ゲーム接続成功を意味しない。Launcherは起動後30秒以内に`WINDOW_READY`を受信できた場合に起動初期化成功と判定する。`WINDOW_READY`前のプロセス終了・タイムアウトのみ自動ロールバック対象とする。`WINDOW_READY`後の認証・接続・ゲームプレイ失敗は自動ロールバックせず、個別のエラーとして記録する。
 
 READY受信後のゲームプレイ中の不具合は自動ロールバックの対象外とする。
 
@@ -275,7 +273,7 @@ Launcher自身の自動更新は初期実装の対象外とする。
 6. D1登録
 7. チャンネル更新
 
-途中で失敗した場合、最新バージョンやチャンネル情報を更新しない。
+リリース状態は`building` → `staged` → `published`（失敗時は`failed`）とする。途中で失敗した場合、`published`への遷移およびチャンネル参照更新を行わない。
 
 リリース済み成果物の上書きは禁止する。
 
@@ -328,3 +326,12 @@ Launcher自身の自動更新は初期実装の対象外とする。
 - 実環境での負荷・通信品質
 
 これらはPoCと設計レビューを経て確定する。
+
+## 15. 接続認証とLauncher-Game間連携の確定事項
+
+- Launcherはゲーム接続直前にWorkersから60秒TTLのGame Ticketを取得する。
+- Ticketはコマンドライン引数・環境変数・ログへ渡さず、ACLを限定したランダム名Named PipeでGameプロセスへ受け渡す。
+- Named Pipeは現在のユーザーSIDに限定したACLを設定し、Launcherは接続元プロセスIDが起動したGameプロセスと一致することを確認する。
+- GameServerはQUIC TLS 1.3のサーバー認証完了後、QUIC StreamでTicketを検証する。
+- Ticket検証前にセッション・ルーム・プレイヤー枠を作成しない。
+- Python `aioquic` とUnity/C#実装のQUIC DATAGRAM相互接続PoCを完了するまで、Unity/C#ライブラリ選定と本番統合へ進まない。
