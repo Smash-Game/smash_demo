@@ -65,7 +65,8 @@ Workersはゲームプレイ中のQUIC通信を中継しない。
 | Method | Endpoint | 認証 | 用途 |
 |---|---|---|---|
 | POST | `/api/v1/auth/redeem` | 不要 | 招待コード検証・利用者登録 |
-| POST | `/api/v1/device/register` | Redeem結果またはAccess Token | 端末公開鍵の登録 |
+| POST | `/api/v1/auth/challenge` | Refresh Tokenまたはredeem proof | 端末署名用nonce発行 |
+| POST | `/api/v1/device/register` | Redeem proofまたはAccess Token + 端末署名 | 端末公開鍵の登録 |
 | POST | `/api/v1/auth/refresh` | Refresh Token + 端末署名 | トークン更新 |
 | POST | `/api/v1/device/revoke` | Access Token | 端末失効 |
 | GET | `/api/v1/releases/latest` | Access Token | 最新リリース取得 |
@@ -98,15 +99,19 @@ Workersはゲームプレイ中のQUIC通信を中継しない。
 4. 利用者情報を作成または紐付ける。
 5. 利用者登録または既存利用者との紐付けを確定する。
 6. 招待コードを使用済みにする。
-7. 端末登録用の短期・単回redeem proofを返す。
+7. 端末登録用の短期・単回redeem proof（有効期限5分）を返す。
 
-`auth/redeem`は端末登録を行わない。端末登録は次の`device/register`で実施する。招待の消費と利用者登録は同一トランザクションで確定する。
+`auth/redeem`は端末登録を行わない。端末登録は次の`device/register`で実施する。招待の消費と利用者登録は同一トランザクションで確定する。redeem proofは利用者IDに紐付け、5分で失効し、1回だけ使用可能とする。
 
 招待コードは128 bit以上のCSPRNGで生成し、有効期限は7日、使用回数は1回とする。
 
 招待コードの検証にはレート制限を設ける。
 
-### 5.2 POST `/api/v1/auth/refresh`
+### 5.2 POST `/api/v1/auth/challenge`
+
+Refreshまたは端末登録に必要な署名nonceを発行する。nonceはCSPRNGで生成し、有効期限60秒・単回使用とする。利用者・端末・用途に紐付け、使用済みnonceを再利用できないようにする。
+
+### 5.3 POST `/api/v1/auth/refresh`
 
 Refresh Tokenと端末固有秘密鍵のProof of Possession署名を用いてトークンを更新する。
 
@@ -138,9 +143,9 @@ Refresh Tokenの有効期限は30日とする。
 
 ### 6.1 POST `/api/v1/device/register`
 
-端末固有の公開鍵を登録し、端末IDを発行する。初回登録では`auth/redeem`が返した短期・単回proofを提示する。追加端末登録では既存端末のAccess Tokenと端末署名を要求する。
+端末固有の公開鍵を登録し、端末IDを発行する。初回登録が成功した場合、このAPIがAccess Token（15分）とRefresh Token（30日）を発行する。初回登録では`auth/redeem`が返した短期・単回proofを提示する。追加端末登録では既存端末のAccess Tokenと端末署名を要求する。
 
-端末登録時にはEd25519公開鍵、鍵アルゴリズム、端末名を保存する。秘密鍵はクライアントから送信・保存せず、Windows DPAPIで保護する。
+端末登録時にはEd25519公開鍵、鍵アルゴリズム、端末名を保存する。署名対象はHTTPメソッド、正規化パス、要求本文SHA-256、timestamp、nonceを含む固定形式とし、サーバーはnonceの未使用・60秒以内の有効性を検証する。秘密鍵はクライアントから送信・保存せず、Windows DPAPIで保護する。
 
 1利用者につき有効端末は最大2台とする。
 
@@ -268,7 +273,7 @@ GameServerは署名検証と失効状態の確認が完了するまで、セッ�
 
 ## 10. 失効情報API
 
-GameServer向けに署名付き失効情報を提供する。取得APIはGameServer専用の認証資格情報（mTLSまたは短期ローテーション可能なサービス資格情報）で保護し、一般Launcherからアクセスできないようにする。レスポンス本文はEd25519で署名し、`kid`、`issued_at`、`expires_at`、単調増加する`version`または`sequence`を含める。GameServerは認証と署名の両方を検証し、古いversionへの巻き戻しを拒否する。
+GameServer専用の`GET /api/v1/internal/game/revocations`で署名付き失効情報を提供する。このAPIはGameServer専用サービス資格情報で保護し、Launcher用Access Tokenでは利用できない。取得APIはGameServer専用の認証資格情報（mTLSまたは短期ローテーション可能なサービス資格情報）で保護し、一般Launcherからアクセスできないようにする。レスポンス本文はEd25519で署名し、`kid`、`issued_at`、`expires_at`、単調増加する`version`または`sequence`を含める。GameServerは認証と署名の両方を検証し、古いversionへの巻き戻しを拒否する。
 
 GameServerは60秒間隔で取得する。
 
@@ -341,7 +346,23 @@ Refresh Tokenを管理する。
 | revoked_at | 失効日時 |
 | created_at | 作成日時 |
 
-### 11.5 releasesテーブル
+### 11.5 auth_noncesテーブル
+
+端末署名に使用するnonceを管理する。
+
+| カラム | 用途 |
+|---|---|
+| id | nonceレコードID |
+| device_id | 対象端末ID |
+| nonce_hash | nonceのハッシュ |
+| purpose | registerまたはrefresh |
+| expires_at | 有効期限 |
+| used_at | 使用日時 |
+| created_at | 発行日時 |
+
+nonce平文は必要な応答時のみ返し、D1にはハッシュを保存する。使用時は未使用・期限内を条件付きUPDATEで一度だけ消費する。
+
+### 11.6 releasesテーブル
 
 リリース情報を管理する。
 
@@ -355,7 +376,7 @@ Refresh Tokenを管理する。
 | published_at | 公開日時 |
 | created_at | 登録日時 |
 
-### 11.6 release_channelsテーブル
+### 11.7 release_channelsテーブル
 
 チャンネルとリリースの紐付けを管理する。
 
@@ -366,7 +387,7 @@ Refresh Tokenを管理する。
 | release_id | リリースID |
 | updated_at | 更新日時 |
 
-### 11.7 audit_logsテーブル
+### 11.8 audit_logsテーブル
 
 重要操作を記録する。
 
@@ -446,6 +467,7 @@ Cloudflare Freeプランを初期構成の基準とするが、利用量上限�
 - `devices.id`：PRIMARY KEY、`devices.debugger_id`：FOREIGN KEY、`devices.status`と`debugger_id`の複合検索用INDEX。
 - `devices.public_key`：UNIQUE（同一公開鍵の複数端末登録を拒否）。
 - `refresh_tokens.id`：PRIMARY KEY、`token_hash`：UNIQUE、`device_id`と`family_id`にINDEXおよびFOREIGN KEY。
+- `auth_nonces.id`：PRIMARY KEY、`nonce_hash`：UNIQUE、`device_id`にFOREIGN KEY、`expires_at`にINDEX。
 - `releases.id`：PRIMARY KEY、`version`：UNIQUE。
 - `release_channels.channel`：UNIQUE、`release_id`：FOREIGN KEY。
 - `audit_logs.id`：PRIMARY KEY、`created_at`にINDEX。
