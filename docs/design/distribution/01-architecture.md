@@ -251,7 +251,7 @@ Launcherはゲーム本体をバージョン別に管理する。
 
 起動状態は `PROCESS_STARTED` → `WINDOW_READY` → `AUTHENTICATED` → `CONNECTED` → `IN_GAME` に分離する。`WINDOW_READY`はウィンドウ初期化完了のみを示し、ゲーム接続成功を意味しない。Launcherは起動後30秒以内に`WINDOW_READY`を受信できた場合に起動初期化成功と判定する。`WINDOW_READY`前のプロセス終了・タイムアウトのみ自動ロールバック対象とする。`WINDOW_READY`後の認証・接続・ゲームプレイ失敗は自動ロールバックせず、個別のエラーとして記録する。
 
-READY受信後のゲームプレイ中の不具合は自動ロールバックの対象外とする。
+`WINDOW_READY`受信後の認証・接続・ゲームプレイ中の不具合は自動ロールバックの対象外とする。
 
 Launcher自身の自動更新は初期実装の対象外とする。
 
