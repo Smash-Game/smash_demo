@@ -26,6 +26,7 @@ from smash_demo.client.presentation.theme import (
 from smash_demo.shared.rules import (
     BOOOM_BLAST_DURATION,
     BOOOM_MAX_STACKS,
+    BASIC_POWER_ATK_BONUS,
     HASTE_SLASH_CURVE,
     HASTE_SLASH_HALF_HEIGHT,
     HASTE_SLASH_TIP_OFFSET,
@@ -33,49 +34,69 @@ from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
     HASTE_WARP_RIFT_FADE_DURATION,
     HASTE_WARP_TRAIL_DURATION,
+    POWER_ATK_BONUS,
 )
 from smash_demo.shared.simulation import haste_slash_size
 
 
-def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed) -> None:
-  if not any(player.power_timer > 0 for player in players):
+def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foreground=False) -> None:
+  # Keep the aura visible throughout a Power buff, including after a rebound.
+  bonus = max((
+      (POWER_ATK_BONUS if player.power_timer > 0 else 0)
+      + (BASIC_POWER_ATK_BONUS if player.basic_power_timer > 0 else 0)
+      for player in players
+  ), default=0)
+  if bonus <= 0:
     return
-  margin = ball.radius + 35
+  strength = min(1.0, bonus / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS))
+  scale = ball.radius / 32.0
+  margin = math.ceil(ball.radius + (42 + 34 * strength) * scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-  for index in range(8):
-    phase = (elapsed * (1.5 + index * 0.08) + index * 0.37) % 1.0
-    x = margin + math.sin(index * 4.3) * ball.radius * 0.8
-    y = margin + ball.radius * 0.25 - phase * (ball.radius + 22)
-    alpha = round(180 * (1 - phase))
-    pygame_mod.draw.line(
-        effect, (255, 140, 55, alpha), (round(x), round(y)),
-        (round(x), round(y + 3 + 4 * (1 - phase))), 1
-    )
-    pygame_mod.draw.circle(effect, (255, 220, 165, alpha), (round(x), round(y)), 1)
+  _draw_power_flames(pygame_mod, effect, margin, ball.radius, scale, strength, elapsed,
+                     foreground, opacity=0.6, flame_opacity=0.65, spark_count=28)
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
 
 
+def _draw_power_flames(pygame_mod, effect, margin, radius, scale, strength, elapsed,
+                       foreground=False, rising=False, opacity=1.0, flame_opacity=1.0,
+                       spark_count=16) -> None:
+  # The back layer surrounds the ball; a softer front layer crosses its face.
+  for index in range(22 if not foreground else 14):
+    if rising:
+      phase = (elapsed * (0.8 + (index % 5) * 0.11)
+               + (index * 0.618034) % 1.0) % 1.0
+    else:
+      phase = (elapsed * (0.55 + (index % 4) * 0.08) + index * 0.38197) % 1.0
+    angle = index * 2.39996
+    spread = radius * ((0.3 + 0.45 * (index % 3) / 2) if foreground
+                            else (0.8 + 0.2 * (index % 3) / 2))
+    if rising:
+      spread = radius * (0.8 + 0.2 * (index % 3) / 2)
+    x = margin + math.cos(angle) * spread + math.sin(elapsed * 3 + index) * 3 * scale
+    rise = (12 + 20 * strength) if rising else (10 + 15 * strength)
+    y = margin + math.sin(angle) * spread - phase * rise * scale
+    size = (8 + 9 * strength) * scale * (0.7 + 0.3 * math.sin(math.pi * phase))
+    alpha = round((22 + 22 * strength if foreground else 50 + 35 * strength)
+                  * math.sin(math.pi * phase) * opacity * flame_opacity)
+    rect = pygame_mod.Rect(round(x - size), round(y - size * 1.3),
+                          max(1, round(size * 2)), max(1, round(size * 2.6)))
+    pygame_mod.draw.ellipse(effect, (235, 65 + index % 3 * 25, 20, alpha), rect)
+    inner = rect.inflate(-round(size * 0.65), -round(size * 0.8))
+    pygame_mod.draw.ellipse(effect, (255, 170, 45, round(alpha * 0.8)), inner)
+  for index in range(0 if foreground else spark_count):
+    phase = (elapsed * (0.8 + index % 3 * 0.16) + index * 0.271) % 1.0
+    angle = index * 2.39996 + math.sin(elapsed * 2 + index) * 0.18
+    distance = radius * 0.85 + phase * (25 + 26 * strength) * scale
+    x = margin + math.cos(angle) * distance
+    y = margin + math.sin(angle) * distance - phase * 12 * scale
+    alpha = round(220 * (1 - phase) * opacity)
+    size = max(1, round((1.2 + strength) * scale * (1 - phase * 0.5)))
+    pygame_mod.draw.circle(effect, (255, 170 + index % 3 * 30, 65, alpha),
+                           (round(x), round(y)), size)
 def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
-  # Flame bases follow the aura edge; their tips flicker outward and upward.
-  for index in range(12):
-    angle = index * math.tau / 12
-    nx, ny = math.cos(angle), math.sin(angle)
-    tx, ty = -ny, nx
-    x = margin + nx * (player.radius + player.scale)
-    y = margin + ny * (player.radius + player.scale)
-    flicker = 0.72 + 0.28 * math.sin(elapsed * 9 + index * 2.1)
-    height = 18 * player.scale * flicker
-    width = 5 * player.scale
-    sway = math.sin(elapsed * 5 + index * 1.7) * 3 * player.scale
-    def point(outward, sideways):
-      return (round(x + nx * outward + tx * sideways),
-              round(y + ny * outward + ty * sideways - outward * 0.18))
-    outer = [point(0, -width), point(height * 0.4, -width * 0.7),
-             point(height, sway), point(height * 0.35, width * 0.75), point(0, width)]
-    inner = [point(0, -width * 0.48), point(height * 0.55, sway * 0.35),
-             point(0, width * 0.48)]
-    pygame_mod.draw.polygon(effect, (225, 55, 18, 130), outer)
-    pygame_mod.draw.polygon(effect, (255, 165, 45, 160), inner)
+  strength = POWER_ATK_BONUS / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
+  _draw_power_flames(pygame_mod, effect, margin, player.radius, player.scale, strength,
+                     elapsed, rising=True)
 
 def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   for extra, alpha in ((18, 18), (11, 30), (5, 50)):
@@ -178,7 +199,7 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   if getattr(player, timer_attr, 0) <= 0:
     return
 
-  margin = round(player.radius + 75 * player.scale)
+  margin = round(player.radius + (90 if player.fixed_team[2] == "Power" else 75) * player.scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
   renderer(pygame_mod, effect, player, margin, elapsed)
   screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
@@ -307,6 +328,7 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
       screen.blit(ball.img, rect)
     else:
       pygame_mod.draw.circle(screen, WHITE, b_pos, ball.radius)
+  draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True)
   draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
     pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)

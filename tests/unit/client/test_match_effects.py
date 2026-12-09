@@ -12,7 +12,9 @@ from smash_demo.client.presentation.effects import (
 from smash_demo.client.presentation.hud_renderer import (
     _draw_smash_card, gauge_effect_colors, smash_charge_progress,
 )
-from smash_demo.client.presentation.field_renderer import _draw_haste_effects, draw_special_effect
+from smash_demo.client.presentation.field_renderer import (
+    _draw_haste_effects, draw_power_ball_effect, draw_special_effect,
+)
 from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSE_DURATION, HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
     HASTE_WARP_RIFT_FADE_DURATION,
@@ -22,6 +24,54 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_ball_flames_last_for_buff_and_scale_with_strength(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    screen = MagicMock()
+    ball = SimpleNamespace(x=100, y=100, radius=32, vx=100, last_touch_pid=1)
+    left = SimpleNamespace(pid=1, side=1, power_timer=0, basic_power_timer=0)
+    right = SimpleNamespace(pid=2, side=2, power_timer=0, basic_power_timer=0)
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    pygame.Surface.assert_not_called()
+    left.basic_power_timer = 1
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    weak_size = pygame.Surface.call_args.args[0][0]
+    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    self.assertGreater(pygame.draw.circle.call_count, 0)
+    pygame.draw.circle.reset_mock()
+    pygame.draw.ellipse.reset_mock()
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0, foreground=True)
+    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    pygame.draw.circle.assert_not_called()
+    left.power_timer = 1
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    self.assertGreater(pygame.Surface.call_args.args[0][0], weak_size)
+    ball.vx = -100
+    pygame.Surface.reset_mock()
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    self.assertTrue(pygame.Surface.called)
+    ball.vx = 0
+    pygame.Surface.reset_mock()
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    self.assertTrue(pygame.Surface.called)
+    left.power_timer = left.basic_power_timer = 0
+    pygame.Surface.reset_mock()
+    draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    pygame.Surface.assert_not_called()
+
+  def test_ball_flames_include_any_active_player(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    ball = SimpleNamespace(x=100, y=100, radius=32, vx=100, last_touch_pid=3)
+    players = [SimpleNamespace(pid=1, side=1, power_timer=0, basic_power_timer=0),
+               SimpleNamespace(pid=3, side=1, power_timer=1, basic_power_timer=0)]
+    draw_power_ball_effect(pygame, MagicMock(), ball, players, 0)
+    self.assertTrue(pygame.Surface.called)
+    ball.last_touch_pid = 2
+    pygame.Surface.reset_mock()
+    draw_power_ball_effect(pygame, MagicMock(), ball, players, 0)
+    self.assertTrue(pygame.Surface.called)
+
   def test_spark_burst_moves_and_fades_over_time(self):
     pygame = MagicMock()
     layer = MagicMock()
@@ -41,15 +91,25 @@ class SmashEffectTests(unittest.TestCase):
                              power_timer=0, heal_timer=0, speed_timer=0, giant_timer=0,
                              radius=26, scale=1, x=200, y=250)
     draw_special_effect(pygame, screen, player, 1.0)
-    pygame.draw.polygon.assert_not_called()
+    pygame.Surface.assert_not_called()
     player.power_timer = 1
     draw_special_effect(pygame, screen, player, 1.0)
-    self.assertGreater(pygame.draw.polygon.call_count, 0)
-    pygame.draw.circle.assert_not_called()
-    margin = round(player.radius + 75 * player.scale)
-    for call in pygame.draw.polygon.call_args_list[::2]:
-      x, y = call.args[2][0]
-      self.assertGreaterEqual(math.hypot(x - margin, y - margin), player.radius - 1)
+    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    self.assertGreater(pygame.draw.circle.call_count, 0)
+    pygame.draw.polygon.assert_not_called()
+    screen.blit.assert_called_once()
+
+  def test_power_aura_flames_rise(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    player = SimpleNamespace(fixed_team=('Speed', 'Giant', 'Power'),
+                             power_timer=1, radius=26, scale=1, x=200, y=250)
+    draw_special_effect(pygame, MagicMock(), player, 0.1)
+    early = pygame.Rect.call_args_list[0].args
+    pygame.Rect.reset_mock()
+    draw_special_effect(pygame, MagicMock(), player, 0.2)
+    late = pygame.Rect.call_args_list[0].args
+    self.assertLess(late[1] + late[3] / 2, early[1] + early[3] / 2)
 
   def test_wind_trail_tracks_movement_and_expires(self):
     tracker = WindTrailTracker()
