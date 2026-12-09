@@ -1,6 +1,7 @@
 """Playerのスタミナ消費・回復、Break、SP獲得。"""
 
 from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
+from smash_demo.shared.simulation.abilities.drinker import finish_drinker_break
 from smash_demo.shared.rules.player import (
     BREAK_DURATION,
     HIT_COOLDOWN,
@@ -59,6 +60,7 @@ def advance_stamina(player, dt, forced_delay):
     if player.break_timer <= 0:
       player.break_timer = 0.0
       player.stamina = MAX_STAMINA
+      finish_drinker_break(player)
   elif player.stamina < MAX_STAMINA:
     player.stamina = min(
         MAX_STAMINA, player.stamina + STAMINA_REGEN_PER_SEC * regen_dt

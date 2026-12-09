@@ -3,6 +3,7 @@ from smash_demo.shared.simulation.abilities.booom import (
     apply_booom_skill,
     request_booom_remote,
 )
+from smash_demo.shared.simulation.abilities.drinker import apply_drinker_skill
 from smash_demo.shared.simulation.abilities.giant import apply_giant_skill
 from smash_demo.shared.simulation.abilities.haste import apply_haste_skill
 from smash_demo.shared.simulation.abilities.power import apply_power_skill
@@ -16,6 +17,7 @@ _FIXED_SKILL_EFFECTS = {
     "Giant": apply_giant_skill,
     "Haste": apply_haste_skill,
     "Booom": apply_booom_skill,
+    "Drinker": apply_drinker_skill,
 }
 
 

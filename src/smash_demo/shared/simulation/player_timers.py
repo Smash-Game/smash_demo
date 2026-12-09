@@ -6,6 +6,7 @@ from smash_demo.shared.rules.player import (
 )
 from smash_demo.shared.rules.skills import HEAL_AMOUNT
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
+from smash_demo.shared.simulation.abilities.drinker import advance_drinker
 
 
 def advance_player_timers(player, dt):
@@ -37,6 +38,7 @@ def advance_player_timers(player, dt):
   old_special_cooldown = player.slot_cooldowns[2]
   player.slot_cooldowns = [max(0.0, cooldown - dt) for cooldown in player.slot_cooldowns]
   advance_booom_charge(player, dt, old_special_cooldown)
+  advance_drinker(player, dt)
 
   player.booom_debuff_timer = max(0.0, player.booom_debuff_timer - dt)
   forced_delay = player.booom_forced_delay

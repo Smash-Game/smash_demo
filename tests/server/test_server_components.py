@@ -4,7 +4,7 @@ import unittest
 from smash_demo.server.match import InputValidator, make_match
 from smash_demo.server.net import ConnectionManager
 from smash_demo.server.snapshot import SnapshotManager, ball_state
-from smash_demo.shared.protocol import Message, MessageType, ProtocolError, encode_message
+from smash_demo.shared.protocol import Message, MessageType, ProtocolError, decode_message, encode_message
 
 
 class ServerComponentTests(unittest.TestCase):
@@ -56,6 +56,10 @@ class ServerComponentTests(unittest.TestCase):
     players[0].haste_slash = (300.0, 320.0, 0.2, False)
     players[0].haste_warp_trail = (1.0, 2.0, 3.0, 4.0, 0.1)
     players[0].shields = [{"amount": 12.5, "remaining": 1.0}]
+    players[0].alcohol = 75.0
+    players[0].drinker_bottles = 1
+    players[0].drinker_charge = 3.0
+    players[0].drinker_phase = 1.0
     room = {
         "players": players,
         "ball": ball,
@@ -73,6 +77,9 @@ class ServerComponentTests(unittest.TestCase):
         payload=payload,
     ))
     self.assertLessEqual(len(packet), 1200)
+    restored = decode_message(packet).payload["players"][0]
+    self.assertEqual(restored["alcohol"], 75.0)
+    self.assertEqual(restored["drinker_bottles"], 1)
 
 
 if __name__ == "__main__":

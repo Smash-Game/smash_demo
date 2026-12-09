@@ -175,6 +175,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒",
             "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
         ),
+        "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
     }
   else:
     descriptions = {
@@ -201,6 +202,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s",
             "1 charge +1/4s; press again after 1s to detonate",
         ),
+        "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):
@@ -252,6 +254,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       cooldown_label = (
           f"{HASTE_RIFT_DELAY:.0f}s / {HASTE_SPECIAL_COOLDOWN:.0f}s"
           if character == "Haste" and index == 2
+          else "0s / 8s stock" if character == "Drinker" and index == 2
           else f"{FIXED_COOLDOWNS[index]:.0f}s"
       )
       detail = assets.font_s.render(

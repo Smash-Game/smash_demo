@@ -1,5 +1,7 @@
 """ローカルプレイヤーの先行予測移動とサーバー確認済み座標への描画スムージング。"""
 import math
+from smash_demo.shared.simulation.abilities.drinker import wobble_drift
+from smash_demo.shared.rules.skills import DRINKER_ALCOHOL_DECAY, DRINKER_WOBBLE_RATE
 
 from smash_demo.shared.rules import (
     MOUSE_MAX_SPEED_MULTIPLIER,
@@ -16,6 +18,13 @@ def predict_online_player(player, move, dt: float) -> None:
   if length > MOUSE_MAX_SPEED_MULTIPLIER:
     dx *= MOUSE_MAX_SPEED_MULTIPLIER / length
     dy *= MOUSE_MAX_SPEED_MULTIPLIER / length
+  if getattr(player, "alcohol", 0.0) > 0:
+    active_time = min(dt, player.alcohol / DRINKER_ALCOHOL_DECAY)
+    player.alcohol = max(0.0, player.alcohol - DRINKER_ALCOHOL_DECAY * dt)
+    player.drinker_phase = (player.drinker_phase + DRINKER_WOBBLE_RATE * active_time) % math.tau
+  drift_x, drift_y = wobble_drift(player)
+  dx += drift_x
+  dy += drift_y
   player.x += dx * player.current_speed * dt
   player.y += dy * player.current_speed * dt
   geom = player.geometry

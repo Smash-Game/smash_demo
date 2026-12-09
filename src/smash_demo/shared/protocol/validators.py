@@ -1,6 +1,7 @@
 """受信／送信メッセージの共通ヘッダー・各ペイロード・型・範囲の検証ロジック。"""
 import math
 from typing import Any, Mapping
+from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES
 
 from smash_demo.shared.protocol.types import (
     BALL_NONNEGATIVE_FIELDS,
@@ -87,7 +88,7 @@ def _validate_room_code(value: Any) -> None:
 def _validate_player_state(value: Any) -> None:
   player = _require_map(value, "player")
   _require_fields(player, PLAYER_STATE_FIELDS, "player")
-  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer"}):
+  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase"}):
     raise ProtocolError("player contains fields unsupported by this schema")
   if "booom_stacks" in player and (
       type(player["booom_stacks"]) is not int or not 0 <= player["booom_stacks"] <= 3
@@ -95,6 +96,15 @@ def _validate_player_state(value: Any) -> None:
     raise ProtocolError("player.booom_stacks must be between 0 and 3")
   if "booom_flinch_timer" in player:
     _nonnegative_number(player["booom_flinch_timer"], "player.booom_flinch_timer")
+  drinker_fields = {"alcohol", "drinker_bottles", "drinker_charge", "drinker_phase"}
+  if drinker_fields.intersection(player):
+    _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer"}, "player")
+    for field in ("alcohol", "drinker_charge", "drinker_phase"):
+      _nonnegative_number(player[field], f"player.{field}")
+    if player["alcohol"] > 100 or player["drinker_charge"] > 8 or player["drinker_phase"] > 6.29:
+      raise ProtocolError("player Drinker state out of range")
+    if type(player["drinker_bottles"]) is not int or not 0 <= player["drinker_bottles"] <= DRINKER_MAX_BOTTLES:
+      raise ProtocolError(f"player.drinker_bottles must be between 0 and {DRINKER_MAX_BOTTLES}")
   if type(player["player_id"]) is not int or player["player_id"] not in (1, 2):
     raise ProtocolError("player.player_id must be 1 or 2")
   if player["side"] not in ("left", "right"):

@@ -2,7 +2,7 @@
 from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
 
 
-CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom")  # 選択可能な固定スキルキャラ
+CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom", "Drinker")
 
 
 def team_is_valid(team) -> bool:

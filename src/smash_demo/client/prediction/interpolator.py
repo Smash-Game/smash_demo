@@ -11,7 +11,7 @@ from smash_demo.shared.model import (
 def apply_online_snapshot(players, ball, state) -> None:
   for player, data in zip(players, state.get("players", [])):
     if isinstance(data, list):
-      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 6:
+      if len(data) < len(ONLINE_PLAYER_STATE_FIELDS) - 10:
         continue
       data = dict(zip(ONLINE_PLAYER_STATE_FIELDS, data))
     if not isinstance(data, dict):

@@ -1,5 +1,6 @@
 """Playerのノックバック、ダッシュ、移動、フィールド制限。"""
 import math
+from smash_demo.shared.simulation.abilities.drinker import wobble_drift
 
 from smash_demo.shared.rules.player import (
     MOUSE_MAX_SPEED_MULTIPLIER,
@@ -47,6 +48,10 @@ def apply_player_movement(
       dy *= max_length / length
     player.x += dx * player.current_speed * movement_dt
     player.y += dy * player.current_speed * movement_dt
+
+  drift_x, drift_y = wobble_drift(player)
+  player.x += drift_x * player.current_speed * movement_dt
+  player.y += drift_y * player.current_speed * movement_dt
 
   base_radius = PLAYER_RADIUS * player.scale
   player.y = max(

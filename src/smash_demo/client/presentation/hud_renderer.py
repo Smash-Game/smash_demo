@@ -20,6 +20,9 @@ from smash_demo.shared.rules import (
     BOOOM_REMOTE_DELAY,
     DAMAGE_POPUP_DURATION,
     DEFAULT_GEOMETRY,
+    DRINKER_ALCOHOL_MAX,
+    DRINKER_DAMAGE_THRESHOLD,
+    DRINKER_MAX_BOTTLES,
     FIXED_COOLDOWNS,
     MAX_HP,
     MAX_SMASH_STOCK,
@@ -220,10 +223,42 @@ def _draw_gauge_glint(pygame_mod, screen, rect, color, elapsed):
   screen.blit(layer, (x, y))
 
 
+def _draw_alcohol_gauge(pygame_mod, screen, player, x, y, width, font):
+  ratio = max(0.0, min(1.0, player.alcohol / DRINKER_ALCOHOL_MAX))
+  rect = pygame_mod.Rect(x, y, width, 16)
+  pygame_mod.draw.rect(screen, DARK_GRAY, rect)
+  color = RED if player.alcohol > DRINKER_DAMAGE_THRESHOLD else (225, 170, 65)
+  pygame_mod.draw.rect(screen, color, (x, y, round(width * ratio), 16))
+  pygame_mod.draw.rect(screen, (225, 190, 120), rect, 1)
+  threshold_x = x + round(width * DRINKER_DAMAGE_THRESHOLD / DRINKER_ALCOHOL_MAX)
+  pygame_mod.draw.line(screen, WHITE, (threshold_x, y), (threshold_x, y + 15), 1)
+  label = font.render(f"ALC {player.alcohol:.0f}", True, WHITE)
+  screen.blit(label, (x + 3, y - 1))
+
+
+def _draw_drinker_mugs(pygame_mod, screen, x, y, count):
+  """Draw full and empty beer mugs above the alcohol gauge."""
+  for index in range(DRINKER_MAX_BOTTLES):
+    mug_x = x + index * 17
+    filled = index < count
+    pygame_mod.draw.rect(screen, (120, 85, 45), (mug_x + 10, y + 4, 4, 7), 1)
+    pygame_mod.draw.rect(screen, (230, 165, 45) if filled else (55, 57, 62),
+                         (mug_x, y + 3, 10, 11))
+    pygame_mod.draw.rect(screen, (255, 240, 200) if filled else GRAY,
+                         (mug_x, y + 3, 10, 11), 1)
+    pygame_mod.draw.rect(screen, (255, 245, 220) if filled else GRAY,
+                         (mug_x + 1, y, 8, 4))
+
+
 def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, assets) -> None:
   bar_w = 260
   bx = base_x - bar_w if align_right else base_x
   accent = BLUE if p.side == 1 else RED
+  is_doubles_hud = (
+      app_state.doubles_mode and app_state.online_client is None
+      and len(app_state.extra_players) == 2
+  )
+  teammate = (app_state.extra_players[0] if p.side == 1 else app_state.extra_players[1]) if is_doubles_hud else None
   panel = pygame_mod.Rect(bx - 12, 10, bar_w + 24, 82)
   pygame_mod.draw.rect(screen, PANEL_BG, panel, border_radius=9)
   pygame_mod.draw.rect(screen, accent, panel, 1, border_radius=9)
@@ -250,11 +285,6 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   hp_effect, stamina_effect = gauge_effect_colors(p, now < heal_until, now < stamina_until)
   if hp_effect:
     _draw_gauge_glint(pygame_mod, screen, (bx, 18, bar_w, 22), hp_effect, now)
-  is_doubles_hud = (
-      app_state.doubles_mode
-      and app_state.online_client is None
-      and len(app_state.extra_players) == 2
-  )
   label = (
       ("BLUE" if p.side == 1 else "RED")
       if is_doubles_hud
@@ -269,9 +299,6 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   screen.blit(hp_txt, (bx, 19))
 
   if is_doubles_hud:
-    teammate = (
-        app_state.extra_players[0] if p.side == 1 else app_state.extra_players[1]
-    )
     draw_doubles_sp_gauge(pygame_mod, screen, p, bx, assets.font_s)
     draw_doubles_sp_gauge(pygame_mod, screen, teammate, bx + 138, assets.font_s)
     speed_text = f"{doubles_player_label(p)} {p.current_speed:.0f}  {doubles_player_label(teammate)} {teammate.current_speed:.0f}"
@@ -370,6 +397,8 @@ def _slot_skill_label(
     if remote_ready:
       return "BOOM!" if compact else "DETONATE!"
     return f"Booom {player.booom_stacks}/{BOOOM_MAX_STACKS}"
+  if skill == "Drinker" and slot_idx == 2:
+    return f"Drink {player.drinker_bottles}/{DRINKER_MAX_BOTTLES}"
   return skill if skill else "-"
 
 
@@ -398,6 +427,9 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
   for i in range(4):
     x = start_x + i * (card_w + gap)
     sk = p.slots[i]
+    if i == 2 and sk == "Drinker":
+      _draw_alcohol_gauge(pygame_mod, screen, p, x, y - 18, card_w, assets.font_s)
+      _draw_drinker_mugs(pygame_mod, screen, x + 20, y - 35, p.drinker_bottles)
     cd = p.slot_cooldowns[i] if p.fixed_team and i < 3 else p.skill_cooldown
     remote_ready = bool(p.fixed_team) and _is_booom_remote_ready(
         p, app_state.ball, i, sk, cd
@@ -462,6 +494,9 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     cooldown = player.slot_cooldowns[index]
     remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
     rect = pygame_mod.Rect(x + 52 + index * 95, y, 90, 48)
+    if index == 2 and skill == "Drinker":
+      _draw_alcohol_gauge(pygame_mod, screen, player, rect.x, rect.y - 18, rect.width, assets.font_s)
+      _draw_drinker_mugs(pygame_mod, screen, rect.x + 12, rect.y - 35, player.drinker_bottles)
     pygame_mod.draw.rect(
         screen, SKILL_COLORS.get(skill, GRAY), rect, border_radius=5
     )
@@ -586,21 +621,27 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:
       and online_client is None
       and len(app_state.extra_players) == 2
   ):
+    has_drinker = any(
+        p.fixed_team and p.fixed_team[2] == "Drinker"
+        for p in (app_state.p1, app_state.p2, *app_state.extra_players)
+    )
+    first_y = geom.field_bottom - 4 if has_drinker else geom.field_bottom + 10
+    second_y = geom.field_bottom + 80 if has_drinker else geom.field_bottom + 78
     _draw_doubles_slots(
-        pygame_mod, screen, app_state.p1, app_state.ball, geom.field_left, geom.field_bottom + 5,
+        pygame_mod, screen, app_state.p1, app_state.ball, geom.field_left, first_y,
         key_labels_1p, key_labels_2p, assets
     )
     _draw_doubles_slots(
         pygame_mod, screen, app_state.extra_players[0], app_state.ball, geom.field_left,
-        geom.field_bottom + 60, key_labels_1p, key_labels_2p, assets
+        second_y, key_labels_1p, key_labels_2p, assets
     )
     _draw_doubles_slots(
-        pygame_mod, screen, app_state.p2, app_state.ball, 665, geom.field_bottom + 5,
+        pygame_mod, screen, app_state.p2, app_state.ball, 665, first_y,
         key_labels_1p, key_labels_2p, assets
     )
     _draw_doubles_slots(
         pygame_mod, screen, app_state.extra_players[1], app_state.ball, 665,
-        geom.field_bottom + 60, key_labels_1p, key_labels_2p, assets
+        second_y, key_labels_1p, key_labels_2p, assets
     )
   else:
     _draw_slots(

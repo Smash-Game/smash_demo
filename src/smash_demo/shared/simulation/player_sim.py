@@ -9,6 +9,7 @@ from smash_demo.shared.rules.player import (
 )
 from smash_demo.shared.rules.skills import (
     BASIC_SKILL_USES,
+    DRINKER_MAX_BOTTLES,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
@@ -101,6 +102,10 @@ class Player:
     self.booom_flinch_timer = 0.0
     self.booom_knockback_x = 0.0
     self.booom_knockback_y = 0.0
+    self.alcohol = 0.0
+    self.drinker_bottles = DRINKER_MAX_BOTTLES if self.fixed_team and self.fixed_team[2] == "Drinker" else 0
+    self.drinker_charge = 0.0
+    self.drinker_phase = 0.0
 
     self.hp = MAX_HP
     self.stamina = MAX_STAMINA

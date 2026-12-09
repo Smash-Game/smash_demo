@@ -97,6 +97,24 @@ def sample_snapshot():
 
 
 class ProtocolTests(unittest.TestCase):
+  def test_drinker_state_round_trip_and_bounds(self):
+    message = sample_snapshot()
+    state = message.payload["players"][0]
+    state.update({"fixed_team": ["Power", "Speed", "Drinker"],
+                  "slots": ["Power", "Speed", "Drinker", "Smash Ball"],
+                  "booom_stacks": 0, "booom_flinch_timer": 0.0,
+                  "alcohol": 75.0, "drinker_bottles": 1,
+                  "drinker_charge": 3.0, "drinker_phase": 1.0})
+    decoded = decode_message(encode_message(message))
+    restored = decoded.payload["players"][0]
+    self.assertEqual(restored["alcohol"], 75.0)
+    self.assertEqual(restored["drinker_bottles"], 1)
+    self.assertEqual(restored["drinker_charge"], 3.0)
+    self.assertEqual(restored["drinker_phase"], 1.0)
+    state["drinker_bottles"] = 4
+    with self.assertRaises(ProtocolError):
+      encode_message(message)
+
   def test_room_status_without_minor_extension_remains_decodable(self):
     message = Message(
         type=MessageType.ROOM_STATUS,

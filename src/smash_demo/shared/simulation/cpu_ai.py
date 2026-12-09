@@ -317,6 +317,18 @@ def _score_haste(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _score_drinker(ctx: CpuSkillContext) -> float | None:
+  player = ctx.player
+  if ctx.index == 2:
+    if player.drinker_bottles <= 0 or player.alcohol >= 70:
+      return None
+    if ctx.threat or ctx.hp_missing >= 12:
+      return 5.0 + (2.0 if ctx.danger else 0.0)
+  elif ctx.hp_missing >= 6 or player.stamina < MAX_STAMINA * 0.5:
+    return 5.5
+  return None
+
+
 _CPU_SKILL_SCORERS = {
     "Power": _score_power,
     "Rainbless": _score_rainbless,
@@ -324,6 +336,7 @@ _CPU_SKILL_SCORERS = {
     "Giant": _score_giant,
     "Haste": _score_haste,
     "Booom": _score_booom,
+    "Drinker": _score_drinker,
 }
 
 

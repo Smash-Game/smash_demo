@@ -9,11 +9,12 @@ from smash_demo.shared.rules.skills import (
     HASTE_MAG_BONUS,
     POWER_ATK_BONUS,
     SPEED_MULTIPLIER,
+    DRINKER_ALCOHOL_PER_ATK,
 )
 
 
 def current_atk(player):
-  atk = BASE_ATK
+  atk = BASE_ATK + int(player.alcohol / DRINKER_ALCOHOL_PER_ATK)
   if player.power_timer > 0:
     atk += POWER_ATK_BONUS
   if player.basic_power_timer > 0:
