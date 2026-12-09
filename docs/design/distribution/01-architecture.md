@@ -144,7 +144,7 @@ QUIC DATAGRAMは再送を保証しないため、リアルタイム性が重要�
 
 Python側は `aioquic` を第一候補とする。
 
-Unity導入前の先行検証では、Windows x64の.NET 10 LTSコンソールアプリからMicrosoft公式MsQuic C# Bindingsを利用する方針とする。`System.Net.Quic` の公開 `QuicConnection` APIはStreamの送受信を提供する一方、QUIC DATAGRAMの送受信APIを公開していないため、Smashの必須要件を満たす完全な参照クライアントには使用しない。必要であればTLS/Streamのみの診断用ハーネスとして利用できるが、DATAGRAM相互接続の合格判定には使用しない。
+Unity導入前の先行検証では、Windows 11 Home build 26300の開発環境を基準に、Windows x64の.NET 10 LTSコンソールアプリからMicrosoft公式MsQuic C# Bindingsを利用する方針とする。初期PoCのTLS providerはSchannelを第一候補とし、TLS 1.3ハンドシェイクの実測をもって確認する。`System.Net.Quic` の公開 `QuicConnection` APIはStreamの送受信を提供する一方、QUIC DATAGRAMの送受信APIを公開していないため、Smashの必須要件を満たす完全な参照クライアントには使用しない。必要であればTLS/Streamのみの診断用ハーネスとして利用できるが、DATAGRAM相互接続の合格判定には使用しない。
 
 .NET 10は2026年12月時点でサポート中のLTSであり、SDK/runtimeは最新パッチを維持する。
 
