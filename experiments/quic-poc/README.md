@@ -50,6 +50,18 @@ The Python and Unity clients exchange only test payloads. No production ticket i
 
 No C# implementation has been selected for production. `System.Net.Quic` is explicitly excluded as the complete PoC client because its public API does not expose QUIC DATAGRAM. Final selection is gated on Unity Editor + Windows Player tests for QUIC v1, TLS 1.3 certificate validation, Stream, and DATAGRAM.
 
+### Pre-Unity .NET harness scaffold (2026-12-09)
+
+The first Windows x64 .NET 10 harness scaffold is now present in `client-dotnet/`.
+
+- The official Microsoft C# binding source is vendored from the immutable `microsoft/msquic` tag `v2.6.4`, with its MIT license and source provenance retained.
+- The binding project targets `.NET Standard 2.1`; this keeps the managed assembly target aligned with the later Unity compatibility investigation.
+- The harness references Microsoft's `Microsoft.Native.Quic.MsQuic.Schannel` NuGet package at `2.6.4` for the native Windows library.
+- The first executable gate only calls `MsQuic.Open()` and `MsQuic.Close()` to confirm native library loading and API initialization.
+- This is a source/project scaffold only. It has not yet been restored, compiled, or run on the development workstation. No connection, certificate validation, Stream, or DATAGRAM behavior has been tested.
+
+Use the steps in `client-dotnet/README.md` to run the first local build gate.
+
 ## Development environment
 
 ### Initial local test
