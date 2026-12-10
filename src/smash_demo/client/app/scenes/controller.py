@@ -18,6 +18,7 @@ from smash_demo.client.app.state import (
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
     _cycle_character,
+    reset_setup_navigation, setup_move, setup_confirm, setup_back,
     _ensure_key_config,
     _publish_pause_key_config,
     _toggle_online_pause,
@@ -111,12 +112,7 @@ def handle_controller_inputs(
           else:
             app_state.state = app_state.key_config_return
       continue
-    if (data["skill_edges"][2] and app_state.state == "setup"
-        and app_state.online_client is not None):
-      app_state.lobby_leave_confirm = not app_state.lobby_leave_confirm
-      if app_state.lobby_leave_confirm:
-        app_state.lobby_leave_selection = 1
-    elif data["skill_edges"][2] and app_state.state != "playing":
+    if data["skill_edges"][2] and app_state.state not in ("playing", "setup"):
       if app_state.state == "paused":
         if app_state.online_client is not None:
           _toggle_online_pause(app_state)
@@ -270,6 +266,7 @@ def handle_controller_inputs(
         app_state.doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
         app_state.setup_player, app_state.setup_slot = 0, 0
         app_state.setup_slots = [0, 0]
+        reset_setup_navigation(app_state)
         app_state.setup_ready = [False, False]
         app_state.state = "setup"
     elif app_state.state == "room_menu":
@@ -328,8 +325,7 @@ def handle_controller_inputs(
       if app_state.lobby_leave_confirm:
         if direction or horizontal:
           app_state.lobby_leave_selection = move_menu_cursor(
-              app_state.lobby_leave_selection, 2, direction or horizontal, repeated
-          )
+              app_state.lobby_leave_selection, 2, direction or horizontal, repeated)
         if data["confirm_edge"]:
           app_state.lobby_leave_confirm = False
           if app_state.lobby_leave_selection == 0:
@@ -338,61 +334,33 @@ def handle_controller_inputs(
         elif data["skill_edges"][2]:
           app_state.lobby_leave_confirm = False
         continue
-      if app_state.online_client is not None and data["skill_edges"][2]:
-        if not app_state.lobby_leave_confirm:
-          app_state.lobby_leave_confirm = True
-          app_state.lobby_leave_selection = 1
-        continue
-      elif data["skill_edges"][2]:
-        back_one_step(app_state, assets, pygame_mod)
-        continue
       if player_index == 1 and (app_state.online_mode or app_state.p2_is_cpu):
         continue
-      edit_player = (
-          app_state.setup_player
-          if player_index == 0
-          and not app_state.online_mode
-          and not app_state.p2_is_cpu
-          and controllers.assignments[1] is None
-          else player_index
-      )
+      edit_player = (app_state.setup_player if player_index == 0
+                     and not app_state.online_mode and not app_state.p2_is_cpu
+                     and controllers.assignments[1] is None else player_index)
       if direction or horizontal:
-        next_slot = move_menu_cursor(
-            app_state.setup_slots[edit_player], 3, direction, repeated
-        )
-        if next_slot != app_state.setup_slots[edit_player] or horizontal:
-          app_state.setup_ready[edit_player] = False
-        app_state.setup_slots[edit_player] = next_slot
-        if horizontal:
-          _cycle_character(
-              app_state, edit_player, app_state.setup_slots[edit_player], horizontal
-          )
-      if (
-          data["skill_edges"][0]
-          and not app_state.online_mode
-          and not app_state.p2_is_cpu
-          and controllers.assignments[1] is None
-      ):
+        setup_move(app_state, edit_player, vertical=direction, horizontal=horizontal)
+      if (data["skill_edges"][0] and not app_state.online_mode
+          and not app_state.p2_is_cpu and controllers.assignments[1] is None):
         app_state.setup_player = 1 - app_state.setup_player
       elif data["confirm_edge"]:
-        app_state.setup_ready[edit_player] = team_is_valid(
-            app_state.teams[edit_player]
-        )
-        if app_state.setup_ready[edit_player] and app_state.online_mode:
-          submit_online_team(app_state)
-        elif app_state.setup_ready[edit_player] and (
-            app_state.p2_is_cpu or all(app_state.setup_ready)
-        ):
-          create_match_entities(pygame_mod, app_state, assets)
-          app_state.winner = None
-          app_state.show_help_in_game = False
-          app_state.state = "playing"
-      elif data["skill_edges"][2] and app_state.online_mode:
-        app_state.lobby_leave_confirm = True
-        app_state.lobby_leave_selection = 1
-        continue
+        if setup_confirm(app_state, edit_player):
+          app_state.setup_ready[edit_player] = team_is_valid(app_state.teams[edit_player])
+          if app_state.setup_ready[edit_player] and app_state.online_mode:
+            submit_online_team(app_state)
+          elif app_state.setup_ready[edit_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):
+            create_match_entities(pygame_mod, app_state, assets)
+            app_state.winner = None
+            app_state.show_help_in_game = False
+            app_state.state = "playing"
       elif data["skill_edges"][2]:
-        back_one_step(app_state, assets, pygame_mod)
+        if not setup_back(app_state, edit_player):
+          if app_state.online_mode:
+            app_state.lobby_leave_confirm = True
+            app_state.lobby_leave_selection = 1
+          else:
+            back_one_step(app_state, assets, pygame_mod)
         continue
       app_state.setup_slot = app_state.setup_slots[app_state.setup_player]
     elif app_state.state == "title":

@@ -1,6 +1,7 @@
 """HUD描画（HPバー・腐食警告・SP/スタミナ・スキルスロット・オンライン統計・ダメージポップアップ）。"""
 import math
 
+from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.net import SNAPSHOT_TICK_RATE
 from smash_demo.client.presentation.theme import (
     BLACK,
@@ -424,8 +425,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
       if app_state.online_client is not None
       else MAX_SMASH_STOCK
   )
-  for i in range(4):
-    x = start_x + i * (card_w + gap)
+  for position, i in enumerate((0, 1, 2, 3)):
+    x = start_x + position * (card_w + gap)
     sk = p.slots[i]
     if i == 2 and sk == "Drinker":
       _draw_alcohol_gauge(pygame_mod, screen, p, x, y - 18, card_w, assets.font_s)
@@ -453,8 +454,6 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     border_color = (195, 135, 235) if sk == "Smash Ball" else WHITE
     pygame_mod.draw.rect(screen, border_color, (x, y, card_w, card_h), 2, border_radius=8)
     label_color = WHITE if sk == "Smash Ball" else BLACK
-    k_txt = assets.font_s.render(f"[{labels[i]}]", True, label_color)
-    screen.blit(k_txt, (x + 6, y + 4))
     skill_label = _slot_skill_label(p, i, sk, cd, remote_ready, compact=False)
     n_txt = assets.font_s.render(skill_label, True, label_color)
     screen.blit(n_txt, (x + 8, y + 32))
@@ -478,6 +477,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         )
         pygame_mod.draw.polygon(screen, WHITE, points, 1)
 
+    if labels[i] and not p.is_cpu:
+      _draw_control_label(pygame_mod, screen, assets.font_s, f"[{labels[i]}]", x + 6, y + 4, card_w - 12, label_color)
     exhausted = p.fixed_team and i < 2 and not p.has_basic_uses(i)
     if (cd > 0 and sk != "Smash Ball" and not remote_ready) or exhausted:
       _draw_slot_cooldown_overlay(
@@ -490,10 +491,11 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
   label = assets.font_s.render(role, True, WHITE)
   screen.blit(label, (x, y + 3))
   keys = key_labels_1p if player.control_id == 1 else key_labels_2p
-  for index, skill in enumerate(player.slots[:3]):
+  for position, index in enumerate((0, 1, 2)):
+    skill = player.slots[index]
     cooldown = player.slot_cooldowns[index]
     remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
-    rect = pygame_mod.Rect(x + 52 + index * 95, y, 90, 48)
+    rect = pygame_mod.Rect(x + 52 + position * 95, y, 90, 48)
     if index == 2 and skill == "Drinker":
       _draw_alcohol_gauge(pygame_mod, screen, player, rect.x, rect.y - 18, rect.width, assets.font_s)
       _draw_drinker_mugs(pygame_mod, screen, rect.x + 12, rect.y - 35, player.drinker_bottles)
@@ -502,14 +504,16 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     )
     pygame_mod.draw.rect(screen, WHITE, rect, 2, border_radius=5)
     role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"
-    top = (f"[{keys[index]}] " if player.control_id else "") + role_text
-    key = assets.font_s.render(top, True, BLACK)
-    screen.blit(key, (rect.x + 4, rect.y + 2))
+    if not player.control_id or not keys[index]:
+      key = assets.font_s.render(role_text, True, BLACK)
+      screen.blit(key, (rect.x + 4, rect.y + 2))
     skill_label = _slot_skill_label(
         player, index, skill, cooldown, remote_ready, compact=True
     )
     text = assets.font_s.render(skill_label, True, BLACK)
     screen.blit(text, (rect.x + 4, rect.y + 24))
+    if player.control_id and keys[index]:
+      _draw_control_label(pygame_mod, screen, assets.font_s, f"[{keys[index]}] {role_text}", rect.x + 4, rect.y + 2, rect.width - 8, BLACK)
     exhausted = index < 2 and not player.has_basic_uses(index)
     if (cooldown > 0 and not remote_ready) or exhausted:
       _draw_slot_cooldown_overlay(
@@ -517,7 +521,38 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
       )
 
 
-def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:
+def _draw_control_label(pygame_mod, screen, font, label, x, y, max_width, color):
+  text = font.render(label, True, color)
+  if text.get_width() > max_width:
+    text = pygame_mod.transform.smoothscale(text, (max_width, text.get_height()))
+  screen.blit(text, (x, y))
+
+
+def _control_labels(pygame_mod, app_state, controllers, player_index):
+  client = app_state.online_client
+  player = (app_state.p1, app_state.p2)[player_index]
+  if app_state.doubles_mode and client is None:
+    player = next((p for p in (app_state.p1, app_state.p2, *app_state.extra_players)
+                   if p.control_id == player_index + 1), player)
+  if client is not None and client.pid != player_index + 1:
+    return [""] * 4
+  control_index = 0 if client is not None else player_index
+  device = controllers.assignments[control_index] if controllers is not None else None
+  is_controller = device is not None and device not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
+  if controllers is not None and not controllers.auto_assign and device is None:
+    return [""] * 4
+  if is_controller:
+    config = app_state.key_config
+    return [config.CONTROLLER_BUTTON_NAMES[index] for index in
+            config.controller_skill_bindings.get(device, config.DEFAULT_CONTROLLER_BINDINGS)]
+  if controllers is None or controllers.auto_assign:
+    keys = app_state.key_config.keyboard_skill_keys if control_index == 0 else player.skill_keys
+  else:
+    keys = app_state.key_config.keyboard_skill_keys
+  return [pygame_mod.key.name(key).upper() for key in keys]
+
+
+def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> None:
   _draw_player_hud(
       pygame_mod, screen, app_state.p1, geom.field_left, False, app_state, assets
   )
@@ -611,10 +646,8 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets) -> None:
     hint_y = geom.height - hint.get_height() if online_client is not None else 66
     screen.blit(hint, (geom.center_x - hint.get_width() // 2, hint_y))
 
-  key_labels_1p = ["1", "2", "3", "4/R2/A"]
-  key_labels_2p = ["7", "8", "9", "0/R2/A"]
-  if online_client is not None and online_client.pid == 2:
-    key_labels_2p = key_labels_1p
+  key_labels_1p = _control_labels(pygame_mod, app_state, controllers, 0)
+  key_labels_2p = _control_labels(pygame_mod, app_state, controllers, 1)
 
   if (
       app_state.doubles_mode

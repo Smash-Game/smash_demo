@@ -7,11 +7,89 @@ from smash_demo.client.app.online_session import (
 )
 from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.state import (
+    SETUP_DUPLICATE_MESSAGE_DURATION,
+    SETUP_ORDER,
     current_online_gameover_choices,
     online_roster_has_matchup,
 )
 from smash_demo.client.input import KeyConfig
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
+
+
+
+
+def reset_setup_navigation(app_state):
+  app_state.setup_modes = ["top", "top"]
+  app_state.setup_grid = [0, 0]
+  app_state.setup_picks = [[], []]
+  app_state.setup_error_until = [0.0, 0.0]
+
+
+def setup_move(app_state, player, vertical=0, horizontal=0):
+  if app_state.setup_ready[player]:
+    return
+  if app_state.setup_modes[player] == "top":
+    if vertical:
+      app_state.setup_slots[player] = max(0, min(4, app_state.setup_slots[player] + vertical))
+  else:
+    index = app_state.setup_grid[player]
+    if horizontal:
+      index = max(0, min(len(CHARACTERS) - 1, index + horizontal))
+    if vertical:
+      index = max(0, min(len(CHARACTERS) - 1, index + 4 * vertical))
+    app_state.setup_grid[player] = index
+
+
+def setup_confirm(app_state, player):
+  import time
+  if app_state.setup_ready[player]:
+    return False
+  mode = app_state.setup_modes[player]
+  cursor = app_state.setup_slots[player]
+  if mode == "top":
+    if cursor == 4:
+      return True
+    app_state.setup_modes[player] = "quick" if cursor == 0 else "replace"
+    app_state.setup_picks[player] = []
+    if cursor:
+      app_state.setup_grid[player] = CHARACTERS.index(app_state.teams[player][SETUP_ORDER[cursor - 1]])
+    return False
+  character = CHARACTERS[app_state.setup_grid[player]]
+  if mode == "quick":
+    picks = app_state.setup_picks[player]
+    if character in picks:
+      app_state.setup_error_until[player] = time.monotonic() + SETUP_DUPLICATE_MESSAGE_DURATION
+      return False
+    picks.append(character)
+    if len(picks) == 3:
+      for index, choice in zip(SETUP_ORDER, picks):
+        app_state.teams[player][index] = choice
+      app_state.setup_modes[player] = "top"
+      app_state.setup_slots[player] = 4
+  else:
+    slot = SETUP_ORDER[cursor - 1]
+    team = app_state.teams[player]
+    if character in team:
+      other = team.index(character)
+      team[other], team[slot] = team[slot], team[other]
+    else:
+      team[slot] = character
+    app_state.setup_modes[player] = "top"
+  return False
+
+
+def setup_back(app_state, player):
+  mode = app_state.setup_modes[player]
+  if mode == "quick" and app_state.setup_picks[player]:
+    app_state.setup_picks[player].pop()
+    return True
+  if mode != "top":
+    app_state.setup_modes[player] = "top"
+    return True
+  if app_state.setup_ready[player] and not app_state.online_mode:
+    app_state.setup_ready[player] = False
+    return True
+  return False
 
 
 def back_to_title(app_state) -> None:
@@ -26,6 +104,7 @@ def proceed_to_setup(app_state, assets, pygame_mod) -> None:
     app_state.setup_player = 0
     app_state.setup_slot = 0
     app_state.setup_slots = [0, 0]
+    reset_setup_navigation(app_state)
     app_state.setup_ready = [False, False]
     app_state.state = "setup"
   else:

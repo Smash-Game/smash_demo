@@ -1,0 +1,107 @@
+"""The HUD must show the active bindings, not fixed default labels."""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
+from smash_demo.client.input.key_config import KeyConfig
+from smash_demo.client.presentation.hud_renderer import (
+    _control_labels, _draw_control_label, _draw_doubles_slots, _draw_slots, draw_hud,
+)
+
+
+class HudControlLabelsTests(unittest.TestCase):
+  def setUp(self):
+    self.pygame = SimpleNamespace(
+        K_1=1, K_2=2, K_3=3, K_4=4,
+        key=SimpleNamespace(name=lambda key: f"key{key}"))
+    self.config = KeyConfig(self.pygame)
+    self.config.keyboard_skill_keys = [10, 11, 12, 13]
+    self.config.controller_skill_bindings[42] = [4, 3, 1, 0]
+    self.state = SimpleNamespace(
+        online_client=None, doubles_mode=False, extra_players=[], state="setup",
+        p1=SimpleNamespace(skill_keys=[1, 2, 3, 4]),
+        p2=SimpleNamespace(skill_keys=[7, 8, 9, 0]), key_config=self.config)
+
+  def test_active_keyboard_and_controller_bindings(self):
+    controllers = SimpleNamespace(assignments=[42, None], auto_assign=True)
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 0),
+                     ["RB", "LB", "Y", "X"])
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 1),
+                     ["KEY7", "KEY8", "KEY9", "KEY0"])
+    controllers.auto_assign = False
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 0),
+                     ["RB", "LB", "Y", "X"])
+    controllers.assignments = [KEYBOARD_DEVICE, None]
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 0),
+                     ["KEY10", "KEY11", "KEY12", "KEY13"])
+    controllers.assignments = [42, KEY_MOUSE_DEVICE]
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 0),
+                     ["RB", "LB", "Y", "X"])
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 1),
+                     ["KEY10", "KEY11", "KEY12", "KEY13"])
+
+  def test_control_label_has_no_background_rectangle(self):
+    text = Mock()
+    text.get_width.return_value = 40
+    font = Mock()
+    font.render.return_value = text
+    screen = Mock()
+    color = (20, 22, 30)
+    _draw_control_label(self.pygame, screen, font, "[RB]", 5, 10, 100, color)
+    font.render.assert_called_once_with("[RB]", True, color)
+    screen.blit.assert_called_once_with(text, (5, 10))
+
+  def test_hud_passes_current_bindings_to_skill_cards(self):
+    controllers = SimpleNamespace(assignments=[42, None], auto_assign=False)
+    geom = SimpleNamespace(field_left=60, field_right=1140)
+    with patch("smash_demo.client.presentation.hud_renderer._draw_player_hud"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_slots") as draw_slots:
+      draw_hud(self.pygame, None, geom, self.state, None, controllers)
+    self.assertEqual(draw_slots.call_args_list[0].args[5], ["RB", "LB", "Y", "X"])
+
+  def test_online_local_second_player_and_remote(self):
+    self.state.online_client = SimpleNamespace(pid=2)
+    controllers = SimpleNamespace(assignments=[42, None], auto_assign=False)
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 0), [""] * 4)
+    self.assertEqual(_control_labels(self.pygame, self.state, controllers, 1),
+                     ["RB", "LB", "Y", "X"])
+
+  def test_fixed_skill_cards_keep_bindings_with_their_slots(self):
+    player = SimpleNamespace(
+        fixed_team=["Power", "Speed", "Giant"],
+        slots=["Power", "Speed", "Giant", None], slot_cooldowns=[0, 0, 0],
+        skill_cooldown=0, is_cpu=False, basic_uses_label=lambda i: str(i),
+        has_basic_uses=lambda i: True)
+    pygame = SimpleNamespace(draw=SimpleNamespace(rect=Mock()))
+    assets = SimpleNamespace(font_s=Mock(), font_m=Mock(), card_imgs={})
+    app = SimpleNamespace(online_client=None, ball=None)
+    labels = ["SUB1 KEY", "SUB2 KEY", "MAIN KEY", "SMASH KEY"]
+    with patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
+      _draw_slots(pygame, Mock(), SimpleNamespace(field_bottom=590), player,
+                  100, labels, app, assets)
+    self.assertEqual([call.args[3] for call in badge.call_args_list],
+                     ["[SUB1 KEY]", "[SUB2 KEY]", "[MAIN KEY]", "[SMASH KEY]"])
+    self.assertEqual([call.args[4] for call in badge.call_args_list], [106, 228, 350, 472])
+
+    player.fixed_team = None
+    with patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
+      _draw_slots(pygame, Mock(), SimpleNamespace(field_bottom=590), player,
+                  100, labels, app, assets)
+    self.assertEqual([call.args[3] for call in badge.call_args_list], [f"[{label}]" for label in labels])
+
+  def test_doubles_cards_keep_bindings_with_their_slots(self):
+    player = SimpleNamespace(
+        control_id=1, slots=["Power", "Speed", "Giant"], slot_cooldowns=[0, 0, 0],
+        basic_uses_label=lambda i: str(i), has_basic_uses=lambda i: True)
+    def rect(x, y, width, height):
+      return SimpleNamespace(x=x, y=y, width=width, height=height)
+    pygame = SimpleNamespace(Rect=rect, draw=SimpleNamespace(rect=Mock()))
+    assets = SimpleNamespace(font_s=Mock(), font_m=Mock())
+    with patch("smash_demo.client.presentation.hud_renderer.doubles_player_label", return_value="1P"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
+      _draw_doubles_slots(pygame, Mock(), player, None, 100, 20,
+                          ["ONE", "TWO", "THREE"], ["", "", ""], assets)
+    self.assertEqual([call.args[3] for call in badge.call_args_list],
+                     ["[ONE] SUB 0", "[TWO] SUB 1", "[THREE] MAIN"])
+    self.assertEqual([call.args[4] for call in badge.call_args_list], [156, 251, 346])

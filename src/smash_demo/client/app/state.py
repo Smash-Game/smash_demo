@@ -14,6 +14,11 @@ from smash_demo.shared.rules import (
     team_is_valid,
 )
 
+# The setup screen orders slots differently from the simulation's team data.
+SETUP_ORDER = (2, 1, 0)
+SETUP_DUPLICATE_MESSAGE_DURATION = 1.2
+SETUP_DUPLICATE_SHAKE_DURATION = 0.6
+
 
 def cycle_doubles_roles(assignments, index: int, direction: int) -> None:
   roles = ("CPU", "1P", "2P")
@@ -166,6 +171,10 @@ class ClientAppState:
   setup_player: int = 0
   setup_slot: int = 0
   setup_slots: list[int] = field(default_factory=lambda: [0, 0])
+  setup_modes: list[str] = field(default_factory=lambda: ["top", "top"])
+  setup_grid: list[int] = field(default_factory=lambda: [0, 0])
+  setup_picks: list[list[str]] = field(default_factory=lambda: [[], []])
+  setup_error_until: list[float] = field(default_factory=lambda: [0.0, 0.0])
   setup_ready: list[bool] = field(default_factory=lambda: [False, False])
   show_help_in_game: bool = False
   match_elapsed: float = 0.0

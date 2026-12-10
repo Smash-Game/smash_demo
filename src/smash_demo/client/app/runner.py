@@ -92,8 +92,9 @@ async def main() -> None:
       online_mode=online_mode,
       geometry=geom,
   )
-  app_state.key_config = KeyConfig(pygame_mod)
+  app_state.key_config = KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)
   create_match_entities(pygame_mod, app_state, assets)
+  first_player_device = None
 
   def sync_canvas(doubles: bool) -> None:
     nonlocal screen
@@ -183,6 +184,9 @@ async def main() -> None:
         )
 
     inputs = controllers.poll()
+    if controllers.assignments[0] != first_player_device:
+      first_player_device = controllers.assignments[0]
+      app_state.key_config.apply_first_player_device(first_player_device)
     sticks = handle_controller_inputs(
         app_state,
         inputs,
@@ -253,7 +257,7 @@ async def main() -> None:
       app_state.ball.advance_damage_popups(dt)
 
     draw_field(pygame_mod, screen, active_geom, app_state, assets)
-    draw_hud(pygame_mod, screen, active_geom, app_state, assets)
+    draw_hud(pygame_mod, screen, active_geom, app_state, assets, controllers)
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
     if app_state.state in ("playing", "paused", "gameover"):
       draw_damage_popups(

@@ -1,6 +1,12 @@
 """キーボードとコントローラーごとのスキル割当設定。"""
 
+import json
+import logging
+from pathlib import Path
+
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
+
+logger = logging.getLogger(__name__)
 
 
 class KeyConfig:
@@ -11,14 +17,70 @@ class KeyConfig:
   ACTION_NAMES_JP = ("基礎スキル1", "基礎スキル2", "特殊スキル", "スマッシュ")
   ACTION_NAMES_EN = ("Basic skill 1", "Basic skill 2", "Special skill", "Smash")
 
-  def __init__(self, pygame):
+  DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[4] / ".local" / "key_bindings.json"
+
+  def __init__(self, pygame, settings_path=None):
     self.pygame = pygame
     self.keyboard_skill_keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4]
     self.controller_skill_bindings = {}
+    self.settings_path = Path(settings_path) if settings_path is not None else None
+    self._saved_keyboard = self.keyboard_skill_keys.copy()
+    self._saved_controller = list(self.DEFAULT_CONTROLLER_BINDINGS)
+    self._load_settings()
     self.keyboard_selection = 0
     self.keyboard_waiting = False
     self.controller_selections = [0, 0]
     self.controller_waiting = [False, False]
+
+  @staticmethod
+  def _valid_bindings(value, upper_bound):
+    return (isinstance(value, list) and len(value) == 4
+            and all(type(item) is int and 0 <= item < upper_bound for item in value)
+            and len(set(value)) == 4)
+
+  def _load_settings(self):
+    if self.settings_path is None:
+      return
+    try:
+      data = json.loads(self.settings_path.read_text(encoding="utf-8"))
+      if not isinstance(data, dict):
+        raise ValueError("settings must be an object")
+      keyboard = data.get("keyboard")
+      controller = data.get("controller")
+      if self._valid_bindings(keyboard, 2 ** 31):
+        self._saved_keyboard = keyboard.copy()
+        self.keyboard_skill_keys = keyboard.copy()
+      elif keyboard is not None:
+        logger.warning("Invalid saved keyboard bindings; using defaults")
+      if self._valid_bindings(controller, len(self.CONTROLLER_BUTTON_NAMES)):
+        self._saved_controller = controller.copy()
+      elif controller is not None:
+        logger.warning("Invalid saved controller bindings; using defaults")
+    except FileNotFoundError:
+      pass
+    except (OSError, ValueError, UnicodeError) as exc:
+      logger.warning("Could not load key settings from %s: %s", self.settings_path, exc)
+
+  def _save_settings(self):
+    if self.settings_path is None:
+      return
+    try:
+      self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+      temporary = self.settings_path.with_suffix(".tmp")
+      temporary.write_text(json.dumps({
+          "keyboard": self._saved_keyboard,
+          "controller": self._saved_controller,
+      }, indent=2), encoding="utf-8")
+      temporary.replace(self.settings_path)
+    except OSError as exc:
+      logger.warning("Could not save key settings to %s: %s", self.settings_path, exc)
+
+  def apply_first_player_device(self, device_id):
+    """Restore the saved 1P profile when an input device is assigned."""
+    if device_id in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
+      self.keyboard_skill_keys = self._saved_keyboard.copy()
+    if device_id is not None and device_id not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
+      self.controller_skill_bindings[device_id] = self._saved_controller.copy()
 
   def enter(self):
     self.keyboard_selection = 0
@@ -38,6 +100,9 @@ class KeyConfig:
           self.keyboard_skill_keys[other] = old_key
         self.keyboard_skill_keys[self.keyboard_selection] = key
         self.keyboard_waiting = False
+        if player_index == 0:
+          self._saved_keyboard = self.keyboard_skill_keys.copy()
+          self._save_settings()
     elif key in (pygame.K_UP, pygame.K_w):
       self.keyboard_selection = max(0, self.keyboard_selection - 1)
       self.controller_selections[player_index] = self.keyboard_selection
@@ -74,6 +139,9 @@ class KeyConfig:
           bindings[other] = old_binding
         bindings[action_index] = pressed
         self.controller_waiting[player_index] = False
+        if player_index == 0:
+          self._saved_controller = bindings.copy()
+          self._save_settings()
     elif data["confirm_edge"] and self.controller_selections[player_index] == 4:
       return "back"
     elif data["confirm_edge"]:

@@ -162,6 +162,10 @@ def _handle_online_packet(app_state, packet, use_jp: bool) -> None:
         if app_state.state != "setup":
           app_state.setup_player, app_state.setup_slot = 0, 0
           app_state.setup_slots = [0, 0]
+          app_state.setup_modes = ["top", "top"]
+          app_state.setup_grid = [0, 0]
+          app_state.setup_picks = [[], []]
+          app_state.setup_error_until = [0.0, 0.0]
           app_state.setup_ready = [False, False]
         app_state.state = "setup"
       else:

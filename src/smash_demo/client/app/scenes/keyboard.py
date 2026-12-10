@@ -18,6 +18,7 @@ from smash_demo.client.app.state import (
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
     _cycle_character,
+    reset_setup_navigation, setup_move, setup_confirm, setup_back,
     _ensure_key_config,
     _publish_pause_key_config,
     _toggle_online_pause,
@@ -151,6 +152,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.doubles_cpu_teams = [random.sample(CHARACTERS, 3) for _ in range(4)]
       app_state.setup_player, app_state.setup_slot = 0, 0
       app_state.setup_slots = [0, 0]
+      reset_setup_navigation(app_state)
       app_state.setup_ready = [False, False]
       app_state.state = "setup"
   elif st == "room_menu":
@@ -240,7 +242,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         1
         if not app_state.online_mode
         and not app_state.p2_is_cpu
-        and key in (pygame_mod.K_i, pygame_mod.K_k, pygame_mod.K_j, pygame_mod.K_l, pygame_mod.K_7)
+        and key in (pygame_mod.K_i, pygame_mod.K_k, pygame_mod.K_j, pygame_mod.K_l, pygame_mod.K_7, pygame_mod.K_BACKSPACE)
         else app_state.setup_player
     )
     if (
@@ -255,35 +257,34 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       if keyboard_slots:
         key_player = keyboard_slots[0]
     if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_i):
-      app_state.setup_ready[key_player] = False
-      app_state.setup_slots[key_player] = max(0, app_state.setup_slots[key_player] - 1)
+      setup_move(app_state, key_player, vertical=-1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s, pygame_mod.K_k):
-      app_state.setup_ready[key_player] = False
-      app_state.setup_slots[key_player] = min(2, app_state.setup_slots[key_player] + 1)
+      setup_move(app_state, key_player, vertical=1)
     elif key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_j):
-      app_state.setup_ready[key_player] = False
-      _cycle_character(app_state, key_player, app_state.setup_slots[key_player], -1)
+      setup_move(app_state, key_player, horizontal=-1)
     elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_l):
-      app_state.setup_ready[key_player] = False
-      _cycle_character(app_state, key_player, app_state.setup_slots[key_player], 1)
+      setup_move(app_state, key_player, horizontal=1)
+    elif key in (pygame_mod.K_ESCAPE, pygame_mod.K_BACKSPACE):
+      if not setup_back(app_state, key_player):
+        if app_state.online_client is not None:
+          app_state.lobby_leave_confirm = True
+          app_state.lobby_leave_selection = 1
+        else:
+          back_one_step(app_state, assets, pygame_mod)
     elif key == pygame_mod.K_TAB and not app_state.online_mode and not app_state.p2_is_cpu:
       app_state.setup_player = 1 - app_state.setup_player
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
-      app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
-      if app_state.setup_ready[key_player] and app_state.online_mode:
-        submit_online_team(app_state)
-      elif app_state.setup_ready[key_player] and (
-          app_state.p2_is_cpu or all(app_state.setup_ready)
-      ):
-        create_match_entities(pygame_mod, app_state, assets)
-        app_state.winner = None
-        app_state.show_help_in_game = False
-        app_state.state = "playing"
-      elif app_state.setup_ready[key_player] and key in (
-          pygame_mod.K_RETURN,
-          pygame_mod.K_SPACE,
-      ):
-        app_state.setup_player = 1 - key_player
+      if setup_confirm(app_state, key_player):
+        app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
+        if app_state.setup_ready[key_player] and app_state.online_mode:
+          submit_online_team(app_state)
+        elif app_state.setup_ready[key_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):
+          create_match_entities(pygame_mod, app_state, assets)
+          app_state.winner = None
+          app_state.show_help_in_game = False
+          app_state.state = "playing"
+        elif app_state.setup_ready[key_player] and key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE):
+          app_state.setup_player = 1 - key_player
     app_state.setup_slot = app_state.setup_slots[app_state.setup_player]
   elif st == "options":
     if key in (pygame_mod.K_UP, pygame_mod.K_w):
