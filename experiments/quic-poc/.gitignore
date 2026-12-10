@@ -25,3 +25,16 @@ client-unity/Builds/
 client-unity/Logs/
 client-unity/UserSettings/
 client-unity/.vs/
+
+# .NET build artifacts
+client-dotnet/**/bin/
+client-dotnet/**/obj/
+
+# Local build logs
+client-dotnet/build-log.txt
+# .NET build artifacts
+client-dotnet/**/bin/
+client-dotnet/**/obj/
+
+# Local build logs
+client-dotnet/build-log.txt
