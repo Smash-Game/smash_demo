@@ -41,8 +41,20 @@ class SmashQuicProtocol(QuicConnectionProtocol):
 
         elif isinstance(event, DatagramFrameReceived):
             logging.info(
-                "[DATAGRAM RECEIVED] length=%d",
+                "[DATAGRAM RECEIVED] length=%d | data=%r",
                 len(event.data),
+                event.data,
+            )
+
+            response = b"Hello from Smash Server"
+
+            self._quic.send_datagram_frame(response)
+            self.transmit()
+
+            logging.info(
+                "[DATAGRAM SENT] length=%d | data=%r",
+                len(response),
+                response,
             )
 
         elif isinstance(event, StreamDataReceived):

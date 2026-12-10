@@ -16,6 +16,8 @@ internal static unsafe class Program
     private static QUIC_API_TABLE* ApiTable;
     private static QUIC_HANDLE* StreamHandle;
 
+    private static QUIC_HANDLE* ConnectionHandle;
+
     private static readonly ManualResetEventSlim ConnectionConnected = new(false);
     private static readonly ManualResetEventSlim ConnectionShutdownComplete = new(false);
 
@@ -30,6 +32,20 @@ internal static unsafe class Program
     private static readonly ManualResetEventSlim StreamPeerFinReceived = new(false);
 
     private static readonly StringBuilder StreamReceivedText = new();
+
+    private static readonly ManualResetEventSlim DatagramSendEnabled =
+    new(false);
+
+    private static readonly ManualResetEventSlim DatagramReceived =
+        new(false);
+
+    private static int DatagramSendEnabledFlag;
+    private static int DatagramMaxSendLength;
+    private static string? DatagramReceivedText;
+
+    // DatagramSendに渡すバッファ。
+    // 接続終了まで保持する。
+    private static IntPtr DatagramSendAllocation = IntPtr.Zero;
 
     private static int Main()
     {
@@ -77,13 +93,20 @@ internal static unsafe class Program
                 Buffer = alpnBytes
             };
 
+            QUIC_SETTINGS settings = default;
+
+            settings.DatagramReceiveEnabled = 1;
+            settings.IsSet.DatagramReceiveEnabled = 1;
+
+            Console.WriteLine("[INFO] QUIC DATAGRAM receive enabled in settings.");
+
             // 4. Configuration
             status = ApiTable->ConfigurationOpen(
                 registration,
                 &alpn,
                 1,
-                null,
-                0,
+                &settings,
+                (uint)sizeof(QUIC_SETTINGS),
                 null,
                 &configuration
             );
@@ -114,6 +137,8 @@ internal static unsafe class Program
                 null,
                 &connection
             );
+
+            ConnectionHandle = connection;
 
             CheckStatus(status, "ConnectionOpen");
             Console.WriteLine("[OK] Connection opened.");
@@ -308,6 +333,58 @@ internal static unsafe class Program
             Console.WriteLine();
             Console.WriteLine("[SUCCESS] QUIC Bidirectional Stream test passed.");
 
+            // 16. Wait for DATAGRAM send availability
+            Console.WriteLine();
+            Console.WriteLine("[INFO] Waiting for DATAGRAM send availability...");
+
+            if (!DatagramSendEnabled.Wait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException(
+                    "DATAGRAM sending did not become available."
+                );
+            }
+
+            Console.WriteLine(
+                $"[OK] DATAGRAM sending enabled. " +
+                $"MaxSendLength={DatagramMaxSendLength}"
+            );
+
+            // 17. Send DATAGRAM
+            string datagramMessage = "Hello from Smash Client";
+            byte[] datagramPayload =
+                Encoding.UTF8.GetBytes(datagramMessage);
+
+            Console.WriteLine($"[DATAGRAM SEND] {datagramMessage}");
+
+            SendDatagram(datagramPayload);
+
+            Console.WriteLine("[OK] DATAGRAM submitted.");
+
+            // 18. Wait for server DATAGRAM response
+            Console.WriteLine("[INFO] Waiting for DATAGRAM response...");
+
+            if (!DatagramReceived.Wait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException(
+                    "DATAGRAM response timed out."
+                );
+            }
+
+            Console.WriteLine(
+                $"[INFO] DATAGRAM response: {DatagramReceivedText}"
+            );
+
+            if (DatagramReceivedText != "Hello from Smash Server")
+            {
+                throw new InvalidOperationException(
+                    $"Unexpected DATAGRAM response: {DatagramReceivedText}"
+                );
+            }
+
+            Console.WriteLine("[OK] DATAGRAM response verified.");
+            Console.WriteLine();
+            Console.WriteLine("[SUCCESS] QUIC DATAGRAM test passed.");
+
             return 0;
         }
         catch (Exception exception)
@@ -397,6 +474,16 @@ internal static unsafe class Program
                     ApiTable = null;
                     Console.WriteLine("[OK] MsQuic API closed.");
                 }
+
+                if (DatagramSendAllocation != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(DatagramSendAllocation);
+                    DatagramSendAllocation = IntPtr.Zero;
+
+                    Console.WriteLine("[OK] DATAGRAM send buffer released.");
+                }
+
+                ConnectionHandle = null;
             }
             else
             {
@@ -465,6 +552,80 @@ internal static unsafe class Program
         finally
         {
             // Free only if StreamSend did not accept the buffer.
+            if (allocation != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(allocation);
+            }
+        }
+    }
+
+    private static void SendDatagram(byte[] payload)
+    {
+        if (ApiTable == null)
+        {
+            throw new InvalidOperationException(
+                "MsQuic API is not available."
+            );
+        }
+
+        if (Volatile.Read(ref DatagramSendEnabledFlag) == 0)
+        {
+            throw new InvalidOperationException(
+                "QUIC DATAGRAM sending is not enabled."
+            );
+        }
+
+        int maxSendLength = Volatile.Read(
+            ref DatagramMaxSendLength
+        );
+
+        if (payload.Length > maxSendLength)
+        {
+            throw new InvalidOperationException(
+                $"DATAGRAM is too large. Payload={payload.Length}, Max={maxSendLength}"
+            );
+        }
+
+        int allocationSize = sizeof(QUIC_BUFFER) + payload.Length;
+
+        IntPtr allocation = Marshal.AllocHGlobal(allocationSize);
+
+        try
+        {
+            QUIC_BUFFER* buffer = (QUIC_BUFFER*)allocation;
+
+            byte* payloadPointer =
+                (byte*)allocation + sizeof(QUIC_BUFFER);
+
+            buffer->Length = (uint)payload.Length;
+            buffer->Buffer = payloadPointer;
+
+            fixed (byte* source = payload)
+            {
+                Buffer.MemoryCopy(
+                    source,
+                    payloadPointer,
+                    payload.Length,
+                    payload.Length
+                );
+            }
+
+            int status = ApiTable->DatagramSend(
+                // connectionは後述のフィールドから参照する
+                ConnectionHandle,
+                buffer,
+                1,
+                QUIC_SEND_FLAGS.NONE,
+                null
+            );
+
+            CheckPendingOrSuccess(status, "DatagramSend");
+
+            DatagramSendAllocation = allocation;
+            allocation = IntPtr.Zero;
+        }
+        finally
+        {
             if (allocation != IntPtr.Zero)
             {
                 Marshal.FreeHGlobal(allocation);
@@ -548,6 +709,65 @@ internal static unsafe class Program
                 Console.WriteLine("[EVENT] SHUTDOWN_COMPLETE");
                 ConnectionShutdownComplete.Set();
                 break;
+
+            case QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_STATE_CHANGED:
+            {
+                var datagramState =
+                    connectionEvent->DATAGRAM_STATE_CHANGED;
+
+                Volatile.Write(
+                    ref DatagramSendEnabledFlag,
+                    datagramState.SendEnabled != 0 ? 1 : 0
+                );
+
+                Volatile.Write(
+                    ref DatagramMaxSendLength,
+                    datagramState.MaxSendLength
+                );
+
+                Console.WriteLine(
+                    $"[EVENT] DATAGRAM_STATE_CHANGED | " +
+                    $"SendEnabled={datagramState.SendEnabled} | " +
+                    $"MaxSendLength={datagramState.MaxSendLength}"
+                );
+
+                if (datagramState.SendEnabled != 0)
+                {
+                    DatagramSendEnabled.Set();
+                }
+
+                break;
+            }
+
+            case QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_RECEIVED:
+            {
+                var datagram = connectionEvent->DATAGRAM_RECEIVED;
+                QUIC_BUFFER* buffer = datagram.Buffer;
+
+                if (buffer != null)
+                {
+                    byte[] receivedBytes = new byte[buffer->Length];
+
+                    Marshal.Copy(
+                        (IntPtr)buffer->Buffer,
+                        receivedBytes,
+                        0,
+                        receivedBytes.Length
+                    );
+
+                    DatagramReceivedText =
+                        Encoding.UTF8.GetString(receivedBytes);
+
+                    Console.WriteLine(
+                        $"[DATAGRAM RECEIVED] {DatagramReceivedText} " +
+                        $"| Length={receivedBytes.Length}"
+                    );
+
+                    DatagramReceived.Set();
+                }
+
+                break;
+            }
         }
 
         return 0;
