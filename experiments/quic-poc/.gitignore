@@ -38,3 +38,10 @@ client-dotnet/**/obj/
 
 # Local build logs
 client-dotnet/build-log.txt
+
+# Python QUIC server
+server-python/.venv/
+server-python/__pycache__/
+
+# Local TLS certificates and private keys
+server-python/certs/
