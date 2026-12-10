@@ -38,6 +38,7 @@
 │  │  │     └─ controller.py         # コントローラーイベント処理
 │  │  ├─ input/
 │  │  │  ├─ controller.py
+│  │  │  ├─ sdl_controller.py        # Windowsでpygame._sdl2を使えない場合のSDL入力
 │  │  │  ├─ key_config.py
 │  │  │  ├─ local_input.py
 │  │  │  └─ text_input.py

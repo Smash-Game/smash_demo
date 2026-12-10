@@ -5,15 +5,17 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from smash_demo.client.presentation.effects import (
-    HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks, draw_haste_ball_energy,
-    draw_smash_lightning, draw_spark_burst, draw_spin_wake,
+    HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
+    draw_haste_ball_energy, draw_slime_aura, draw_slime_player, draw_slime_surface,
+    draw_smash_lightning, draw_spark_burst, draw_spin_wake, draw_environment_reflections,
+    environment_light_sources, ball_reflection_sources, gem_light_color, NEUTRAL_GEM_LIGHT, GemActivityTracker,
     impact_style,
 )
 from smash_demo.client.presentation.hud_renderer import (
     _draw_smash_card, gauge_effect_colors, smash_charge_progress,
 )
 from smash_demo.client.presentation.field_renderer import (
-    _draw_haste_effects, draw_power_ball_effect, draw_special_effect,
+    _draw_castles, _draw_haste_effects, draw_power_ball_effect, draw_special_effect,
 )
 from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSE_DURATION, HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
@@ -24,6 +26,300 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_ball_receives_player_and_external_lights_without_its_own_light(self):
+    from smash_demo.client.presentation.theme import SKILL_COLORS
+    player = SimpleNamespace(pid=1, is_broken=False, core_radius=15,
+                             fixed_team=("Speed", "Giant", "Power"))
+    ball_light = (100, 100, 32, (245, 247, 255), 0.18)
+    blast_light = (200, 100, 30, (255, 160, 65), 0.8)
+    quiet = ball_reflection_sources([ball_light, blast_light], [player], [(40, 60)], {1: 0})
+    active = ball_reflection_sources([ball_light, blast_light], [player], [(40, 60)], {1: 1})
+    self.assertNotIn(ball_light, quiet)
+    self.assertEqual(quiet[0], blast_light)
+    self.assertEqual(quiet[1][:4], (40, 60, 15, SKILL_COLORS["Power"]))
+    self.assertGreater(active[1][4], quiet[1][4])
+    player.is_broken = True
+    self.assertEqual(ball_reflection_sources([ball_light], [player], [(40, 60)], {}), [])
+
+  def test_castles_use_main_skill_colors_and_doubles_seats(self):
+    from smash_demo.client.presentation.theme import SKILL_COLORS
+    pygame, screen = MagicMock(), MagicMock()
+    geom = SimpleNamespace(field_left=20, field_right=820, field_top=30, field_height=101)
+    def player(skill):
+      return SimpleNamespace(fixed_team=("sub1", "sub2", skill))
+    state = SimpleNamespace(p1=player("Power"), p2=player("Haste"),
+                            extra_players=[player("Speed"), player("Giant")],
+                            doubles_mode=True, online_mode=False)
+    _draw_castles(pygame, screen, geom, state)
+    calls = pygame.draw.rect.call_args_list
+    self.assertEqual([call.args[1] for call in calls], [
+        SKILL_COLORS["Power"], SKILL_COLORS["Speed"],
+        SKILL_COLORS["Haste"], SKILL_COLORS["Giant"]])
+    self.assertEqual([call.args[2] for call in calls], [
+        (2, 30, 18, 50), (2, 80, 18, 51),
+        (820, 30, 18, 50), (820, 80, 18, 51)])
+    pygame.draw.rect.reset_mock()
+    state.doubles_mode = False
+    state.p1.fixed_team = None
+    _draw_castles(pygame, screen, geom, state)
+    self.assertEqual([call.args[1] for call in pygame.draw.rect.call_args_list],
+                     [NEUTRAL_GEM_LIGHT, SKILL_COLORS["Haste"]])
+
+  def test_sub_skill_adds_a_brief_light_but_main_skill_does_not(self):
+    from smash_demo.client.presentation.theme import SKILL_COLORS
+    player = SimpleNamespace(pid=1, is_broken=False, fixed_team=("Power", "Speed", "Giant"),
+                             radius=26, slot_cooldowns=[0, 0, 0], basic_uses=[3, 3])
+    tracker = GemActivityTracker()
+    tracker.update([player], 0)
+    player.slot_cooldowns[2] = 5
+    tracker.update([player], 0.1)
+    self.assertEqual(tracker.sub_light_sources([player], [(100, 100)], 0.1), [])
+    player.slot_cooldowns[:2] = [1, 1]
+    player.basic_uses[0] -= 1
+    tracker.update([player], 1)
+    light = tracker.sub_light_sources([player], [(100, 100)], 1)[0]
+    self.assertEqual(light[3], SKILL_COLORS["Power"])
+    self.assertLess(tracker.sub_light_sources([player], [(100, 100)], 1.3)[0][4], light[4])
+    self.assertEqual(tracker.sub_light_sources([player], [(100, 100)], 1.7), [])
+    player.slot_cooldowns[:2] = [0, 0]
+    tracker.update([player], 2)
+    player.slot_cooldowns[:2] = [1, 1]
+    tracker.update([player], 3)
+    self.assertEqual(tracker.sub_light_sources([player], [(100, 100)], 3)[0][3], SKILL_COLORS["Speed"])
+
+  def test_gem_activity_flashes_on_skill_and_smash_then_fades(self):
+    player = SimpleNamespace(pid=1, is_broken=False, skill_cooldown=0,
+                             slot_cooldowns=[0, 0, 0], sp=50, drinker_bottles=3)
+    tracker = GemActivityTracker()
+    self.assertEqual(tracker.update([player], 0)[1], 0)
+    player.slot_cooldowns[2] = 5
+    self.assertEqual(tracker.update([player], 1)[1], 1)
+    player.slot_cooldowns[2] = 4.8
+    self.assertLess(tracker.update([player], 1.3)[1], 1)
+    self.assertEqual(tracker.update([player], 1.8)[1], 0)
+    player.sp = 0
+    self.assertEqual(tracker.update([player], 2)[1], 1)
+    player.is_broken = True
+    self.assertEqual(tracker.update([player], 2.1)[1], 0)
+
+  def test_gem_activity_sustains_for_buffs_and_tracks_bottle_use(self):
+    player = SimpleNamespace(pid=1, is_broken=False, power_timer=2,
+                             slot_cooldowns=[0, 0, 0], drinker_bottles=3)
+    tracker = GemActivityTracker()
+    self.assertAlmostEqual(tracker.update([player], 0)[1], 0.45)
+    player.power_timer = 0
+    player.drinker_bottles = 2
+    self.assertEqual(tracker.update([player], 1)[1], 1)
+
+  def test_orb_internal_light_expands_when_skill_activates(self):
+    from smash_demo.client.presentation.effects import _orb_pixels
+    color = (255, 85, 85)
+    quiet = _orb_pixels(color, True, 64, 0)
+    active = _orb_pixels(color, True, 64, 1)
+    offset = (38 * 64 + 44) * 4
+    self.assertGreater(active[offset], quiet[offset])
+    self.assertEqual(quiet[3], active[3])
+
+  def test_gem_light_follows_main_skill_not_player_number(self):
+    from smash_demo.client.presentation.theme import SKILL_COLORS
+    left = SimpleNamespace(pid=1, color=(70, 150, 255), fixed_team=("Speed", "Giant", "Power"))
+    right = SimpleNamespace(pid=2, color=(255, 85, 85), fixed_team=("Giant", "Speed", "Power"))
+    self.assertEqual(gem_light_color(left), SKILL_COLORS["Power"])
+    self.assertEqual(gem_light_color(left), gem_light_color(right))
+    right.fixed_team = ("Power", "Speed", "Haste")
+    self.assertEqual(gem_light_color(right), SKILL_COLORS["Haste"])
+    right.fixed_team = None
+    self.assertEqual(gem_light_color(right), NEUTRAL_GEM_LIGHT)
+
+  def test_environment_light_uses_ball_state_and_active_skill(self):
+    ball = SimpleNamespace(x=200, y=80, radius=20, is_smashed=False,
+                           haste_strength=lambda: 0, booom_owner=None, booom_blast=None)
+    player = SimpleNamespace(pid=1, fixed_team=(None, None, "Power"), is_broken=False,
+                             radius=26, power_timer=1, basic_power_timer=0)
+    sources = environment_light_sources(ball, [player])
+    self.assertEqual(sources[0][3], (255, 140, 55))
+    self.assertEqual(len(sources), 1)
+    ball.is_smashed = True
+    ball.booom_blast = (100, 120, 40, 0.2)
+    self.assertEqual(environment_light_sources(ball, [player])[0][3], (190, 105, 245))
+    self.assertEqual(len(environment_light_sources(ball, [player])), 2)
+    player.is_broken = True
+    self.assertEqual(len(environment_light_sources(ball, [player])), 2)
+
+  def test_light_sources_respond_to_normal_ball_smash_and_skill_effects(self):
+    ball = SimpleNamespace(x=100, y=100, radius=20, is_smashed=False,
+                           haste_strength=lambda: 0, booom_owner=None, booom_blast=None)
+    player = SimpleNamespace(pid=1, fixed_team=None, is_broken=False,
+                             radius=26, power_timer=0, basic_power_timer=0)
+    normal = environment_light_sources(ball, [player])
+    ball.is_smashed = True
+    smashed = environment_light_sources(ball, [player])
+    self.assertGreater(smashed[0][4], normal[0][4])
+    player.speed_timer = 2
+    player.haste_slash = (70, 80, 0.3, False)
+    active = environment_light_sources(ball, [player])
+    self.assertEqual(len(active), 2)
+    self.assertEqual(active[1][:2], (70, 80))
+    player.speed_timer = 0.05
+    self.assertEqual(environment_light_sources(ball, [player]), active)
+
+  def test_surface_light_falls_off_and_tracks_strongest_source(self):
+    from smash_demo.client.presentation.effects import _received_light
+    sources = [(0, 0, 10, (255, 60, 40), 0.8),
+               (200, 0, 10, (100, 80, 255), 1.0)]
+    color, near = _received_light((0, 0), sources)
+    self.assertEqual(color, (255, 60, 40))
+    self.assertGreater(near, _received_light((75, 0), sources)[1])
+    self.assertEqual(_received_light((600, 0), sources)[1], 0)
+
+  def test_environment_reflection_fades_with_distance_and_tracks_direction(self):
+    pygame, screen = MagicMock(), MagicMock()
+    player = SimpleNamespace(radius=26, is_broken=False)
+    with patch("smash_demo.client.presentation.effects._environment_reflection") as texture:
+      source = (80, 0, 10, (255, 100, 50), 0.8)
+      draw_environment_reflections(pygame, screen, player, (0, 0), [source])
+      rotated = pygame.transform.rotate.return_value
+      near_alpha = rotated.set_alpha.call_args.args[0]
+      self.assertEqual(pygame.transform.rotate.call_args.args[1], 0)
+      draw_environment_reflections(pygame, screen, player, (0, 0), [(0, 120, 10, source[3], 0.8)])
+      self.assertLess(rotated.set_alpha.call_args.args[0], near_alpha)
+      self.assertEqual(pygame.transform.rotate.call_args.args[1], -90)
+      texture.reset_mock()
+      draw_environment_reflections(pygame, screen, player, (0, 0), [(500, 0, 10, source[3], 0.8)])
+      texture.assert_not_called()
+      player.is_broken = True
+      draw_environment_reflections(pygame, screen, player, (0, 0), [source])
+      texture.assert_not_called()
+
+  def test_slime_aura_retains_actual_radius_and_animates_with_time(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    screen = MagicMock()
+    player = SimpleNamespace(radius=26, color=(70, 150, 255), is_broken=False, pid=1)
+    draw_slime_aura(pygame, screen, player, (200, 250), 0.0)
+    self.assertEqual(pygame.transform.smoothscale.call_args.args[1], (54, 54))
+    self.assertEqual(pygame.draw.circle.call_args_list[0].args[3], 26)
+    draw_slime_surface(pygame, screen, player, (200, 250), 0.0)
+    early_bubble = pygame.draw.circle.call_args_list[2].args[2]
+    self.assertEqual(screen.blit.call_count, 2)
+    pygame.draw.circle.reset_mock()
+    draw_slime_surface(pygame, screen, player, (200, 250), 1.0)
+    self.assertNotEqual(early_bubble, pygame.draw.circle.call_args_list[1].args[2])
+
+  def test_slime_surface_is_drawn_over_the_gem(self):
+    with patch("smash_demo.client.presentation.effects.draw_gem_spill") as spill, \
+         patch("smash_demo.client.presentation.effects.draw_slime_aura") as body, \
+         patch("smash_demo.client.presentation.effects.draw_gem_light") as light, \
+         patch("smash_demo.client.presentation.effects.draw_gem_core") as core, \
+         patch("smash_demo.client.presentation.effects.draw_slime_surface") as surface:
+      calls = MagicMock()
+      calls.attach_mock(spill, "spill")
+      calls.attach_mock(body, "body")
+      calls.attach_mock(light, "light")
+      calls.attach_mock(core, "core")
+      calls.attach_mock(surface, "surface")
+      draw_slime_player(None, None, SimpleNamespace(img=True, is_broken=True), (100, 100), 1.0)
+    self.assertEqual([call[0] for call in calls.mock_calls], ["spill", "body", "light", "core", "surface"])
+
+  def test_gem_light_is_bounded_by_aura_and_disabled_during_break(self):
+    pygame = MagicMock()
+    screen = MagicMock()
+    player = SimpleNamespace(radius=26, core_radius=15, color=(70, 150, 255),
+                             is_broken=False, pid=1)
+    with patch("smash_demo.client.presentation.effects._gem_halo") as halo, \
+         patch("smash_demo.client.presentation.effects._scattered_light") as scattered:
+      draw_gem_light(pygame, screen, player, (200, 250), 0.0)
+      self.assertLess(halo.call_args.args[1], player.radius)
+      self.assertEqual(scattered.call_args.args[1:3], (26, 15))
+      scattered.return_value.set_alpha.assert_called_once_with(round(105 + 9 * math.sin(1)))
+      player.radius = 78
+      draw_gem_light(pygame, screen, player, (200, 250), 0.0)
+      self.assertEqual(halo.call_args.args[1], 26)
+      self.assertEqual(scattered.call_args.args[1:3], (78, 15))
+      player.is_broken = True
+      halo.reset_mock()
+      scattered.reset_mock()
+      draw_gem_light(pygame, screen, player, (200, 250), 0.0)
+      halo.assert_not_called()
+      scattered.assert_not_called()
+
+  def test_gem_halo_fades_from_center_to_edge(self):
+    from smash_demo.client.presentation.effects import _gem_halo
+    pygame = MagicMock()
+    _gem_halo.cache_clear()
+    self.addCleanup(_gem_halo.cache_clear)
+    _gem_halo(pygame, 25, (70, 150, 255), 8)
+    pixels = pygame.image.frombuffer.call_args.args[0]
+    def alpha(x, y):
+      return pixels[(y * 96 + x) * 4 + 3]
+    self.assertGreater(alpha(48, 48), alpha(72, 48))
+    self.assertGreater(alpha(72, 48), alpha(94, 48))
+    self.assertEqual(alpha(0, 0), 0)
+
+  def test_slime_texture_is_reproducible_and_transparent(self):
+    from smash_demo.client.presentation.effects import _slime_pixels
+    matter = _slime_pixels(32)
+    self.assertEqual(matter, _slime_pixels(32))
+    self.assertEqual(matter[3], 0)
+    center = (16 * 32 + 16) * 4
+    self.assertEqual(matter[center], matter[center + 1])
+    self.assertEqual(matter[center + 1], matter[center + 2])
+    self.assertLess(matter[center], 32)
+    center_alpha = matter[center + 3]
+    self.assertGreater(center_alpha, 0)
+    self.assertLess(center_alpha, 128)
+
+  def test_scattered_light_uses_core_color_and_falls_off_with_distance(self):
+    from smash_demo.client.presentation.effects import _scattered_light_pixels
+    blue = _scattered_light_pixels((70, 150, 255), 0.58, 96)
+    red = _scattered_light_pixels((255, 85, 85), 0.58, 96)
+    giant = _scattered_light_pixels((70, 150, 255), 0.19, 96)
+    center = (48 * 96 + 48) * 4
+    outer = (48 * 96 + 82) * 4
+    self.assertGreater(blue[center + 2], blue[center])
+    self.assertGreater(red[center], red[center + 2])
+    self.assertGreater(blue[center + 3], blue[outer + 3])
+    self.assertGreater(blue[outer + 3], giant[outer + 3])
+
+  def test_orb_is_round_and_brighter_when_active(self):
+    from smash_demo.client.presentation.effects import _orb_pixels
+    blue = _orb_pixels((70, 150, 255), True, 32)
+    broken = _orb_pixels((70, 150, 255), False, 32)
+    self.assertEqual(blue[3], 0)
+    center = (16 * 32 + 16) * 4
+    self.assertGreater(blue[center + 3], 180)
+    self.assertLess(blue[center + 3], 240)
+    self.assertGreater(sum(blue[center:center + 3]), sum(broken[center:center + 3]))
+
+  def test_giant_changes_aura_radius_without_enlarging_the_gem(self):
+    pygame = MagicMock()
+    player = SimpleNamespace(core_radius=15, radius=26, color=(70, 150, 255),
+                             is_broken=False, pid=1, img=None)
+    with patch("smash_demo.client.presentation.effects._gem_body") as gem:
+      draw_gem_core(pygame, MagicMock(), player, (200, 250), 0.0)
+      player.radius = 78
+      draw_gem_core(pygame, MagicMock(), player, (200, 250), 0.0)
+    self.assertEqual([call.args[1] for call in gem.call_args_list], [15, 15])
+
+  def test_gem_core_preserves_images_and_marks_break_state(self):
+    pygame = MagicMock()
+    screen = MagicMock()
+    player = SimpleNamespace(core_radius=15, color=(70, 150, 255),
+                             is_broken=False, pid=1, img=None)
+    draw_gem_core(pygame, screen, player, (200, 250), 0.0)
+    pygame.image.frombuffer.assert_called_once()
+    pygame.draw.circle.assert_not_called()
+    player.is_broken = True
+    pygame.draw.circle.reset_mock()
+    draw_gem_core(pygame, screen, player, (200, 250), 0.0)
+    pygame.draw.circle.assert_not_called()
+    player.img = MagicMock()
+    pygame.draw.polygon.reset_mock()
+    screen.reset_mock()
+    draw_gem_core(pygame, screen, player, (200, 250), 0.0)
+    screen.blit.assert_called_once()
+    pygame.draw.polygon.assert_not_called()
+
   def test_ball_flames_last_for_buff_and_scale_with_strength(self):
     pygame = MagicMock()
     pygame.SRCALPHA = 1

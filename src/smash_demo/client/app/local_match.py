@@ -55,7 +55,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   winner_pid = determine_winner(app_state.p1, app_state.p2)
   if winner_pid is not None:
     if app_state.doubles_mode:
-      app_state.winner = "RED TEAM WIN!" if winner_pid == 2 else "BLUE TEAM WIN!"
+      app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
     elif winner_pid == 2 and app_state.p2.is_cpu:
       app_state.winner = "2P (CPU) WIN!"
     else:

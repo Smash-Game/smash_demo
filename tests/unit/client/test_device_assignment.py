@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from smash_demo.client.app.local_match import step_local_match
+from smash_demo.client.app.state import ClientAppState
 from smash_demo.client.app.scenes.keyboard import handle_keydown
 from smash_demo.client.app.scenes.controller import handle_controller_inputs
 from smash_demo.client.input.key_config import KeyConfig
@@ -120,8 +121,7 @@ class DeviceAssignmentTests(unittest.TestCase):
         p1 = SimpleNamespace(x=100, y=100, update=Mock())
         p2 = SimpleNamespace(x=200, y=100, update=Mock())
         ball = SimpleNamespace(update=Mock())
-        state = SimpleNamespace(match_elapsed=0.0, doubles_mode=False,
-                                p1=p1, p2=p2, ball=ball)
+        state = ClientAppState(p1=p1, p2=p2, ball=ball)
         with patch("smash_demo.client.app.local_match.determine_winner", return_value=None):
           step_local_match(state, pygame, 0.01, [(0.0, 1.0), (0.0, 0.0)],
                            (200, 200), controllers)

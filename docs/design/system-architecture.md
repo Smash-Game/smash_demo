@@ -57,6 +57,8 @@ Server UDP ──> Server App ──> Room / Match / Snapshot
 
 1Pのキーボードとコントローラーのスキル割当はクライアント側の `.local/key_bindings.json` に別々に保存する。コントローラーの一時的な接続IDではなく1P用の設定として復元し、2Pの変更は保存しない。このファイルはGit管理対象外であり、オンラインのポーズ中の設定表示に伴う既存の通信とは区別する。
 
+Windowsで `pygame._sdl2` を読み込めない場合は、pygameに付属するSDLのGameController APIを直接使い、同じコントローラー割り当てと入力処理を維持する。
+
 1. `client/app/runner.py` がpygameと画面ループを起動する。
 2. `client/input/` と `client/app/scenes/` が入力を画面操作へ変換し、`client/app/match_factory.py` が試合用エンティティを生成する。
 3. `client/app/local_match.py` がローカル試合のPlayer、Ball、CPUを進行させ、`client/app/online_session.py` がオンライン試合を進行させる。

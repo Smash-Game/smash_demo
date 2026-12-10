@@ -5,7 +5,6 @@ from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.net import SNAPSHOT_TICK_RATE
 from smash_demo.client.presentation.theme import (
     BLACK,
-    BLUE,
     CYAN,
     DARK_GRAY,
     GRAY,
@@ -254,7 +253,7 @@ def _draw_drinker_mugs(pygame_mod, screen, x, y, count):
 def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, assets) -> None:
   bar_w = 260
   bx = base_x - bar_w if align_right else base_x
-  accent = BLUE if p.side == 1 else RED
+  accent = GRAY
   is_doubles_hud = (
       app_state.doubles_mode and app_state.online_client is None
       and len(app_state.extra_players) == 2
@@ -287,7 +286,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   if hp_effect:
     _draw_gauge_glint(pygame_mod, screen, (bx, 18, bar_w, 22), hp_effect, now)
   label = (
-      ("BLUE" if p.side == 1 else "RED")
+      ("LEFT TEAM" if p.side == 1 else "RIGHT TEAM")
       if is_doubles_hud
       else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
   )

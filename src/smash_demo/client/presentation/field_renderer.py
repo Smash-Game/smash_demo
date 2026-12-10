@@ -3,10 +3,11 @@ import math
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
-    HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks,
+    GemActivityTracker, HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
-    draw_impact_energy, draw_player_energy, draw_spark_burst,
-    draw_smash_lightning, draw_spin_wake,
+    draw_impact_energy, draw_player_energy, draw_slime_ball, draw_slime_player, draw_spark_burst,
+    draw_smash_lightning, draw_spin_wake, environment_light_sources, ball_reflection_sources,
+    gem_light_color,
 )
 from smash_demo.client.presentation.hud_renderer import (
     doubles_player_label,
@@ -14,7 +15,6 @@ from smash_demo.client.presentation.hud_renderer import (
 )
 from smash_demo.client.presentation.theme import (
     BLACK,
-    BLUE,
     CYAN,
     DARK_GRAY,
     GRAY,
@@ -96,7 +96,7 @@ def _draw_power_flames(pygame_mod, effect, margin, radius, scale, strength, elap
 def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   strength = POWER_ATK_BONUS / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
   _draw_power_flames(pygame_mod, effect, margin, player.radius, player.scale, strength,
-                     elapsed, rising=True)
+                     elapsed, rising=True, opacity=0.7, flame_opacity=0.7)
 
 def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   for extra, alpha in ((18, 18), (11, 30), (5, 50)):
@@ -307,7 +307,7 @@ def _draw_haste_effects(pygame_mod, screen, geom, p, elapsed=0.0) -> None:
                           max(1, round(slash_scale)))
 
 
-def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
+def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=()) -> None:
   b_pos = (int(ball.x), int(ball.y))
   draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
   draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
@@ -327,7 +327,7 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float) -> None:
       rect = ball.img.get_rect(center=b_pos)
       screen.blit(ball.img, rect)
     else:
-      pygame_mod.draw.circle(screen, WHITE, b_pos, ball.radius)
+      draw_slime_ball(pygame_mod, screen, ball, b_pos, match_elapsed, lights)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True)
   draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
@@ -387,6 +387,25 @@ def _draw_booom_stacks(pygame_mod, screen, center_x, top, stacks, size=5):
     pygame_mod.draw.circle(screen, (255, 235, 170), (x, y), size, 1)
 
 
+def _draw_castles(pygame_mod, screen, geom, app_state) -> None:
+  """Color each castle by its players' main skills, split by seat in doubles."""
+  field_height = geom.field_height
+  doubles = app_state.doubles_mode and not app_state.online_mode and len(app_state.extra_players) == 2
+  sides = ((geom.field_left - 18, app_state.p1, 0),
+           (geom.field_right, app_state.p2, 1))
+  for x, player, teammate_index in sides:
+    if doubles:
+      upper_height = field_height // 2
+      teammate = app_state.extra_players[teammate_index]
+      pygame_mod.draw.rect(screen, gem_light_color(player),
+                           (x, geom.field_top, 18, upper_height))
+      pygame_mod.draw.rect(screen, gem_light_color(teammate),
+                           (x, geom.field_top + upper_height, 18, field_height - upper_height))
+    else:
+      pygame_mod.draw.rect(screen, gem_light_color(player),
+                           (x, geom.field_top, 18, field_height))
+
+
 def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   screen.fill(BLACK)
   field_w = geom.field_right - geom.field_left
@@ -401,15 +420,17 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
     pygame_mod.draw.line(
         screen, GRAY, (x, geom.field_top), (x, geom.field_bottom), 2
     )
-  pygame_mod.draw.rect(
-      screen, BLUE, (geom.field_left - 18, geom.field_top, 18, field_h)
-  )
-  pygame_mod.draw.rect(
-      screen, RED, (geom.field_right, geom.field_top, 18, field_h)
-  )
+  _draw_castles(pygame_mod, screen, geom, app_state)
 
   players = (app_state.p1, app_state.p2, *app_state.extra_players)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
+  lights = environment_light_sources(app_state.ball, players)
+  if getattr(app_state, '_gem_effect_ball', None) is not app_state.ball:
+    app_state._gem_effect_ball = app_state.ball
+    app_state._gem_activity_tracker = GemActivityTracker()
+  gem_activity = app_state._gem_activity_tracker.update(players, app_state.match_elapsed)
+  lights.extend(app_state._gem_activity_tracker.sub_light_sources(players, positions,
+                                                                  app_state.match_elapsed))
   if getattr(app_state, '_wind_effect_ball', None) is not app_state.ball:
     app_state._wind_effect_ball = app_state.ball
     app_state._wind_effect_tracker = WindTrailTracker()
@@ -430,31 +451,15 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
         trail.fill((0, 0, 0, 0))
         pygame_mod.draw.circle(
             trail,
-            (*p.color, alpha),
+            (*gem_light_color(p), alpha),
             (p.core_radius + 2, p.core_radius + 2),
             p.core_radius,
         )
         trail_x = pos[0] - p.dash_direction[0] * distance - p.core_radius - 2
         trail_y = pos[1] - p.dash_direction[1] * distance - p.core_radius - 2
         screen.blit(trail, (round(trail_x), round(trail_y)))
-    aura = pygame_mod.Surface(
-        (p.radius * 2 + 2, p.radius * 2 + 2), pygame_mod.SRCALPHA
-    )
-    aura_color = GRAY if p.is_broken else p.color
-    pygame_mod.draw.circle(
-        aura, (*aura_color, 105), (p.radius + 1, p.radius + 1), p.radius
-    )
-    pygame_mod.draw.circle(
-        aura, (*aura_color, 245), (p.radius + 1, p.radius + 1), p.radius, 1
-    )
-    screen.blit(aura, (pos[0] - p.radius - 1, pos[1] - p.radius - 1))
-    if p.img:
-      rect = p.img.get_rect(center=pos)
-      screen.blit(p.img, rect)
-    else:
-      draw_col = GRAY if p.is_broken else p.color
-      pygame_mod.draw.circle(screen, draw_col, pos, p.core_radius)
-      pygame_mod.draw.circle(screen, WHITE, pos, p.core_radius, 2)
+    draw_slime_player(pygame_mod, screen, p, pos, app_state.match_elapsed, lights,
+                      gem_activity[p.pid])
 
     if p.fixed_team and p.fixed_team[2] == "Booom":
       _draw_booom_stacks(pygame_mod, screen, pos[0], pos[1] - p.radius, p.booom_stacks)
@@ -478,7 +483,8 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
             screen, SKILL_COLORS["Haste"], pos, p.radius + 13, 2
         )
 
-  _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed)
+  ball_lights = ball_reflection_sources(lights, players, positions, gem_activity)
+  _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball
     app_state._hit_effect_tracker = HitImpactTracker()

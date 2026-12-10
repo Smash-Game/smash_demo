@@ -1,5 +1,6 @@
 """pygame 初期化・60FPS メインループ・画面スケーリングを担当するクライアント実行本体。"""
 import asyncio
+import logging
 import os
 import sys
 import time
@@ -24,6 +25,7 @@ from smash_demo.client.input import (
     append_username_text,
 )
 from smash_demo.client.input.controller import KEY_MOUSE_DEVICE
+from smash_demo.client.input.sdl_controller import create_sdl_controller_backend
 from smash_demo.client.presentation import (
     BLACK,
     draw_damage_popups,
@@ -32,6 +34,7 @@ from smash_demo.client.presentation import (
     draw_overlay,
     load_assets,
 )
+from smash_demo.client.presentation.effects import prepare_slime_textures
 from smash_demo.shared.rules import (
     BALL_RADIUS,
     PLAYER_CORE_RADIUS,
@@ -39,6 +42,7 @@ from smash_demo.shared.rules import (
 )
 
 FPS = 60
+logger = logging.getLogger(__name__)
 
 
 def _import_pygame():
@@ -50,8 +54,12 @@ def _import_pygame():
     raise RuntimeError("pygame is required to run the game client") from exc
   try:
     from pygame._sdl2 import controller as game_controller
-  except (ImportError, ModuleNotFoundError):
-    game_controller = None
+  except (ImportError, ModuleNotFoundError) as exc:
+    try:
+      game_controller = create_sdl_controller_backend(pygame_module)
+    except (OSError, AttributeError) as fallback_exc:
+      logger.warning("Controller input is unavailable: %s; SDL fallback: %s", exc, fallback_exc)
+      game_controller = None
   return pygame_module, game_controller
 
 
@@ -86,6 +94,7 @@ async def main() -> None:
   clock = pygame_mod.time.Clock()
 
   assets = load_assets(pygame_mod, PLAYER_CORE_RADIUS, BALL_RADIUS)
+  prepare_slime_textures(pygame_mod)
   online_mode, server_address = _resolve_server_address(sys.argv)
   app_state = ClientAppState(
       server_address=server_address,

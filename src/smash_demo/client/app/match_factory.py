@@ -1,7 +1,7 @@
 """ローカル・オンライン試合で使うPlayerとBallの生成を担当する。"""
 
 from smash_demo.client.input import KeyConfig
-from smash_demo.client.presentation.theme import BLUE, RED
+from smash_demo.client.presentation.theme import GRAY
 from smash_demo.shared.rules import (
     BALL_RADIUS,
     DOUBLES_LEVEL_GROWTH,
@@ -64,7 +64,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           pid,
           geom.field_left + 130 if side == 1 else geom.field_right - 130,
           geom.field_top + geom.field_height * y_ratio,
-          BLUE if side == 1 else RED,
+          GRAY,
           key_map,
           skill_keys,
           img,
@@ -115,7 +115,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
       1,
       geom.field_left + 140,
       geom.center_y_int,
-      BLUE,
+      GRAY,
       {
           "up": pygame_mod.K_w,
           "down": pygame_mod.K_s,
@@ -136,7 +136,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
       2,
       geom.field_right - 140,
       geom.center_y_int,
-      RED,
+      GRAY,
       {
           "up": pygame_mod.K_i,
           "down": pygame_mod.K_k,

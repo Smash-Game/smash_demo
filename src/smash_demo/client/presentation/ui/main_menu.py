@@ -9,7 +9,7 @@ from smash_demo.client.app.state import (
     lobby_leave_choices,
     menu_choices,
 )
-from smash_demo.client.presentation.theme import BLUE, CYAN, GRAY, GREEN, PANEL_BG, RED, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.client.presentation.ui.menu_common import _make_overlay
 from smash_demo.shared.rules import (
     CHARACTERS,
@@ -120,8 +120,8 @@ def _draw_doubles_setup(pygame_mod, screen, geom, app_state, assets, _controller
   cx = geom.center_x
   heading = assets.font_l.render("DOUBLES TEAM SETUP", True, WHITE)
   screen.blit(heading, heading.get_rect(center=(cx, 95)))
-  for side, label in ((0, "BLUE TEAM"), (1, "RED TEAM")):
-    text = assets.font_m.render(label, True, BLUE if side == 0 else RED)
+  for side, label in ((0, "LEFT TEAM"), (1, "RIGHT TEAM")):
+    text = assets.font_m.render(label, True, WHITE)
     screen.blit(text, text.get_rect(center=(330 + side * 540, 155)))
   for index, role in enumerate(app_state.doubles_assignments):
     side, row = divmod(index, 2)
