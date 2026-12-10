@@ -46,12 +46,36 @@ class SmashQuicProtocol(QuicConnectionProtocol):
             )
 
         elif isinstance(event, StreamDataReceived):
+            received = event.data.decode("utf-8", errors="replace")
+
             logging.info(
-                "[STREAM RECEIVED] stream_id=%d | length=%d | end_stream=%s",
+                "[STREAM RECEIVED] stream_id=%d | data=%r | "
+                "length=%d | end_stream=%s",
                 event.stream_id,
+                received,
                 len(event.data),
                 event.end_stream,
             )
+
+            # ClientからのFINを受け取ったら、同じStreamで返信する。
+            if event.end_stream:
+                response = b"Hello from Smash Server"
+
+                self._quic.send_stream_data(
+                    event.stream_id,
+                    response,
+                    end_stream=True,
+                )
+
+                self.transmit()
+
+                logging.info(
+                    "[STREAM SENT] stream_id=%d | data=%r | "
+                    "length=%d | end_stream=True",
+                    event.stream_id,
+                    response.decode("utf-8"),
+                    len(response),
+                )
 
 
 async def main():

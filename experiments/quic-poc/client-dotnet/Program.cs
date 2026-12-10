@@ -11,15 +11,28 @@ internal static unsafe class Program
     private const ushort Port = 8766;
     private const string Host = "127.0.0.1";
     private const string AlpnName = "smash-poc";
+    private const int PendingStatus = 0x000703E5;
+
+    private static QUIC_API_TABLE* ApiTable;
+    private static QUIC_HANDLE* StreamHandle;
 
     private static readonly ManualResetEventSlim ConnectionConnected = new(false);
     private static readonly ManualResetEventSlim ConnectionShutdownComplete = new(false);
 
+    private static readonly ManualResetEventSlim StreamStartCompleted = new(false);
+    private static readonly ManualResetEventSlim StreamSendCompleted = new(false);
+    private static readonly ManualResetEventSlim StreamShutdownComplete = new(false);
+
     private static string? NegotiatedAlpn;
+    private static int StreamStartStatus;
+    private static int StreamSendCanceled;
+
+    private static readonly ManualResetEventSlim StreamPeerFinReceived = new(false);
+
+    private static readonly StringBuilder StreamReceivedText = new();
 
     private static int Main()
     {
-        QUIC_API_TABLE* apiTable = null;
         QUIC_HANDLE* registration = null;
         QUIC_HANDLE* configuration = null;
         QUIC_HANDLE* connection = null;
@@ -30,7 +43,7 @@ internal static unsafe class Program
         try
         {
             // 1. MsQuic API initialization
-            apiTable = MsQuic.Open();
+            ApiTable = MsQuic.Open();
             Console.WriteLine("[OK] MsQuic API initialized.");
 
             // 2. Registration
@@ -42,7 +55,7 @@ internal static unsafe class Program
                 ExecutionProfile = QUIC_EXECUTION_PROFILE.LOW_LATENCY
             };
 
-            int status = apiTable->RegistrationOpen(
+            int status = ApiTable->RegistrationOpen(
                 &registrationConfig,
                 &registration
             );
@@ -65,13 +78,11 @@ internal static unsafe class Program
             };
 
             // 4. Configuration
-            QUIC_SETTINGS* settings = null;
-
-            status = apiTable->ConfigurationOpen(
+            status = ApiTable->ConfigurationOpen(
                 registration,
                 &alpn,
                 1,
-                settings,
+                null,
                 0,
                 null,
                 &configuration
@@ -81,14 +92,14 @@ internal static unsafe class Program
             Console.WriteLine("[OK] Configuration opened.");
 
             // 5. Client TLS credentials
-            // Do not disable certificate validation.
+            // Certificate validation remains enabled.
             QUIC_CREDENTIAL_CONFIG credential = new()
             {
                 Type = QUIC_CREDENTIAL_TYPE.NONE,
                 Flags = QUIC_CREDENTIAL_FLAGS.CLIENT
             };
 
-            status = apiTable->ConfigurationLoadCredential(
+            status = ApiTable->ConfigurationLoadCredential(
                 configuration,
                 &credential
             );
@@ -97,7 +108,7 @@ internal static unsafe class Program
             Console.WriteLine("[OK] Client credentials configured.");
 
             // 6. Connection
-            status = apiTable->ConnectionOpen(
+            status = ApiTable->ConnectionOpen(
                 registration,
                 &ConnectionCallback,
                 null,
@@ -110,7 +121,7 @@ internal static unsafe class Program
             // 7. Start connection
             serverNameMemory = Marshal.StringToCoTaskMemUTF8(Host);
 
-            status = apiTable->ConnectionStart(
+            status = ApiTable->ConnectionStart(
                 connection,
                 configuration,
                 (ushort)MsQuic.QUIC_ADDRESS_FAMILY_INET,
@@ -118,14 +129,9 @@ internal static unsafe class Program
                 Port
             );
 
-            // ConnectionStart may return QUIC_STATUS_PENDING.
-            // The actual result is delivered through connection events.
-            if (status != 0 && status != 0x000703E5)
-            {
-                CheckStatus(status, "ConnectionStart");
-            }
+            CheckPendingOrSuccess(status, "ConnectionStart");
 
-            if (status == 0x000703E5)
+            if (status == PendingStatus)
             {
                 Console.WriteLine("[INFO] ConnectionStart returned PENDING.");
             }
@@ -139,9 +145,9 @@ internal static unsafe class Program
             Console.WriteLine(" Status  : CONNECTING");
             Console.WriteLine("======================================");
 
-            // 8. Wait for connection or shutdown
+            // 8. Wait for connection
             int waitResult = WaitHandle.WaitAny(
-                new WaitHandle[]
+                new[]
                 {
                     ConnectionConnected.WaitHandle,
                     ConnectionShutdownComplete.WaitHandle
@@ -165,7 +171,7 @@ internal static unsafe class Program
 
             Console.WriteLine("[OK] QUIC connection established.");
 
-            // 9. Verify negotiated ALPN
+            // 9. Verify ALPN
             Console.WriteLine($"[INFO] Negotiated ALPN: {NegotiatedAlpn}");
 
             if (NegotiatedAlpn != AlpnName)
@@ -177,13 +183,11 @@ internal static unsafe class Program
 
             Console.WriteLine("[OK] ALPN verified.");
 
-            // 10. Read TLS handshake information
+            // 10. Verify TLS handshake information
             QUIC_HANDSHAKE_INFO handshakeInfo = default;
+            uint handshakeInfoLength = (uint)sizeof(QUIC_HANDSHAKE_INFO);
 
-            uint handshakeInfoLength =
-                (uint)sizeof(QUIC_HANDSHAKE_INFO);
-
-            status = apiTable->GetParam(
+            status = ApiTable->GetParam(
                 connection,
                 MsQuic.QUIC_PARAM_TLS_HANDSHAKE_INFO,
                 &handshakeInfoLength,
@@ -196,18 +200,10 @@ internal static unsafe class Program
             Console.WriteLine("======================================");
             Console.WriteLine(" TLS Handshake Information");
             Console.WriteLine("======================================");
-            Console.WriteLine(
-                $" Protocol     : {handshakeInfo.TlsProtocolVersion}"
-            );
-            Console.WriteLine(
-                $" Cipher       : {handshakeInfo.CipherAlgorithm}"
-            );
-            Console.WriteLine(
-                $" Cipher Suite : {handshakeInfo.CipherSuite}"
-            );
-            Console.WriteLine(
-                $" Key Exchange : {handshakeInfo.KeyExchangeAlgorithm}"
-            );
+            Console.WriteLine($" Protocol     : {handshakeInfo.TlsProtocolVersion}");
+            Console.WriteLine($" Cipher       : {handshakeInfo.CipherAlgorithm}");
+            Console.WriteLine($" Cipher Suite : {handshakeInfo.CipherSuite}");
+            Console.WriteLine($" Key Exchange : {handshakeInfo.KeyExchangeAlgorithm}");
 
             if (handshakeInfo.TlsProtocolVersion != QUIC_TLS_PROTOCOL_VERSION.TLS_1_3)
             {
@@ -218,8 +214,99 @@ internal static unsafe class Program
 
             Console.WriteLine("[OK] TLS 1.3 verified.");
 
+            // 11. Open a bidirectional stream
+            QUIC_HANDLE* stream = null;
+
+            status = ApiTable->StreamOpen(
+                connection,
+                QUIC_STREAM_OPEN_FLAGS.NONE,
+                &StreamCallback,
+                null,
+                &stream
+            );
+
+            CheckStatus(status, "StreamOpen");
+
+            StreamHandle = stream;
+
+            Console.WriteLine("[OK] Bidirectional stream opened.");
+
+            // 12. Start stream
+            status = ApiTable->StreamStart(
+                StreamHandle,
+                QUIC_STREAM_START_FLAGS.IMMEDIATE
+            );
+
+            CheckPendingOrSuccess(status, "StreamStart");
+
+            Console.WriteLine("[INFO] Waiting for STREAM START_COMPLETE...");
+
+            if (!StreamStartCompleted.Wait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException(
+                    "Stream start timed out."
+                );
+            }
+
+            CheckStatus(StreamStartStatus, "Stream START_COMPLETE");
+
+            Console.WriteLine("[OK] Stream started.");
+
+            // 13. Send data and FIN
+            string message = "Hello from Smash Client";
+            byte[] payload = Encoding.UTF8.GetBytes(message);
+
             Console.WriteLine();
-            Console.WriteLine("[SUCCESS] QUIC handshake test passed.");
+            Console.WriteLine($"[SEND] {message}");
+
+            SendStreamData(payload);
+
+            // 14. Wait for SEND_COMPLETE
+            if (!StreamSendCompleted.Wait(TimeSpan.FromSeconds(15)))
+            {
+                throw new TimeoutException(
+                    "Stream send completion timed out."
+                );
+            }
+
+            if (Volatile.Read(ref StreamSendCanceled) != 0)
+            {
+                throw new InvalidOperationException(
+                    "Stream send was canceled."
+                );
+            }
+
+            Console.WriteLine("[OK] Stream send completed.");
+            Console.WriteLine("[OK] FIN sent.");
+
+            // 15. Wait for server response and peer FIN
+            Console.WriteLine();
+            Console.WriteLine("[INFO] Waiting for server response...");
+
+            if (!StreamPeerFinReceived.Wait(TimeSpan.FromSeconds(15)))
+            {
+                throw new TimeoutException(
+                    "Server response or peer FIN timed out."
+                );
+            }
+
+            string serverResponse = StreamReceivedText.ToString();
+
+            Console.WriteLine();
+            Console.WriteLine($"[INFO] Server response: {serverResponse}");
+
+            if (serverResponse != "Hello from Smash Server")
+            {
+                throw new InvalidOperationException(
+                    $"Unexpected server response: {serverResponse}"
+                );
+            }
+
+            Console.WriteLine("[OK] Server response verified.");
+            Console.WriteLine("[OK] Peer FIN received.");
+
+            Console.WriteLine();
+            Console.WriteLine("[SUCCESS] QUIC Bidirectional Stream test passed.");
 
             return 0;
         }
@@ -232,12 +319,12 @@ internal static unsafe class Program
         }
         finally
         {
-            // 11. Shutdown and close connection
+            // 15. Shutdown connection
             if (connection != null)
             {
                 if (!ConnectionShutdownComplete.IsSet)
                 {
-                    apiTable->ConnectionShutdown(
+                    ApiTable->ConnectionShutdown(
                         connection,
                         (QUIC_CONNECTION_SHUTDOWN_FLAGS)0,
                         0
@@ -251,42 +338,71 @@ internal static unsafe class Program
                         );
                     }
                 }
+            }
 
-                if (ConnectionShutdownComplete.IsSet)
+            // 16. Close stream after SHUTDOWN_COMPLETE
+            if (StreamHandle != null)
+            {
+                if (!StreamShutdownComplete.IsSet)
                 {
-                    apiTable->ConnectionClose(connection);
-                    Console.WriteLine("[OK] Connection closed.");
+                    StreamShutdownComplete.Wait(
+                        TimeSpan.FromSeconds(5)
+                    );
+                }
+
+                if (StreamShutdownComplete.IsSet)
+                {
+                    ApiTable->StreamClose(StreamHandle);
+                    StreamHandle = null;
+                    Console.WriteLine("[OK] Stream closed.");
                 }
                 else
                 {
                     Console.Error.WriteLine(
-                        "[WARN] Connection handle was not closed because shutdown did not complete."
+                        "[WARN] Stream handle was not closed because SHUTDOWN_COMPLETE was not received."
                     );
                 }
             }
 
-            // 12. Close configuration
-            if (configuration != null &&
-                (connection == null || ConnectionShutdownComplete.IsSet))
+            // 17. Close connection
+            bool safeToClose =
+                connection == null ||
+                (ConnectionShutdownComplete.IsSet &&
+                 StreamHandle == null);
+
+            if (connection != null && safeToClose)
             {
-                apiTable->ConfigurationClose(configuration);
-                Console.WriteLine("[OK] Configuration closed.");
+                ApiTable->ConnectionClose(connection);
+                Console.WriteLine("[OK] Connection closed.");
             }
 
-            // 13. Close registration
-            if (registration != null &&
-                (connection == null || ConnectionShutdownComplete.IsSet))
+            // 18. Close configuration, registration and API
+            if (safeToClose)
             {
-                apiTable->RegistrationClose(registration);
-                Console.WriteLine("[OK] Registration closed.");
-            }
+                if (configuration != null)
+                {
+                    ApiTable->ConfigurationClose(configuration);
+                    Console.WriteLine("[OK] Configuration closed.");
+                }
 
-            // 14. Close MsQuic API
-            if (apiTable != null &&
-                (connection == null || ConnectionShutdownComplete.IsSet))
+                if (registration != null)
+                {
+                    ApiTable->RegistrationClose(registration);
+                    Console.WriteLine("[OK] Registration closed.");
+                }
+
+                if (ApiTable != null)
+                {
+                    MsQuic.Close(ApiTable);
+                    ApiTable = null;
+                    Console.WriteLine("[OK] MsQuic API closed.");
+                }
+            }
+            else
             {
-                MsQuic.Close(apiTable);
-                Console.WriteLine("[OK] MsQuic API closed.");
+                Console.Error.WriteLine(
+                    "[WARN] Native handles retained because shutdown did not complete safely."
+                );
             }
 
             if (appNameMemory != IntPtr.Zero)
@@ -301,13 +417,79 @@ internal static unsafe class Program
         }
     }
 
+    private static void SendStreamData(byte[] payload)
+    {
+        if (StreamHandle == null || ApiTable == null)
+        {
+            throw new InvalidOperationException(
+                "Stream is not available."
+            );
+        }
+
+        // Keep both QUIC_BUFFER and payload memory alive until SEND_COMPLETE.
+        int allocationSize = sizeof(QUIC_BUFFER) + payload.Length;
+        IntPtr allocation = Marshal.AllocHGlobal(allocationSize);
+
+        try
+        {
+            QUIC_BUFFER* buffer = (QUIC_BUFFER*)allocation;
+            byte* payloadPointer =
+                (byte*)allocation + sizeof(QUIC_BUFFER);
+
+            buffer->Length = (uint)payload.Length;
+            buffer->Buffer = payloadPointer;
+
+            fixed (byte* source = payload)
+            {
+                Buffer.MemoryCopy(
+                    source,
+                    payloadPointer,
+                    payload.Length,
+                    payload.Length
+                );
+            }
+
+            int status = ApiTable->StreamSend(
+                StreamHandle,
+                buffer,
+                1,
+                QUIC_SEND_FLAGS.FIN,
+                (void*)allocation
+            );
+
+            CheckPendingOrSuccess(status, "StreamSend");
+
+            // Ownership transfers to SEND_COMPLETE callback.
+            allocation = IntPtr.Zero;
+        }
+        finally
+        {
+            // Free only if StreamSend did not accept the buffer.
+            if (allocation != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(allocation);
+            }
+        }
+    }
+
     private static void CheckStatus(int status, string operation)
     {
         if (status != 0)
         {
             throw new InvalidOperationException(
-                $"{operation} failed: 0x{status:X8}"
+                $"{operation} failed: 0x{unchecked((uint)status):X8}"
             );
+        }
+    }
+
+    private static void CheckPendingOrSuccess(
+        int status,
+        string operation
+    )
+    {
+        if (status != 0 && status != PendingStatus)
+        {
+            CheckStatus(status, operation);
         }
     }
 
@@ -338,7 +520,8 @@ internal static unsafe class Program
 
             case QUIC_CONNECTION_EVENT_TYPE.SHUTDOWN_INITIATED_BY_TRANSPORT:
             {
-                var shutdown = connectionEvent->SHUTDOWN_INITIATED_BY_TRANSPORT;
+                var shutdown =
+                    connectionEvent->SHUTDOWN_INITIATED_BY_TRANSPORT;
 
                 Console.Error.WriteLine(
                     "[EVENT] SHUTDOWN_INITIATED_BY_TRANSPORT"
@@ -364,6 +547,132 @@ internal static unsafe class Program
             case QUIC_CONNECTION_EVENT_TYPE.SHUTDOWN_COMPLETE:
                 Console.WriteLine("[EVENT] SHUTDOWN_COMPLETE");
                 ConnectionShutdownComplete.Set();
+                break;
+        }
+
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StreamCallback(
+        QUIC_HANDLE* stream,
+        void* context,
+        QUIC_STREAM_EVENT* streamEvent
+    )
+    {
+        switch (streamEvent->Type)
+        {
+            case QUIC_STREAM_EVENT_TYPE.START_COMPLETE:
+            {
+                var start = streamEvent->START_COMPLETE;
+
+                StreamStartStatus = start.Status;
+
+                Console.WriteLine(
+                    $"[EVENT] STREAM START_COMPLETE | ID={start.ID} | Status=0x{unchecked((uint)start.Status):X8}"
+                );
+
+                StreamStartCompleted.Set();
+                break;
+            }
+
+            case QUIC_STREAM_EVENT_TYPE.RECEIVE:
+            {
+                var receive = streamEvent->RECEIVE;
+
+                for (uint i = 0; i < receive.BufferCount; i++)
+                {
+                    QUIC_BUFFER* buffer = &receive.Buffers[i];
+
+                    string received = Encoding.UTF8.GetString(
+                        new ReadOnlySpan<byte>(
+                            buffer->Buffer,
+                            checked((int)buffer->Length)
+                        )
+                    );
+
+                    StreamReceivedText.Append(received);
+
+                    Console.WriteLine($"[RECEIVE] {received}");
+                }
+
+                // Notify MsQuic that the received bytes have been consumed.
+                if (receive.TotalBufferLength > 0)
+                {
+                    ApiTable->StreamReceiveComplete(
+                        stream,
+                        receive.TotalBufferLength
+                    );
+                }
+
+                if ((receive.Flags & QUIC_RECEIVE_FLAGS.FIN) != 0)
+                {
+                    Console.WriteLine("[EVENT] PEER FIN received.");
+                    StreamPeerFinReceived.Set();
+                }
+
+                break;
+            }
+
+            case QUIC_STREAM_EVENT_TYPE.SEND_COMPLETE:
+            {
+                var send = streamEvent->SEND_COMPLETE;
+
+                if (send.ClientContext != null)
+                {
+                    Marshal.FreeHGlobal(
+                        (IntPtr)send.ClientContext
+                    );
+                }
+
+                if (send.Canceled != 0)
+                {
+                    Volatile.Write(ref StreamSendCanceled, 1);
+                    Console.Error.WriteLine(
+                        "[EVENT] SEND_COMPLETE | CANCELED"
+                    );
+                }
+                else
+                {
+                    Console.WriteLine(
+                        "[EVENT] SEND_COMPLETE"
+                    );
+                }
+
+                StreamSendCompleted.Set();
+                break;
+            }
+
+            case QUIC_STREAM_EVENT_TYPE.PEER_SEND_SHUTDOWN:
+                Console.WriteLine(
+                    "[EVENT] PEER_SEND_SHUTDOWN"
+                );
+                break;
+
+            case QUIC_STREAM_EVENT_TYPE.PEER_SEND_ABORTED:
+                Console.Error.WriteLine(
+                    "[EVENT] PEER_SEND_ABORTED"
+                );
+                break;
+
+            case QUIC_STREAM_EVENT_TYPE.PEER_RECEIVE_ABORTED:
+                Console.Error.WriteLine(
+                    "[EVENT] PEER_RECEIVE_ABORTED"
+                );
+                break;
+
+            case QUIC_STREAM_EVENT_TYPE.SEND_SHUTDOWN_COMPLETE:
+                Console.WriteLine(
+                    "[EVENT] SEND_SHUTDOWN_COMPLETE"
+                );
+                break;
+
+            case QUIC_STREAM_EVENT_TYPE.SHUTDOWN_COMPLETE:
+                Console.WriteLine(
+                    "[EVENT] STREAM SHUTDOWN_COMPLETE"
+                );
+
+                StreamShutdownComplete.Set();
                 break;
         }
 
