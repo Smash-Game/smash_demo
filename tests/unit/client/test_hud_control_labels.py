@@ -6,11 +6,22 @@ from unittest.mock import Mock, patch
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.input.key_config import KeyConfig
 from smash_demo.client.presentation.hud_renderer import (
-    _control_labels, _draw_control_label, _draw_doubles_slots, _draw_slots, draw_hud,
+    _control_labels, _draw_control_label, _draw_doubles_slots, _draw_slots,
+    _slot_motif, _slot_skill_label, draw_hud,
 )
 
 
 class HudControlLabelsTests(unittest.TestCase):
+  def test_haste_main_symbol_matches_the_visible_stage(self):
+    player = SimpleNamespace(haste_rift=None)
+    self.assertEqual(_slot_motif(player, 2, "Haste", 0), "Haste")
+    self.assertEqual(_slot_skill_label(player, 2, "Haste", 0, False), "Haste")
+    player.haste_rift = (100, 200)
+    self.assertEqual(_slot_motif(player, 2, "Haste", 1), "Haste")
+    self.assertEqual(_slot_motif(player, 2, "Haste", 0), "HasteSlash")
+    self.assertEqual(_slot_skill_label(player, 2, "Haste", 0, False), "Haste")
+    self.assertEqual(_slot_motif(player, 0, "Haste", 0), "Haste")
+
   def setUp(self):
     self.pygame = SimpleNamespace(
         K_1=1, K_2=2, K_3=3, K_4=4,
@@ -75,9 +86,12 @@ class HudControlLabelsTests(unittest.TestCase):
         has_basic_uses=lambda i: True)
     pygame = SimpleNamespace(draw=SimpleNamespace(rect=Mock()))
     assets = SimpleNamespace(font_s=Mock(), font_m=Mock(), card_imgs={})
-    app = SimpleNamespace(online_client=None, ball=None)
+    app = SimpleNamespace(online_client=None, ball=None, match_elapsed=0)
     labels = ["SUB1 KEY", "SUB2 KEY", "MAIN KEY", "SMASH KEY"]
-    with patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
+    with patch("smash_demo.client.presentation.hud_renderer._draw_skill_panel"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_skill_motif"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_spirit_energy"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
       _draw_slots(pygame, Mock(), SimpleNamespace(field_bottom=590), player,
                   100, labels, app, assets)
     self.assertEqual([call.args[3] for call in badge.call_args_list],
@@ -85,7 +99,10 @@ class HudControlLabelsTests(unittest.TestCase):
     self.assertEqual([call.args[4] for call in badge.call_args_list], [106, 228, 350, 472])
 
     player.fixed_team = None
-    with patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
+    with patch("smash_demo.client.presentation.hud_renderer._draw_skill_panel"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_skill_motif"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_spirit_energy"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
       _draw_slots(pygame, Mock(), SimpleNamespace(field_bottom=590), player,
                   100, labels, app, assets)
     self.assertEqual([call.args[3] for call in badge.call_args_list], [f"[{label}]" for label in labels])
@@ -99,6 +116,9 @@ class HudControlLabelsTests(unittest.TestCase):
     pygame = SimpleNamespace(Rect=rect, draw=SimpleNamespace(rect=Mock()))
     assets = SimpleNamespace(font_s=Mock(), font_m=Mock())
     with patch("smash_demo.client.presentation.hud_renderer.doubles_player_label", return_value="1P"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_skill_panel"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_skill_motif"), \
+         patch("smash_demo.client.presentation.hud_renderer._draw_spirit_energy"), \
          patch("smash_demo.client.presentation.hud_renderer._draw_control_label") as badge:
       _draw_doubles_slots(pygame, Mock(), player, None, 100, 20,
                           ["ONE", "TWO", "THREE"], ["", "", ""], assets)

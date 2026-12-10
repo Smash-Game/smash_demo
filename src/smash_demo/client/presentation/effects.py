@@ -6,6 +6,7 @@ from smash_demo.client.presentation.theme import GRAY, SKILL_COLORS
 from smash_demo.shared.rules.player import PLAYER_CORE_RADIUS, PLAYER_RADIUS
 
 NEUTRAL_GEM_LIGHT = (185, 195, 210)
+SMASH_LIGHT_COLOR = (190, 105, 245)
 
 
 def gem_light_color(player):
@@ -66,6 +67,16 @@ def _slime_body(pg, radius):
   body = pg.transform.smoothscale(_slime_body_texture(pg), (diameter, diameter))
   pg.draw.circle(body, (160, 160, 160, 50),
                  (radius + 1, radius + 1), radius, 1)
+  return body
+
+
+@lru_cache(maxsize=32)
+def _dark_slime_body(pg, radius):
+  """Deepen the unlit material while keeping the same translucent texture."""
+  diameter = radius * 2 + 2
+  body = pg.Surface((diameter, diameter), pg.SRCALPHA)
+  pg.draw.circle(body, (0, 0, 0, 35), (radius + 1, radius + 1), radius)
+  body.blit(_slime_body(pg, radius), (0, 0))
   return body
 
 
@@ -140,6 +151,7 @@ def draw_slime_surface(pg, screen, player, position, elapsed, lights=()):
         points.append((round(center[0] + radius * 0.83 * math.cos(angle)),
                        round(center[1] + radius * 0.83 * math.sin(angle))))
       pg.draw.lines(sheen, glint_color, False, points, 1)
+  pg.draw.circle(sheen, (*reflected, 125 if not player.is_broken else 110), center, radius, 1)
   screen.blit(sheen, (round(position[0] - center[0]), round(position[1] - center[1])))
 
 
@@ -202,10 +214,12 @@ def _gem_halo(pg, radius, color, intensity):
 
 
 @lru_cache(maxsize=16)
-def _ball_inner_light(pg, radius, color):
+def _ball_inner_light(pg, radius, color, strong=False):
   """A soft light suspended inside the ball's translucent material."""
   size = 64
   pixels = bytearray(size * size * 4)
+  core_width = 0.42 if strong else 0.30
+  core_strength, haze_strength = (200, 50) if strong else (175, 42)
   for y in range(size):
     ny = (y + 0.5) * 2 / size - 1
     for x in range(size):
@@ -213,11 +227,11 @@ def _ball_inner_light(pg, radius, color):
       distance = math.hypot(nx, ny)
       if distance >= 1:
         continue
-      core = math.exp(-((nx / 0.30) ** 2 + (ny / 0.30) ** 2))
+      core = math.exp(-((nx / core_width) ** 2 + (ny / core_width) ** 2))
       haze = math.exp(-((nx / 0.68) ** 2 + (ny / 0.68) ** 2))
       edge = min(1.0, (1 - distance) * size / 2)
       offset = (y * size + x) * 4
-      pixels[offset:offset + 4] = bytes((*color, round(edge * (175 * core + 42 * haze))))
+      pixels[offset:offset + 4] = bytes((*color, round(edge * (core_strength * core + haze_strength * haze))))
   texture = pg.image.frombuffer(bytes(pixels), (size, size), "RGBA").copy()
   return pg.transform.smoothscale(texture, (radius * 2 + 2, radius * 2 + 2))
 
@@ -225,16 +239,17 @@ def _ball_inner_light(pg, radius, color):
 def draw_slime_ball(pg, screen, ball, position, elapsed, lights=()):
   """Render the ball as translucent galactic matter lit from within."""
   radius = max(1, round(ball.radius))
-  color = (245, 247, 255)
+  color = SMASH_LIGHT_COLOR if ball.is_smashed else (245, 247, 255)
   halo_radius = max(1, round(radius * 1.55))
   halo = _gem_halo(pg, halo_radius, color, 4)
   screen.blit(halo, (position[0] - halo_radius - 1, position[1] - halo_radius - 1))
   origin = (position[0] - radius - 1, position[1] - radius - 1)
-  screen.blit(_slime_body(pg, radius), origin)
+  body = _dark_slime_body(pg, radius) if ball.is_smashed else _slime_body(pg, radius)
+  screen.blit(body, origin)
   scattered = _scattered_light(pg, radius, max(1, round(radius * 0.28)), color)
-  scattered.set_alpha(120)
+  scattered.set_alpha(180 if ball.is_smashed else 120)
   screen.blit(scattered, origin)
-  screen.blit(_ball_inner_light(pg, radius, color), origin)
+  screen.blit(_ball_inner_light(pg, radius, color, ball.is_smashed), origin)
   _draw_light_reflections(pg, screen, radius, position, lights)
   sheen = pg.Surface((radius * 2 + 2, radius * 2 + 2), pg.SRCALPHA)
   center = radius + 1
@@ -246,6 +261,8 @@ def draw_slime_ball(pg, screen, ball, position, elapsed, lights=()):
     reflected, amount = _received_light(world_pos, lights)
     spot_color = _mix_color(color, reflected, amount * 0.7)
     pg.draw.circle(sheen, (*spot_color, round(35 + 90 * amount)), spot, max(1, round(radius * 0.035)), 1)
+  pg.draw.circle(sheen, (*_mix_color(color, (245, 245, 255), 0.45), 150),
+                 (center, center), radius, 1)
   screen.blit(sheen, origin)
 
 
@@ -256,11 +273,11 @@ def draw_gem_light(pg, screen, player, position, elapsed, activity=0.0):
   aura_radius = max(1, round(player.radius))
   color = gem_light_color(player)
   scattered = _scattered_light(pg, aura_radius, max(1, round(player.core_radius)), color)
-  scattered.set_alpha(round(105 + 110 * activity + 9 * math.sin(elapsed * 0.65 + player.pid)))
+  scattered.set_alpha(min(255, round(165 + 120 * activity + 9 * math.sin(elapsed * 0.65 + player.pid))))
   screen.blit(scattered, (round(position[0] - aura_radius - 1),
                           round(position[1] - aura_radius - 1)))
-  radius = min(max(1, aura_radius - 1), max(1, round(player.core_radius * 1.7)))
-  intensity = 4 + round(3 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.8 + player.pid))
+  radius = min(max(1, aura_radius - 1), max(1, round(player.core_radius * (1.7 + 0.45 * activity))))
+  intensity = 7 + round(5 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.8 + player.pid))
   halo = _gem_halo(pg, radius, color, intensity)
   screen.blit(halo, (round(position[0] - radius - 1), round(position[1] - radius - 1)))
 
@@ -269,8 +286,8 @@ def draw_gem_spill(pg, screen, player, position, elapsed, activity=0.0):
   """Let a restrained, core-colored glow fall beyond the aura's edge."""
   if player.is_broken:
     return
-  radius = max(1, round(player.core_radius * 3.5))
-  intensity = 4 + round(2 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.2 + player.pid))
+  radius = max(1, round(player.core_radius * (3.5 + 0.8 * activity)))
+  intensity = 7 + round(5 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.2 + player.pid))
   glow = _gem_halo(pg, radius, gem_light_color(player), intensity)
   screen.blit(glow, (round(position[0] - radius - 1), round(position[1] - radius - 1)))
 
@@ -287,16 +304,16 @@ def _orb_pixels(color, luminous=True, size=96, activity=0.0):
         continue
       edge = min(1.0, (1 - distance) * size / 2)
       depth = math.sqrt(1 - distance * distance)
-      width = 0.21 + 0.13 * activity
+      width = 0.21 + 0.20 * activity
       light = math.exp(-(((nx - 0.12) / width) ** 2 + ((ny - 0.20) / (width * 1.12)) ** 2))
       reflection = math.exp(-(((nx + 0.34) / 0.22) ** 2 + ((ny + 0.43) / 0.09) ** 2))
       rim = math.exp(-((distance - 0.91) / 0.055) ** 2)
       inner_haze = math.exp(-(((nx + 0.15) / 0.55) ** 2 + ((ny - 0.10) / 0.32) ** 2))
-      inner_light = ((0.48 + 0.30 * activity) * light + (0.04 + 0.10 * activity) * inner_haze
+      inner_light = ((0.76 + 0.55 * activity) * light + (0.10 + 0.18 * activity) * inner_haze
                      if luminous else 0.05 * light)
       offset = (y * size + x) * 4
       for index, component in enumerate(color):
-        glass = (13, 15, 20)[index] * (0.5 + 0.5 * depth) + 28 * rim
+        glass = ((13, 15, 20)[index] + (0.15 * component if luminous else 0)) * (0.5 + 0.5 * depth) + 28 * rim
         value = glass + component * inner_light
         value += (225, 235, 255)[index] * 0.28 * reflection
         pixels[offset + index] = max(0, min(255, round(value)))
@@ -333,7 +350,7 @@ def environment_light_sources(ball, players):
   color = (210, 225, 245)
   strength = 0.18
   if ball.is_smashed:
-    color, strength = (190, 105, 245), 1.0
+    color, strength = SMASH_LIGHT_COLOR, 1.0
   elif ball.haste_strength() > 0:
     color, strength = SKILL_COLORS["Haste"], 0.85
   elif ball.booom_owner is not None:
@@ -360,7 +377,7 @@ def ball_reflection_sources(environment_lights, players, positions, activity):
   for player, position in zip(players, positions):
     if not player.is_broken:
       sources.append((position[0], position[1], player.core_radius,
-                      gem_light_color(player), 0.18 + 0.50 * activity.get(player.pid, 0.0)))
+                      gem_light_color(player), min(1.0, 0.35 + 0.8 * activity.get(player.pid, 0.0))))
   return sources
 
 
@@ -419,7 +436,7 @@ def draw_slime_player(pg, screen, player, position, elapsed, lights=(), activity
   draw_gem_core(pg, screen, player, position, elapsed, activity)
   draw_environment_reflections(pg, screen, player, position, lights)
   core_light = () if player.is_broken else ((position[0], position[1], player.core_radius,
-                                            gem_light_color(player), 0.10 + 0.55 * activity),)
+                                            gem_light_color(player), min(1.0, 0.27 + 0.85 * activity)),)
   draw_slime_surface(pg, screen, player, position, elapsed, (*lights, *core_light))
 
 
@@ -646,12 +663,17 @@ def draw_haste_ball_energy(pg, screen, ball, elapsed):
 
 
 def draw_smash_lightning(pg, screen, ball, elapsed):
-  """Draw smooth, tilted bands of violet and magenta around the core."""
+  """Outline the ball and draw tilted bands of violet energy around it."""
   if not ball.is_smashed:
     return
   radius = ball.radius
   margin = max(4, round(radius * 2.2))
   layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+  outline_radius = max(1, round(radius + 2))
+  pg.draw.circle(layer, (30, 8, 48, 220), (margin, margin), outline_radius,
+                 max(3, round(radius * 0.16)))
+  pg.draw.circle(layer, (225, 170, 255, 235), (margin, margin), outline_radius,
+                 max(1, round(radius * 0.065)))
   for orbit in range(2):
     tilt = (-0.55 if orbit == 0 else 0.65)
     start = elapsed * (1.1 if orbit == 0 else -0.85) + orbit * math.pi

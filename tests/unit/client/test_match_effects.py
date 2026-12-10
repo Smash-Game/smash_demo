@@ -12,10 +12,11 @@ from smash_demo.client.presentation.effects import (
     impact_style,
 )
 from smash_demo.client.presentation.hud_renderer import (
-    _draw_smash_card, gauge_effect_colors, smash_charge_progress,
+    _draw_smash_card, _skill_display_state, gauge_effect_colors, smash_charge_progress,
 )
 from smash_demo.client.presentation.field_renderer import (
-    _draw_castles, _draw_haste_effects, draw_power_ball_effect, draw_special_effect,
+    _castle_light_sources, _draw_ball, _draw_castles, _draw_haste_effects,
+    draw_power_ball_effect, draw_special_effect,
 )
 from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSE_DURATION, HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
@@ -26,6 +27,62 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_skill_display_state_distinguishes_ready_charge_and_restrictions(self):
+    player = SimpleNamespace(fixed_team=('Power', 'Speed', 'Drinker'), sp=20,
+                             drinker_bottles=0, drinker_charge=0,
+                             has_basic_uses=lambda index: index != 0,
+                             is_broken=False, booom_flinch_timer=0)
+    ball = SimpleNamespace(is_smashed=False, booom_owner=None)
+    self.assertEqual(_skill_display_state(player, ball, 0, 'Power', 0)[0], 'OUT')
+    self.assertEqual(_skill_display_state(player, ball, 1, 'Speed', 4)[0], '4.0s')
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Drinker', 0)[0], 'CHARGE')
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0), ('CHARGE', 0.4))
+    player.sp = MAX_SP
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0)[0], 'READY')
+    ball.is_smashed = True
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0)[0], 'ACTIVE')
+    player.is_broken = True
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Booom', 0, True)[0], 'BREAK')
+
+  def test_smash_inner_light_is_brighter_and_wider(self):
+    from smash_demo.client.presentation.effects import _ball_inner_light
+    pg = MagicMock()
+    _ball_inner_light.cache_clear()
+    self.addCleanup(_ball_inner_light.cache_clear)
+    color = (190, 105, 245)
+    _ball_inner_light(pg, 32, color)
+    normal = pg.image.frombuffer.call_args.args[0]
+    _ball_inner_light(pg, 32, color, True)
+    strong = pg.image.frombuffer.call_args.args[0]
+    for x, y in ((32, 32), (43, 32)):
+      offset = (y * 64 + x) * 4
+      self.assertGreater(strong[offset + 3], normal[offset + 3])
+      self.assertEqual(strong[offset:offset + 3], bytes(color))
+    self.assertEqual(strong[3], 0)
+
+  def test_smash_keeps_normal_ball_material_and_external_reflections(self):
+    ball = SimpleNamespace(x=100, y=120, radius=20, img=None, is_smashed=False,
+                           haste_strength=lambda: 0, booom_owner=None, booom_blast=None)
+    lights = [(0, 0, 10, (255, 0, 0), 0.5)]
+    with patch('smash_demo.client.presentation.field_renderer.draw_slime_ball') as material, \
+         patch('smash_demo.client.presentation.field_renderer.draw_smash_lightning') as lightning, \
+         patch('smash_demo.client.presentation.field_renderer.draw_ball_energy'), \
+         patch('smash_demo.client.presentation.field_renderer.draw_haste_ball_energy'), \
+         patch('smash_demo.client.presentation.field_renderer.draw_power_ball_effect'), \
+         patch('smash_demo.client.presentation.field_renderer.draw_spin_wake'):
+      pg, screen = MagicMock(), MagicMock()
+      _draw_ball(pg, screen, ball, [], 1, lights)
+      lightning.assert_not_called()
+      ball.is_smashed = True
+      _draw_ball(pg, screen, ball, [], 1, lights)
+      self.assertEqual(material.call_count, 2)
+      self.assertEqual(material.call_args.args[-1], lights)
+      lightning.assert_called_once()
+      ball.img = MagicMock()
+      _draw_ball(pg, screen, ball, [], 1, lights)
+      self.assertEqual(material.call_count, 2)
+      ball.img.get_rect.assert_called_once_with(center=(100, 120))
+
   def test_ball_receives_player_and_external_lights_without_its_own_light(self):
     from smash_demo.client.presentation.theme import SKILL_COLORS
     player = SimpleNamespace(pid=1, is_broken=False, core_radius=15,
@@ -51,19 +108,37 @@ class SmashEffectTests(unittest.TestCase):
                             extra_players=[player("Speed"), player("Giant")],
                             doubles_mode=True, online_mode=False)
     _draw_castles(pygame, screen, geom, state)
-    calls = pygame.draw.rect.call_args_list
+    calls = pygame.draw.rect.call_args_list[2::3]
     self.assertEqual([call.args[1] for call in calls], [
-        SKILL_COLORS["Power"], SKILL_COLORS["Speed"],
-        SKILL_COLORS["Haste"], SKILL_COLORS["Giant"]])
+        tuple(round(c * 0.7) for c in SKILL_COLORS[skill])
+        for skill in ("Power", "Speed", "Haste", "Giant")])
     self.assertEqual([call.args[2] for call in calls], [
-        (2, 30, 18, 50), (2, 80, 18, 51),
-        (820, 30, 18, 50), (820, 80, 18, 51)])
+        (9, 30, 4, 50), (9, 80, 4, 51),
+        (827, 30, 4, 50), (827, 80, 4, 51)])
+    lights = _castle_light_sources(geom, state)
+    self.assertEqual([light[3] for light in lights], [
+        SKILL_COLORS['Power'], SKILL_COLORS['Speed'],
+        SKILL_COLORS['Haste'], SKILL_COLORS['Giant']])
+    self.assertEqual([light[1] for light in lights], [55, 105.5, 55, 105.5])
     pygame.draw.rect.reset_mock()
     state.doubles_mode = False
     state.p1.fixed_team = None
     _draw_castles(pygame, screen, geom, state)
-    self.assertEqual([call.args[1] for call in pygame.draw.rect.call_args_list],
-                     [NEUTRAL_GEM_LIGHT, SKILL_COLORS["Haste"]])
+    self.assertEqual([call.args[1] for call in pygame.draw.rect.call_args_list[2::3]],
+                     [tuple(round(c * 0.7) for c in color)
+                      for color in (NEUTRAL_GEM_LIGHT, SKILL_COLORS["Haste"])])
+
+  def test_power_sub_flames_follow_basic_power_timer(self):
+    pygame, screen = MagicMock(), MagicMock()
+    player = SimpleNamespace(fixed_team=('Power', 'Giant', 'Speed'), power_timer=0,
+                             basic_power_timer=0, speed_timer=0,
+                             radius=26, scale=1, x=200, y=250)
+    draw_special_effect(pygame, screen, player, 1)
+    pygame.Surface.assert_not_called()
+    player.basic_power_timer = 1
+    draw_special_effect(pygame, screen, player, 1)
+    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    self.assertGreaterEqual(pygame.draw.circle.call_count, 2)
 
   def test_sub_skill_adds_a_brief_light_but_main_skill_does_not(self):
     from smash_demo.client.presentation.theme import SKILL_COLORS
@@ -119,6 +194,18 @@ class SmashEffectTests(unittest.TestCase):
     offset = (38 * 64 + 44) * 4
     self.assertGreater(active[offset], quiet[offset])
     self.assertEqual(quiet[3], active[3])
+
+  def test_activation_strengthens_core_halo_without_alpha_overflow(self):
+    player = SimpleNamespace(pid=1, is_broken=False, fixed_team=None,
+                             radius=50, core_radius=15)
+    with patch('smash_demo.client.presentation.effects._gem_halo') as halo, \
+         patch('smash_demo.client.presentation.effects._scattered_light') as scattered:
+      draw_gem_light(MagicMock(), MagicMock(), player, (100, 100), 0, 0)
+      quiet_radius, quiet_intensity = halo.call_args.args[1], halo.call_args.args[3]
+      draw_gem_light(MagicMock(), MagicMock(), player, (100, 100), 0, 1)
+      self.assertGreater(halo.call_args.args[1], quiet_radius)
+      self.assertGreater(halo.call_args.args[3], quiet_intensity)
+      self.assertEqual(scattered.return_value.set_alpha.call_args.args[0], 255)
 
   def test_gem_light_follows_main_skill_not_player_number(self):
     from smash_demo.client.presentation.theme import SKILL_COLORS
@@ -231,7 +318,7 @@ class SmashEffectTests(unittest.TestCase):
       draw_gem_light(pygame, screen, player, (200, 250), 0.0)
       self.assertLess(halo.call_args.args[1], player.radius)
       self.assertEqual(scattered.call_args.args[1:3], (26, 15))
-      scattered.return_value.set_alpha.assert_called_once_with(round(105 + 9 * math.sin(1)))
+      scattered.return_value.set_alpha.assert_called_once_with(round(165 + 9 * math.sin(1)))
       player.radius = 78
       draw_gem_light(pygame, screen, player, (200, 250), 0.0)
       self.assertEqual(halo.call_args.args[1], 26)

@@ -1,5 +1,6 @@
 """試合フィールド・城壁・プレイヤー・ボール・Haste/スキルエフェクトの描画処理。"""
 import math
+from functools import lru_cache
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
@@ -14,10 +15,7 @@ from smash_demo.client.presentation.hud_renderer import (
     draw_doubles_stamina,
 )
 from smash_demo.client.presentation.theme import (
-    BLACK,
     CYAN,
-    DARK_GRAY,
-    GRAY,
     RED,
     SKILL_COLORS,
     WHITE,
@@ -52,8 +50,15 @@ def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foregroun
   scale = ball.radius / 32.0
   margin = math.ceil(ball.radius + (42 + 34 * strength) * scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+  if not foreground:
+    for index in range(2):
+      phase = (elapsed * 0.9 + index * 0.5) % 1.0
+      ring_radius = round(ball.radius + (5 + (14 + 8 * strength) * phase) * scale)
+      alpha = round((125 + 65 * strength) * (1 - phase))
+      pygame_mod.draw.circle(effect, (255, 130 + index * 35, 40, alpha),
+                             (margin, margin), ring_radius, max(1, round(2 * scale)))
   _draw_power_flames(pygame_mod, effect, margin, ball.radius, scale, strength, elapsed,
-                     foreground, opacity=0.6, flame_opacity=0.65, spark_count=28)
+                     foreground, opacity=0.9, flame_opacity=0.9, spark_count=34)
   screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
 
 
@@ -94,9 +99,15 @@ def _draw_power_flames(pygame_mod, effect, margin, radius, scale, strength, elap
     pygame_mod.draw.circle(effect, (255, 170 + index % 3 * 30, 65, alpha),
                            (round(x), round(y)), size)
 def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
-  strength = POWER_ATK_BONUS / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
+  main = bool(player.fixed_team and player.fixed_team[2] == 'Power' and player.power_timer > 0)
+  strength = (POWER_ATK_BONUS if main else BASIC_POWER_ATK_BONUS) / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
   _draw_power_flames(pygame_mod, effect, margin, player.radius, player.scale, strength,
-                     elapsed, rising=True, opacity=0.7, flame_opacity=0.7)
+                     elapsed, rising=True, opacity=0.9, flame_opacity=0.9)
+  for index in range(2):
+    phase = (elapsed * 0.9 + index * 0.5) % 1.0
+    ring = round(player.radius + (4 + 22 * phase) * player.scale)
+    pygame_mod.draw.circle(effect, (255, 125 + index * 35, 45, round(150 * (1 - phase))),
+                           (margin, margin), ring, max(1, round(2 * player.scale)))
 
 def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   for extra, alpha in ((18, 18), (11, 30), (5, 50)):
@@ -190,9 +201,15 @@ _SPECIAL_AURA_RENDERERS = {
 
 
 def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
-  if not player.fixed_team:
+  team = player.fixed_team
+  if getattr(player, 'basic_power_timer', 0) > 0 and not (team and team[2] == 'Power' and player.power_timer > 0):
+    margin = round(player.radius + 90 * player.scale)
+    effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+    _draw_power_aura(pygame_mod, effect, player, margin, elapsed)
+    screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
+  if not team:
     return
-  entry = _SPECIAL_AURA_RENDERERS.get(player.fixed_team[2])
+  entry = _SPECIAL_AURA_RENDERERS.get(team[2])
   if entry is None:
     return
   timer_attr, renderer = entry
@@ -315,19 +332,13 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(
     haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
     pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed)
-  if ball.is_smashed:
-    pygame_mod.draw.circle(screen, (36, 6, 78), b_pos, ball.radius)
-    for fraction, color in ((0.88, (66, 12, 120)), (0.7, (100, 22, 150)),
-                            (0.48, (145, 48, 180)), (0.25, (195, 110, 220))):
-      pygame_mod.draw.circle(screen, color, b_pos, max(1, round(ball.radius * fraction)))
-    pygame_mod.draw.circle(screen, (165, 80, 205), b_pos, ball.radius, 2)
-    draw_smash_lightning(pygame_mod, screen, ball, match_elapsed)
+  if ball.img:
+    rect = ball.img.get_rect(center=b_pos)
+    screen.blit(ball.img, rect)
   else:
-    if ball.img:
-      rect = ball.img.get_rect(center=b_pos)
-      screen.blit(ball.img, rect)
-    else:
-      draw_slime_ball(pygame_mod, screen, ball, b_pos, match_elapsed, lights)
+    draw_slime_ball(pygame_mod, screen, ball, b_pos, match_elapsed, lights)
+  if ball.is_smashed:
+    draw_smash_lightning(pygame_mod, screen, ball, match_elapsed)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True)
   draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
@@ -387,8 +398,8 @@ def _draw_booom_stacks(pygame_mod, screen, center_x, top, stacks, size=5):
     pygame_mod.draw.circle(screen, (255, 235, 170), (x, y), size, 1)
 
 
-def _draw_castles(pygame_mod, screen, geom, app_state) -> None:
-  """Color each castle by its players' main skills, split by seat in doubles."""
+def _castle_segments(geom, app_state):
+  """Return each wall segment and its owner's light color."""
   field_height = geom.field_height
   doubles = app_state.doubles_mode and not app_state.online_mode and len(app_state.extra_players) == 2
   sides = ((geom.field_left - 18, app_state.p1, 0),
@@ -397,34 +408,120 @@ def _draw_castles(pygame_mod, screen, geom, app_state) -> None:
     if doubles:
       upper_height = field_height // 2
       teammate = app_state.extra_players[teammate_index]
-      pygame_mod.draw.rect(screen, gem_light_color(player),
-                           (x, geom.field_top, 18, upper_height))
-      pygame_mod.draw.rect(screen, gem_light_color(teammate),
-                           (x, geom.field_top + upper_height, 18, field_height - upper_height))
+      yield x, geom.field_top, upper_height, gem_light_color(player)
+      yield x, geom.field_top + upper_height, field_height - upper_height, gem_light_color(teammate)
     else:
-      pygame_mod.draw.rect(screen, gem_light_color(player),
-                           (x, geom.field_top, 18, field_height))
+      yield x, geom.field_top, field_height, gem_light_color(player)
+
+
+def _castle_light_sources(geom, app_state):
+  """Approximate each luminous wall with closely spaced local light sources."""
+  sources = []
+  for x, top, height, color in _castle_segments(geom, app_state):
+    count = max(1, math.ceil(height / 55))
+    for index in range(count):
+      sources.append((x + 9, top + height * (index + 0.5) / count, 28, color, 0.25))
+  return sources
+
+
+def _draw_castles(pygame_mod, screen, geom, app_state) -> None:
+  """Draw dark glass walls with a colored, luminous interior."""
+  for x, top, height, color in _castle_segments(geom, app_state):
+    base = tuple(round(component * 0.16) for component in color)
+    middle = tuple(round(component * 0.35) for component in color)
+    inner = tuple(round(component * 0.70) for component in color)
+    glow = tuple(round(component * 0.80) for component in color)
+    pygame_mod.draw.rect(screen, base, (x, top, 18, height))
+    pygame_mod.draw.rect(screen, middle, (x + 3, top, 12, height))
+    pygame_mod.draw.rect(screen, inner, (x + 7, top, 4, height))
+    pygame_mod.draw.line(screen, glow, (x + 8, top), (x + 8, top + height - 1), 1)
+    for y in range(top + 13, top + height, 38):
+      pygame_mod.draw.circle(screen, glow, (x + 5 + (y // 38) % 8, y), 1)
+
+
+@lru_cache(maxsize=4)
+def _field_backdrop(pygame_mod, width, height):
+  """Cache a quiet, softly mottled stone-and-water surface for the arena."""
+  texture_w, texture_h = 192, 112
+  pixels = bytearray(texture_w * texture_h * 4)
+  for y in range(texture_h):
+    ny = (y + 0.5) / texture_h
+    for x in range(texture_w):
+      nx = (x + 0.5) / texture_w
+      wash = (0.50 * math.sin(nx * 11 + 1.5 * math.sin(ny * 8))
+              + 0.32 * math.sin(ny * 17 - nx * 6)
+              + 0.18 * math.sin(nx * 33 + ny * 21))
+      center = max(0.0, 1.0 - math.hypot((nx - 0.5) * 1.3, (ny - 0.5) * 1.4))
+      light = 7 * wash + 9 * center
+      offset = (y * texture_w + x) * 4
+      pixels[offset:offset + 4] = bytes((round(48 + light), round(55 + light),
+                                         round(66 + light * 1.05), 255))
+  texture = pygame_mod.image.frombuffer(bytes(pixels), (texture_w, texture_h), 'RGBA').copy()
+  field = pygame_mod.transform.smoothscale(texture, (width, height))
+  haze = pygame_mod.Surface((width, height), pygame_mod.SRCALPHA)
+  for x, y, w, h, color in (
+      (0.08, 0.12, 0.55, 0.58, (180, 195, 205, 3)),
+      (0.45, 0.34, 0.48, 0.52, (170, 180, 205, 3)),
+      (0.28, 0.05, 0.40, 0.42, (220, 205, 180, 2))):
+    for step in range(8):
+      fraction = 1 - step * 0.09
+      haze.fill((0, 0, 0, 0))
+      pygame_mod.draw.ellipse(haze, color,
+                             (round(width * (x + w * (1 - fraction) / 2)),
+                              round(height * (y + h * (1 - fraction) / 2)),
+                              max(1, round(width * w * fraction)),
+                              max(1, round(height * h * fraction))))
+      field.blit(haze, (0, 0))
+  for index in range(max(8, width * height // 23000)):
+    x = (index * 137 + 53) % width
+    y = (index * 179 + index * index * 7 + 31) % height
+    shade = 91 + (index * 17) % 20
+    pygame_mod.draw.circle(field, (shade + 8, shade + 8, shade + 12), (x, y), 1)
+  # Quiet stems and leaves stay near the edges, away from the ball.
+  for sx in (1, -1):
+    for sy in (1, -1):
+      corner_x, corner_y = (0 if sx == 1 else width - 1), (0 if sy == 1 else height - 1)
+      def point(dx, dy):
+        return corner_x + sx * dx, corner_y + sy * dy
+      pygame_mod.draw.lines(field, (119, 130, 139), False,
+                            [point(5, 48), point(12, 35), point(27, 24),
+                             point(48, 18), point(72, 16)], 1)
+      for dx, dy in ((20, 28), (39, 20), (59, 17)):
+        leaf_x, leaf_y = point(dx, dy)
+        pygame_mod.draw.ellipse(field, (119, 130, 139), (leaf_x - 4, leaf_y - 3, 9, 6), 1)
+  center = (width // 2, height // 2)
+  marker = max(12, min(60, height // 7))
+  pygame_mod.draw.circle(field, (132, 144, 150), center, marker, 1)
+  pygame_mod.draw.circle(field, (107, 119, 132), center, marker + 5, 1)
+  for index in range(8):
+    angle = index * math.tau / 8
+    tip = (round(center[0] + (marker + 5) * math.cos(angle)),
+           round(center[1] + (marker + 5) * math.sin(angle)))
+    pygame_mod.draw.circle(field, (165, 170, 164), tip, 1)
+  return field
 
 
 def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
-  screen.fill(BLACK)
+  screen.fill((23, 35, 30))
   field_w = geom.field_right - geom.field_left
   field_h = geom.field_height
+  screen.blit(_field_backdrop(pygame_mod, field_w, field_h), (geom.field_left, geom.field_top))
   pygame_mod.draw.rect(
-      screen, DARK_GRAY, (geom.field_left, geom.field_top, field_w, field_h)
+      screen, (190, 210, 180), (geom.field_left, geom.field_top, field_w, field_h), 2
   )
-  pygame_mod.draw.rect(
-      screen, WHITE, (geom.field_left, geom.field_top, field_w, field_h), 2
-  )
+  for x in (geom.field_left, geom.field_right):
+    direction = 1 if x == geom.field_left else -1
+    for y in (geom.field_top, geom.field_bottom):
+      pygame_mod.draw.line(screen, (225, 231, 199), (x, y), (x + direction * 32, y), 2)
   for x in (geom.left_move_limit, geom.right_move_limit):
-    pygame_mod.draw.line(
-        screen, GRAY, (x, geom.field_top), (x, geom.field_bottom), 2
-    )
+    pygame_mod.draw.line(screen, (150, 176, 151), (x, geom.field_top),
+                         (x, geom.field_bottom), 1)
   _draw_castles(pygame_mod, screen, geom, app_state)
 
   players = (app_state.p1, app_state.p2, *app_state.extra_players)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
   lights = environment_light_sources(app_state.ball, players)
+  lights.extend(_castle_light_sources(geom, app_state))
   if getattr(app_state, '_gem_effect_ball', None) is not app_state.ball:
     app_state._gem_effect_ball = app_state.ball
     app_state._gem_activity_tracker = GemActivityTracker()
@@ -466,13 +563,18 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
 
     if app_state.doubles_mode and not app_state.online_mode:
       role = doubles_player_label(p)
-      label = assets.font_s.render(role, True, WHITE)
-      screen.blit(label, label.get_rect(center=(pos[0], pos[1] - p.radius - 14)))
       draw_doubles_stamina(pygame_mod, screen, p, geom)
+    else:
+      role = f"{p.pid}P"
+    label_position = (pos[0], round(pos[1] - p.radius - 14))
+    shadow = assets.font_s.render(role, True, (8, 12, 20))
+    label = assets.font_s.render(role, True, WHITE)
+    screen.blit(shadow, shadow.get_rect(center=(label_position[0] + 1, label_position[1] + 1)))
+    screen.blit(label, label.get_rect(center=label_position))
 
     if p.is_broken:
       txt = assets.font_s.render(f"BREAK {p.break_timer:.1f}s", True, YELLOW)
-      screen.blit(txt, (pos[0] - txt.get_width() // 2, pos[1] - 45))
+      screen.blit(txt, (pos[0] - txt.get_width() // 2, round(pos[1] - p.radius - 42)))
     else:
       if p.power_timer > 0 and not (p.fixed_team and p.fixed_team[2] == "Power"):
         pygame_mod.draw.circle(screen, RED, pos, p.radius + 5, 2)
