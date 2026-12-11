@@ -6,12 +6,34 @@ from unittest.mock import Mock, patch
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.input.key_config import KeyConfig
 from smash_demo.client.presentation.hud_renderer import (
-    _control_labels, _draw_control_label, _draw_doubles_slots, _draw_slots,
+    CardGlowTracker, _booom_card_stacks, _control_labels, _draw_control_label, _draw_doubles_slots, _draw_slots,
     _slot_motif, _slot_skill_label, draw_hud,
 )
 
 
 class HudControlLabelsTests(unittest.TestCase):
+  def test_card_glow_fades_without_delaying_ready_state_and_resets_on_new_skill(self):
+    player = SimpleNamespace(pid=1)
+    tracker = CardGlowTracker()
+    self.assertEqual(tracker.opacity(player, 0, 'Power', True, 0), 1)
+    self.assertEqual(tracker.opacity(player, 0, 'Power', False, 1), 1)
+    middle = tracker.opacity(player, 0, 'Power', False, 1.25)
+    self.assertGreater(middle, 0)
+    self.assertLess(middle, 1)
+    self.assertEqual(tracker.opacity(player, 0, 'Power', False, 2), 0)
+    self.assertEqual(tracker.opacity(player, 0, 'Power', True, 2.1), 1)
+    self.assertEqual(tracker.opacity(player, 0, 'Speed', False, 2.2), 0)
+
+  def test_booom_card_uses_stored_or_attached_bomb_stacks(self):
+    player = SimpleNamespace(pid=1, fixed_team=('Power', 'Speed', 'Booom'), booom_stacks=2)
+    ball = SimpleNamespace(booom_owner=None, booom_stacks=0)
+    self.assertEqual(_booom_card_stacks(player, ball, 2, 'Booom'), 2)
+    ball.booom_owner, ball.booom_stacks = 1, 3
+    self.assertEqual(_booom_card_stacks(player, ball, 2, 'Booom'), 3)
+    ball.booom_owner = 2
+    self.assertEqual(_booom_card_stacks(player, ball, 2, 'Booom'), 2)
+    self.assertIsNone(_booom_card_stacks(player, ball, 0, 'Booom'))
+
   def test_haste_main_symbol_matches_the_visible_stage(self):
     player = SimpleNamespace(haste_rift=None)
     self.assertEqual(_slot_motif(player, 2, "Haste", 0), "Haste")

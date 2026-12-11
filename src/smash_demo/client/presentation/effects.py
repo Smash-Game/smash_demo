@@ -9,6 +9,57 @@ NEUTRAL_GEM_LIGHT = (185, 195, 210)
 SMASH_LIGHT_COLOR = (190, 105, 245)
 
 
+def visual_effect_fade(remaining, style):
+  """Fade presentation effects near their end without changing their timers."""
+  duration = {'Power': 0.55, 'Rainbless': 0.8, 'Speed': 0.48,
+              'Giant': 0.65, 'Haste': 0.35, 'HasteSlash': 0.05, 'Booom': 0.25,
+              'Drinker': 0.7}.get(style, 0.5)
+  amount = max(0.0, min(1.0, remaining / duration))
+  return amount * amount * (3 - 2 * amount)
+
+
+def draw_dissolving_energy(pg, screen, center, size, style, color, progress, origins=None, strength=1.0):
+  """Let the last light leave its source as element-shaped, rising fragments."""
+  progress = max(0.0, min(1.0, progress))
+  if progress <= 0 or progress >= 1 or strength <= 0:
+    return
+  fire = style in ('Power', 'power', 'Booom')
+  water = style in ('Rainbless', 'heal', 'Drinker')
+  wind = style in ('Speed', 'speed')
+  if not (fire or water or wind):
+    return
+  radius = max(8, round(size * 1.6))
+  layer = pg.Surface((radius * 2 + 1, radius * 2 + 1), pg.SRCALPHA)
+  base_alpha = math.sin(math.pi * progress) * (1 - progress * 0.45) * strength
+  for i in range(16):
+    if origins:
+      sx, sy = origins[(i * 7) % len(origins)]
+      ox, oy = (sx / 64 - 0.5) * size, (sy / 64 - 0.5) * size
+    else:
+      angle = i * 2.399963
+      spread = size * (0.18 + 0.22 * ((i * 7) % 11) / 10)
+      ox, oy = math.cos(angle) * spread, math.sin(angle) * spread
+    drift = progress * size * (0.24 + (i % 5) * 0.065)
+    wobble = math.sin(i * 2.3 + progress * 5) * size * 0.035 * progress
+    x = round(radius + ox + drift + wobble)
+    y = round(radius + oy - drift * (1.05 + (i % 3) * 0.15))
+    alpha = round(190 * base_alpha * (0.65 + (i % 4) * 0.1))
+    particle_size = max(1, round(size * (0.025 + (i % 3) * 0.008) * (1 - progress * 0.4)))
+    if fire:
+      hot = (255, 155 + (i % 3) * 25, 45)
+      pg.draw.line(layer, (*color, alpha // 2), (x - particle_size, y + particle_size * 3),
+                   (x, y), max(1, particle_size * 2))
+      pg.draw.circle(layer, (*hot, alpha), (x, y), particle_size)
+    elif water:
+      pg.draw.circle(layer, (*color, alpha), (x, y), particle_size + 1, 1)
+      pg.draw.circle(layer, (205, 245, 255, alpha // 2), (x, y), 1)
+    else:
+      length = max(3, round(size * (0.07 + i % 3 * 0.025)))
+      pg.draw.line(layer, (*color, alpha), (x - length, y + length // 2),
+                   (x, y), max(1, particle_size))
+  screen.blit(layer, (round(center[0] - radius), round(center[1] - radius)))
+
+
 def gem_light_color(player):
   """Choose the equipped main skill's light, independent of player or side."""
   team = getattr(player, "fixed_team", None)
@@ -207,7 +258,7 @@ def _gem_halo(pg, radius, color, intensity):
         continue
       offset = (y * size + x) * 4
       pixels[offset:offset + 3] = bytes(light_color)
-      pixels[offset + 3] = round(90 * (1 - distance) ** 1.25 * intensity / 8)
+      pixels[offset + 3] = min(255, round(90 * (1 - distance) ** 1.25 * intensity / 8))
   layer = pg.image.frombuffer(bytes(pixels), (size, size), "RGBA").copy()
   diameter = radius * 2 + 2
   return pg.transform.smoothscale(layer, (diameter, diameter))
@@ -276,8 +327,8 @@ def draw_gem_light(pg, screen, player, position, elapsed, activity=0.0):
   scattered.set_alpha(min(255, round(165 + 120 * activity + 9 * math.sin(elapsed * 0.65 + player.pid))))
   screen.blit(scattered, (round(position[0] - aura_radius - 1),
                           round(position[1] - aura_radius - 1)))
-  radius = min(max(1, aura_radius - 1), max(1, round(player.core_radius * (1.7 + 0.45 * activity))))
-  intensity = 7 + round(5 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.8 + player.pid))
+  radius = min(max(1, aura_radius - 1), max(1, round(player.core_radius * (1.7 + 0.8 * activity))))
+  intensity = 7 + round(9 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.8 + player.pid))
   halo = _gem_halo(pg, radius, color, intensity)
   screen.blit(halo, (round(position[0] - radius - 1), round(position[1] - radius - 1)))
 
@@ -286,8 +337,8 @@ def draw_gem_spill(pg, screen, player, position, elapsed, activity=0.0):
   """Let a restrained, core-colored glow fall beyond the aura's edge."""
   if player.is_broken:
     return
-  radius = max(1, round(player.core_radius * (3.5 + 0.8 * activity)))
-  intensity = 7 + round(5 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.2 + player.pid))
+  radius = max(1, round(player.core_radius * (3.5 + 1.5 * activity)))
+  intensity = 7 + round(9 * activity + 0.5 + 0.5 * math.sin(elapsed * 1.2 + player.pid))
   glow = _gem_halo(pg, radius, gem_light_color(player), intensity)
   screen.blit(glow, (round(position[0] - radius - 1), round(position[1] - radius - 1)))
 
@@ -304,12 +355,12 @@ def _orb_pixels(color, luminous=True, size=96, activity=0.0):
         continue
       edge = min(1.0, (1 - distance) * size / 2)
       depth = math.sqrt(1 - distance * distance)
-      width = 0.21 + 0.20 * activity
+      width = 0.21 + 0.25 * activity
       light = math.exp(-(((nx - 0.12) / width) ** 2 + ((ny - 0.20) / (width * 1.12)) ** 2))
       reflection = math.exp(-(((nx + 0.34) / 0.22) ** 2 + ((ny + 0.43) / 0.09) ** 2))
       rim = math.exp(-((distance - 0.91) / 0.055) ** 2)
       inner_haze = math.exp(-(((nx + 0.15) / 0.55) ** 2 + ((ny - 0.10) / 0.32) ** 2))
-      inner_light = ((0.76 + 0.55 * activity) * light + (0.10 + 0.18 * activity) * inner_haze
+      inner_light = ((0.76 + 0.85 * activity) * light + (0.10 + 0.24 * activity) * inner_haze
                      if luminous else 0.05 * light)
       offset = (y * size + x) * 4
       for index, component in enumerate(color):
@@ -474,10 +525,11 @@ class GemActivityTracker:
       self.previous[player.pid] = state
       age = elapsed - self.flash_started.get(player.pid, elapsed - 1)
       flash = max(0.0, min(1.0, 1 - age / 0.7))
-      held = max((getattr(player, name, 0) for name in (
-          "power_timer", "basic_power_timer", "heal_timer", "speed_timer",
-          "giant_timer", "haste_mag_timer")), default=0)
-      sustained = 0.45 * min(1.0, max(0.0, held) / 0.3)
+      held = max((visual_effect_fade(getattr(player, name, 0), style) for name, style in (
+          ("power_timer", "Power"), ("basic_power_timer", "Power"),
+          ("heal_timer", "Rainbless"), ("speed_timer", "Speed"),
+          ("giant_timer", "Giant"), ("haste_mag_timer", "Haste"))), default=0)
+      sustained = 0.60 * held
       result[player.pid] = 0.0 if player.is_broken else max(flash * flash, sustained)
     return result
 
@@ -491,7 +543,7 @@ class GemActivityTracker:
       age = elapsed - flash[0]
       if not 0 <= age < 0.6:
         continue
-      strength = 0.32 * (1 - age / 0.6) ** 2
+      strength = 0.48 * (1 - age / 0.6) ** 2
       angle = player.pid * 1.7 + age * 1.2
       sources.append((position[0] + math.cos(angle) * player.radius * 0.8,
                       position[1] + math.sin(angle) * player.radius * 0.8,
@@ -771,31 +823,40 @@ def draw_player_energy(pg, screen, player, position, elapsed):
   power_main = bool(player.fixed_team and player.fixed_team[2] == 'Power'
                     and player.power_timer > 0)
   if (player.power_timer > 0 or player.basic_power_timer > 0) and not power_main:
-    effects.append((255, 100, 55))
+    effects.append(((255, 100, 55), visual_effect_fade(max(player.power_timer, player.basic_power_timer), 'Power'), None))
   if player.haste_mag_timer > 0:
-    effects.append((190, 120, 255))
+    effects.append(((190, 120, 255), visual_effect_fade(player.haste_mag_timer, 'Haste'), None))
   speed_main = bool(player.fixed_team and player.fixed_team[2] == 'Speed')
   if (player.speed_timer > 0 and not speed_main) or player.dash_timer > 0:
-    effects.append((105, 235, 165))
+    effects.append(((105, 235, 165), visual_effect_fade(max(player.speed_timer, player.dash_timer), 'Speed'), 'Speed'))
   if player.heal_timer > 0 or player.shield_amount > 0:
-    effects.append((105, 255, 205))
+    rainbless_main = bool(player.fixed_team and player.fixed_team[2] == 'Rainbless'
+                          and player.heal_timer > 0)
+    shield_time = max((shield.get('remaining', 0) for shield in getattr(player, 'shields', ())), default=0)
+    shield_fade = visual_effect_fade(shield_time, 'Rainbless') if shield_time else float(player.shield_amount > 0)
+    effects.append(((105, 200, 255) if rainbless_main else (105, 255, 205),
+                    max(visual_effect_fade(player.heal_timer, 'Rainbless'), shield_fade),
+                    None if rainbless_main else 'heal'))
   if player.giant_timer > 0:
-    effects.append((195, 145, 255))
+    effects.append(((195, 145, 255), visual_effect_fade(player.giant_timer, 'Giant'), None))
   if player.booom_debuff_timer > 0:
-    effects.append((255, 135, 55))
+    effects.append(((255, 135, 55), visual_effect_fade(player.booom_debuff_timer, 'Booom'), None))
   if not effects:
     return
   radius = player.radius
   margin = round(radius + 38 * player.scale)
   layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
-  for index, color in enumerate(effects):
-    _glow(pg, screen, position, radius + 35 * player.scale, color, 0.48)
+  for index, (color, fade, scatter_style) in enumerate(effects):
+    _glow(pg, screen, position, radius + 35 * player.scale, color, 0.48 * fade)
     orbit = radius + (8 + index * 5) * player.scale
-    pygame_alpha = round(65 + 20 * math.sin(elapsed * 3 + index))
+    pygame_alpha = round((65 + 20 * math.sin(elapsed * 3 + index)) * fade)
     pg.draw.circle(layer, (*color, pygame_alpha), (margin, margin),
                    round(orbit), max(1, round(player.scale)))
+    if scatter_style and fade < 1:
+      draw_dissolving_energy(pg, screen, position, radius * 2, scatter_style, color,
+                             1 - fade, strength=0.65)
   if player.shield_amount > 0:
-    pg.draw.circle(layer, (155, 255, 230, 120), (margin, margin),
+    pg.draw.circle(layer, (155, 255, 230, round(120 * shield_fade)), (margin, margin),
                    round(radius + 6 * player.scale), max(1, round(2 * player.scale)))
   screen.blit(layer, (round(position[0] - margin), round(position[1] - margin)))
 

@@ -4,7 +4,9 @@ from functools import lru_cache
 
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.net import SNAPSHOT_TICK_RATE
-from smash_demo.client.presentation.effects import _nebula_density, gem_light_color
+from smash_demo.client.presentation.effects import (
+    _nebula_density, draw_dissolving_energy, gem_light_color, visual_effect_fade,
+)
 from smash_demo.client.presentation.theme import (
     BLACK,
     CYAN,
@@ -433,7 +435,7 @@ def _slot_skill_label(
   if skill == "Booom" and slot_idx == 2:
     if remote_ready:
       return "BOOM!" if compact else "DETONATE!"
-    return f"Booom {player.booom_stacks}/{BOOOM_MAX_STACKS}"
+    return "Booom"
   if skill == "Drinker" and slot_idx == 2:
     return f"Drink {player.drinker_bottles}/{DRINKER_MAX_BOTTLES}"
   return skill if skill else "-"
@@ -547,7 +549,7 @@ def _draw_skill_panel(pygame_mod, screen, x, y, width, height, color, radius, ch
   pygame_mod.draw.line(screen, highlight, (x + 13, y + 6), (x + width - 13, y + 6), 1)
 
 
-def _draw_spirit_energy(pygame_mod, screen, x, y, width, height, color, elapsed):
+def _draw_spirit_energy(pygame_mod, screen, x, y, width, height, color, elapsed, opacity=1.0):
   """Animate restrained colored light within the aura-like card material."""
   layer = pygame_mod.Surface((width, height), pygame_mod.SRCALPHA)
   glow = tuple(min(255, round(component * 0.86 + 12)) for component in color)
@@ -561,6 +563,8 @@ def _draw_spirit_energy(pygame_mod, screen, x, y, width, height, color, elapsed)
     py = round(height * (0.25 + 0.65 * phase))
     alpha = round((35 + 75 * (index % 3 == 0)) * math.sin(math.pi * phase))
     pygame_mod.draw.circle(layer, (*glow, alpha), (px, py), 1)
+  if opacity < 1:
+    layer.set_alpha(round(255 * opacity))
   screen.blit(layer, (x, y))
 
 
@@ -605,14 +609,15 @@ def _skill_motif(pygame_mod, skill):
   elif skill == 'Haste':
     # Reproduce the narrow, uneven fissure used by the in-game rift.
     fissure = [(32, 3), (39, 22), (35, 35), (32, 61), (25, 40), (29, 24)]
-    draw.polygon(layer, (25, 10, 45, 90), fissure)
+    draw.polygon(layer, (18, 8, 35, 235), fissure)
     draw.lines(layer, ink, True, fissure, 5)
-    draw.line(layer, soft, fissure[0], fissure[3], 3)
+    draw.line(layer, soft, fissure[0], fissure[3], 1)
   elif skill == 'HasteSlash':
     # A curved blade like the expanding crescent in _draw_haste_effects.
     points = [(round(19 + 25 * (1 - ((y - 32) / 27) ** 2)), y)
               for y in range(5, 60, 2)]
-    draw.lines(layer, ink, False, points, 7)
+    draw.lines(layer, ink, False, points, 9)
+    draw.lines(layer, (18, 8, 35, 235), False, points, 4)
     draw.lines(layer, soft, False, [(x - 6, y) for x, y in points[3:-3]], 3)
   elif skill == 'Booom':
     draw.polygon(layer, ink, [(32, 5), (37, 22), (52, 14), (44, 29), (60, 34),
@@ -632,17 +637,22 @@ def _skill_motif(pygame_mod, skill):
 @lru_cache(maxsize=32)
 def _motif_line_points(pygame_mod, skill):
   """Sample the symbol itself so every effect originates on a drawn stroke."""
-  mask = pygame_mod.mask.from_surface(_skill_motif(pygame_mod, skill), 100)
-  points = [(x, y) for y in range(2, 64, 4) for x in range(2, 64, 4) if mask.get_at((x, y))]
+  motif = _skill_motif(pygame_mod, skill)
+  mask = pygame_mod.mask.from_surface(motif, 100)
+  points = [(x, y) for y in range(2, 64, 4) for x in range(2, 64, 4)
+            if mask.get_at((x, y)) and (skill not in ('Haste', 'HasteSlash')
+                                        or max(motif.get_at((x, y))[:3]) > 100)]
   return tuple(points[::max(1, math.ceil(len(points) / 64))])
 
 
-def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed, intensity=1.0):
+def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
+                         intensity=1.0, stacks=None, main_effect=None):
   """Emanate each skill's distinctive energy from its symbol's actual strokes."""
   margin = max(14, size // 2)
   dim = size + 2 * margin
   haze = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
   sparks = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
+  accents = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
   fire = skill in ('Power', 'power')
   water = skill in ('Rainbless', 'heal')
   wind = skill in ('Speed', 'speed')
@@ -651,21 +661,34 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   slash = skill == 'HasteSlash'
   blast = skill == 'Booom'
   beer = skill == 'Drinker'
-  glow = ((255, 105, 30) if fire else (90, 240, 225) if water else
-          (135, 245, 200) if wind else (255, 180, 60) if blast or beer else color)
-  hot = ((255, 220, 115) if fire or blast else (205, 255, 250) if water or wind else
-         (255, 225, 145) if beer else tuple(min(255, round(c * 0.7 + 75)) for c in color))
+  blast_level = (max(0.0, min(1.0, (stacks - 1) / max(1, BOOOM_MAX_STACKS - 1)))
+                 if blast and stacks is not None else 0.5)
+  glow = ((245, 45, 15) if fire else (35, 150, 225) if water and skill == 'Rainbless' else (35, 210, 165) if water else
+          (45, 215, 115) if wind else (255, 125, 25) if blast else
+          (230, 155, 30) if beer else color)
+  hot = ((255, 110, 30) if fire else (255, 155, 30) if blast else
+         (85, 200, 255) if water and skill == 'Rainbless' else (75, 245, 190) if water else (95, 250, 155) if wind else
+         (250, 195, 65) if beer else tuple(min(255, round(c * 0.9 + 20)) for c in color))
   for index, (sx, sy) in enumerate(_motif_line_points(pygame_mod, skill)):
     px = margin + round(sx * size / 64)
     py = margin + round(sy * size / 64)
-    phase = (elapsed * (1.15 if fire else 0.55) + index * 0.371) % 1.0
+    phase = (elapsed * (1.15 if fire else 0.65 + 0.40 * blast_level if blast else 0.55)
+             + index * 0.371) % 1.0
     wave = math.sin(elapsed * 3 + index * 1.7)
-    pygame_mod.draw.circle(haze, (*glow, round(75 * intensity)), (px, py), max(3, size // 12))
+    base_glow = (0.65 + 0.35 * blast_level) if blast else 1.0
+    pygame_mod.draw.circle(haze, (*glow, round(75 * intensity * base_glow)), (px, py), max(3, size // 12))
     if fire:
       length = size * (0.12 + 0.22 * phase)
       tip = (round(px + wave * size * 0.08), round(py - length))
       pygame_mod.draw.line(haze, (*glow, round(120 * intensity * (1 - phase * 0.35))), (px, py), tip, max(3, size // 10))
       pygame_mod.draw.line(sparks, (*hot, round(150 * intensity * (1 - phase))), (px, py), tip, max(1, size // 32))
+      if index % 7 == 0:
+        tongue = max(2, round(size * 0.065 * (1 - phase * 0.5)))
+        pygame_mod.draw.polygon(accents, (255, 75, 20, round(160 * intensity * (1 - phase * 0.4))),
+                                [(px - tongue, py), tip, (px + tongue, py)])
+        ember_y = round(py - length - phase * size * 0.12)
+        pygame_mod.draw.circle(sparks, (255, 155, 45, round(180 * intensity * (1 - phase))),
+                               (tip[0], ember_y), max(1, size // 48))
     elif water:
       points = [(round(px + step * size * 0.025),
                  round(py + math.sin(elapsed * 3 + index + step * 0.8) * size * 0.045))
@@ -678,19 +701,37 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
         cross = (*hot, round(150 * intensity * (1 - phase)))
         pygame_mod.draw.line(sparks, cross, (px - arm, cross_y), (px + arm, cross_y), 1)
         pygame_mod.draw.line(sparks, cross, (px, cross_y - arm), (px, cross_y + arm), 1)
+      if index % 8 == 0:
+        rise = round(phase * size * 0.20)
+        bubble_center = (round(px + wave * size * 0.06), py - rise)
+        pygame_mod.draw.circle(accents, (*hot, round(135 * intensity * (1 - phase))),
+                               bubble_center, max(2, size // 20), 1)
     elif wind or giant or rift or slash:
       # Their coherent bands, rings or slashes are drawn below as whole shapes.
       continue
     else:
       dx, dy = sx - 32, sy - 32
       distance = max(1.0, math.hypot(dx, dy))
-      length = size * ((0.09 + 0.20 * phase) if blast else (0.08 + 0.13 * phase) if giant else (0.025 + 0.06 * phase))
+      length = size * ((0.07 + (0.11 + 0.18 * blast_level) * phase) if blast else (0.025 + 0.06 * phase))
       tip = (round(px + dx / distance * length), round(py + dy / distance * length))
       if blast and index % 3 == 0:
-        pygame_mod.draw.circle(sparks, (*hot, round(170 * intensity * (1 - phase))), tip, max(1, size // 28))
+        pygame_mod.draw.circle(sparks, (*hot, round((105 + 80 * blast_level) * intensity * (1 - phase))),
+                               tip, max(1, round(size * (0.025 + 0.025 * blast_level))))
+        if index % 9 == 0:
+          trail = (round(tip[0] - dx / distance * size * 0.08),
+                   round(tip[1] - dy / distance * size * 0.08))
+          pygame_mod.draw.line(accents, (*glow, round((110 + 90 * blast_level) * intensity * (1 - phase))),
+                               trail, tip, max(1, size // 32))
       else:
-        pygame_mod.draw.line(sparks, (*hot, round(150 * intensity * (1 - phase * 0.5))), (px, py), tip, max(1, size // 24 if giant else size // 36))
+        pygame_mod.draw.line(sparks, (*hot, round((95 + 90 * blast_level if blast else 150) * intensity * (1 - phase * 0.5))),
+                             (px, py), tip, max(1, size // 36))
   origin_center = (margin + size / 2, margin + size / 2)
+  if blast and stacks is not None and stacks > 0:
+    for index in range(max(1, min(BOOOM_MAX_STACKS, stacks))):
+      phase = (elapsed * (0.65 + 0.35 * blast_level) + index / BOOOM_MAX_STACKS) % 1.0
+      radius = round(size * (0.28 + (0.10 + 0.25 * blast_level) * phase))
+      pygame_mod.draw.circle(accents, (*glow, round((50 + 100 * blast_level) * intensity * (1 - phase))),
+                             (round(origin_center[0]), round(origin_center[1])), radius, max(1, size // 32))
   if wind:
     # Follow the infinity stroke, with soft, fading Speed-like air.
     for strand in range(4):
@@ -699,36 +740,60 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
       for step in range(25):
         angle = start + step * 0.085
         sx, sy = _speed_symbol_point(angle)
-        spread = math.sin(math.pi * step / 24) * (1 if strand % 2 == 0 else -1) * (4 + 2 * math.sin(elapsed * 2 + strand))
+        spread = math.sin(math.pi * step / 24) * (1 if strand % 2 == 0 else -1) * (2 + math.sin(elapsed * 2 + strand))
         points.append((round(margin + sx * size / 64),
                        round(margin + (sy + spread) * size / 64)))
       for step in range(len(points) - 1):
         fade = math.sin(math.pi * (step + 0.5) / (len(points) - 1))
-        pygame_mod.draw.lines(haze, (105, 240, 165, round(165 * intensity * fade)),
-                              False, points[step:step + 2], max(4, size // 6))
-        pygame_mod.draw.lines(sparks, (200, 255, 220, round(245 * intensity * fade)),
+        pygame_mod.draw.lines(haze, (45, 215, 115, round(165 * intensity * fade)),
+                              False, points[step:step + 2], max(3, size // 9))
+        pygame_mod.draw.lines(sparks, (95, 250, 155, round(245 * intensity * fade)),
                               False, points[step:step + 2], max(2, size // 24))
+      # A bright moving head and a fine trailing wisp follow the same stroke.
+      head_x, head_y = _speed_symbol_point(start)
+      head = (round(margin + head_x * size / 64), round(margin + head_y * size / 64))
+      pygame_mod.draw.circle(accents, (95, 250, 155, round(170 * intensity)),
+                             head, max(1, size // 32))
   elif giant:
     # Repeating expanding rings echo the enlarged in-game aura.
     for index in range(3):
       phase = (elapsed * 0.65 + index / 3) % 1.0
       ring = round(size * (0.28 + 0.30 * phase))
-      pygame_mod.draw.circle(sparks, (205, 175, 255, round(165 * intensity * (1 - phase))),
+      pygame_mod.draw.circle(sparks, (185, 115, 250, round(165 * intensity * (1 - phase))),
                              (round(origin_center[0]), round(origin_center[1])), ring, max(1, size // 30))
+      pygame_mod.draw.circle(accents, (155, 100, 245, round(70 * intensity * (1 - phase))),
+                             (round(origin_center[0]), round(origin_center[1])),
+                             ring + max(2, size // 18), max(1, size // 24))
   elif rift:
     # A breathing vertical halo mirrors the in-game rift.
     pulse = 0.84 + 0.16 * math.sin(elapsed * 4)
     rect = pygame_mod.Rect(0, 0, max(2, round(size * 0.38 * pulse)), round(size * 0.78))
     rect.center = (round(origin_center[0]), round(origin_center[1]))
     pygame_mod.draw.ellipse(haze, (165, 85, 245, round(85 * intensity)), rect, max(2, size // 12))
-    pygame_mod.draw.ellipse(sparks, (225, 195, 255, round(170 * intensity)), rect, max(1, size // 32))
+    pygame_mod.draw.ellipse(sparks, (195, 115, 255, round(170 * intensity)), rect, max(1, size // 32))
+    for index in range(4):
+      phase = (elapsed * 0.48 + index / 4) % 1.0
+      side = -1 if index % 2 else 1
+      sx = round(origin_center[0] + side * size * (0.11 + 0.14 * phase))
+      sy = round(origin_center[1] + size * (0.38 - 0.76 * phase))
+      pygame_mod.draw.line(accents, (190, 100, 255, round(155 * intensity * (1 - phase))),
+                           (sx, sy), (round(sx + side * size * 0.10), round(sy - size * 0.05)),
+                           max(1, size // 36))
   elif slash:
     # The leak follows the same vertical curved cutting edge as the symbol.
     points = [(round(origin_center[0] + size * (0.19 - 0.39 * t * t)),
                round(origin_center[1] + size * 0.44 * t))
               for t in (-1 + step / 12 for step in range(25))]
     pygame_mod.draw.lines(haze, (155, 65, 255, round(110 * intensity)), False, points, max(3, size // 10))
-    pygame_mod.draw.lines(sparks, (235, 210, 255, round(200 * intensity)), False, points, max(1, size // 30))
+    pygame_mod.draw.lines(sparks, (200, 125, 255, round(200 * intensity)), False, points, max(1, size // 30))
+    for index in range(4):
+      phase = (elapsed * 0.9 + index / 4) % 1.0
+      t = -1 + 2 * phase
+      px = round(origin_center[0] + size * (0.19 - 0.39 * t * t))
+      py = round(origin_center[1] + size * 0.44 * t)
+      pygame_mod.draw.line(accents, (195, 100, 255, round(160 * intensity * (1 - phase))),
+                           (px, py), (round(px - size * 0.10), round(py + size * 0.025)),
+                           max(1, size // 36))
   if beer:
     # Amber beer and a head of foam remain inside the mug while bubbles rise.
     for index in range(6):
@@ -737,32 +802,78 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
       py = margin + round(size * (0.69 - 0.30 * phase))
       pygame_mod.draw.circle(sparks, (*hot, round(160 * intensity * math.sin(math.pi * phase))),
                              (px, py), max(1, size // 32), 1)
+      if index % 2 == 0:
+        pygame_mod.draw.circle(accents, (255, 195, 75, round(100 * intensity * math.sin(math.pi * phase))),
+                               (px, py), max(2, size // 24), 1)
   origin = (center[0] - size // 2 - margin, center[1] - size // 2 - margin)
-  if intensity >= 1.0:
+  if main_effect if main_effect is not None else intensity >= 1.0:
     # Main skills cast a wider, softer bloom from the actual animated strokes.
     reduced = pygame_mod.transform.smoothscale(haze, (max(1, dim // 6), max(1, dim // 6)))
     bloom = pygame_mod.transform.smoothscale(reduced, (dim, dim))
     screen.blit(bloom, origin)
   screen.blit(haze, origin)
   screen.blit(sparks, origin)
-  if intensity >= 1.0:
-    sparks.set_alpha(150)
+  screen.blit(accents, origin)
+  if main_effect if main_effect is not None else intensity >= 1.0:
+    sparks.set_alpha(round(150 * min(1.0, intensity)))
     screen.blit(sparks, origin)
 
 
 def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, elapsed, ready,
-                      is_main=False):
+                      is_main=False, stacks=None, glow_opacity=None):
   if not skill:
     return
   size = min(60, height - 8, width - 12)
   center = (x + width - size // 2 - 7, y + height - size // 2 - 6)
   pulse = 0.5 + 0.5 * math.sin(elapsed * (3.2 if skill in ('Power', 'power') else 1.4) + x * 0.025)
-  if ready:
+  opacity = float(ready) if glow_opacity is None else max(0.0, min(1.0, glow_opacity))
+  if opacity > 0:
     _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
-                         1.0 if is_main else 0.55)
+                         (1.0 if is_main else 0.55) * opacity, stacks, is_main)
+    if not ready:
+      draw_dissolving_energy(pygame_mod, screen, center, size, skill, color, 1 - opacity,
+                             _motif_line_points(pygame_mod, skill), 1.0 if is_main else 0.6)
   symbol = pygame_mod.transform.smoothscale(_skill_motif(pygame_mod, skill), (size, size))
-  symbol.set_alpha(round((195 + 45 * pulse) if ready else 90))
+  symbol.set_alpha(round(90 + (105 + 45 * pulse) * opacity))
   screen.blit(symbol, (center[0] - size // 2, center[1] - size // 2))
+
+
+def _booom_card_stacks(player, ball, slot_idx, skill):
+  """Reflect the player's stored stacks or their currently attached bomb."""
+  if skill != 'Booom' or slot_idx != 2 or not getattr(player, 'fixed_team', None):
+    return None
+  if ball is not None and getattr(ball, 'booom_owner', None) == player.pid:
+    return getattr(ball, 'booom_stacks', 0)
+  return getattr(player, 'booom_stacks', 0)
+
+
+class CardGlowTracker:
+  """Keep a short presentation-only afterglow as cards become unavailable."""
+
+  def __init__(self):
+    self.slots = {}
+
+  def opacity(self, player, index, skill, ready, elapsed):
+    key = (getattr(player, 'pid', id(player)), index)
+    previous = self.slots.get(key)
+    if previous is None or previous['skill'] != skill or elapsed < previous['time']:
+      previous = {'skill': skill, 'ready': ready, 'ended': None, 'time': elapsed}
+      self.slots[key] = previous
+    elif previous['ready'] and not ready:
+      previous['ended'] = elapsed
+    if ready:
+      previous['ended'] = None
+      result = 1.0
+    elif previous['ended'] is None:
+      result = 0.0
+    else:
+      age = elapsed - previous['ended']
+      duration = {'Power': 0.55, 'Rainbless': 0.8, 'Speed': 0.48,
+                  'Giant': 0.65, 'Haste': 0.35, 'Booom': 0.25,
+                  'Drinker': 0.7}.get(skill, 0.5)
+      result = visual_effect_fade(max(0.0, duration - age), skill)
+    previous['ready'], previous['time'] = ready, elapsed
+    return result
 
 
 def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
@@ -785,6 +896,9 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         p, app_state.ball, i, sk, cd
     )
     state, progress = _skill_display_state(p, app_state.ball, i, sk, cd, remote_ready, stock_limit)
+    tracker = getattr(app_state, '_card_glow_tracker', None)
+    glow = (tracker.opacity(p, i, sk, state == 'READY', app_state.match_elapsed)
+            if tracker else float(state == 'READY'))
 
     uses_image = bool(sk and assets.card_imgs.get(sk)) and sk != "Smash Ball"
     if sk == "Smash Ball":
@@ -797,13 +911,13 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
       _draw_skill_panel(pygame_mod, screen, x, y, card_w, card_h, col, 13,
                         1.0 if state == 'READY' else 0.48 * progress)
 
-    if sk and state == 'READY':
+    if sk and glow > 0:
       _draw_spirit_energy(pygame_mod, screen, x, y, card_w, card_h,
-                          SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed)
+                          SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, glow)
     if sk and sk != 'Smash Ball' and not uses_image:
       _draw_skill_motif(pygame_mod, screen, x, y, card_w, card_h, _slot_motif(p, i, sk, cd),
                         SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, state == 'READY',
-                        bool(p.fixed_team and i == 2))
+                        bool(p.fixed_team and i == 2), _booom_card_stacks(p, app_state.ball, i, sk), glow)
 
     if sk == "Smash Ball":
       dark_height = int(card_h * (1.0 - smash_charge_progress(p.sp, stock_limit)))
@@ -859,7 +973,7 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
 
 def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, key_labels_2p, assets,
-                        elapsed=0.0) -> None:
+                        elapsed=0.0, glow_tracker=None) -> None:
   role = doubles_player_label(player)
   label = assets.font_s.render(role, True, WHITE)
   screen.blit(label, (x, y + 3))
@@ -869,6 +983,8 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     cooldown = player.slot_cooldowns[index]
     remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
     state, progress = _skill_display_state(player, ball, index, skill, cooldown, remote_ready)
+    glow = (glow_tracker.opacity(player, index, skill, state == 'READY', elapsed)
+            if glow_tracker else float(state == 'READY'))
     rect = pygame_mod.Rect(x + 52 + position * 95, y, 90, 48)
     if index == 2 and skill == "Drinker":
       _draw_alcohol_gauge(pygame_mod, screen, player, rect.x, rect.y - 18, rect.width, assets.font_s)
@@ -876,12 +992,12 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     color = SKILL_COLORS.get(skill, GRAY)
     _draw_skill_panel(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height, color, 8,
                       1.0 if state == 'READY' else 0.48 * progress)
-    if skill and state == 'READY':
-      _draw_spirit_energy(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height, color, elapsed)
+    if skill and glow > 0:
+      _draw_spirit_energy(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height, color, elapsed, glow)
     if skill:
       _draw_skill_motif(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height,
                         _slot_motif(player, index, skill, cooldown), color, elapsed,
-                        state == 'READY', index == 2)
+                        state == 'READY', index == 2, _booom_card_stacks(player, ball, index, skill), glow)
     border = tuple(round(80 + c * 0.48) for c in color) if state == 'READY' else (66, 76, 94)
     pygame_mod.draw.rect(screen, border, rect, 1, border_radius=8)
     role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"
@@ -934,6 +1050,10 @@ def _control_labels(pygame_mod, app_state, controllers, player_index):
 
 
 def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> None:
+  ball = getattr(app_state, 'ball', None)
+  if not hasattr(app_state, '_card_glow_tracker') or getattr(app_state, '_card_glow_ball', None) is not ball:
+    app_state._card_glow_ball = ball
+    app_state._card_glow_tracker = CardGlowTracker()
   _draw_player_hud(
       pygame_mod, screen, app_state.p1, geom.field_left, False, app_state, assets
   )
@@ -1043,19 +1163,19 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
     second_y = geom.field_bottom + 80 if has_drinker else geom.field_bottom + 78
     _draw_doubles_slots(
         pygame_mod, screen, app_state.p1, app_state.ball, geom.field_left, first_y,
-        key_labels_1p, key_labels_2p, assets, app_state.match_elapsed
+        key_labels_1p, key_labels_2p, assets, app_state.match_elapsed, app_state._card_glow_tracker
     )
     _draw_doubles_slots(
         pygame_mod, screen, app_state.extra_players[0], app_state.ball, geom.field_left,
-        second_y, key_labels_1p, key_labels_2p, assets, app_state.match_elapsed
+        second_y, key_labels_1p, key_labels_2p, assets, app_state.match_elapsed, app_state._card_glow_tracker
     )
     _draw_doubles_slots(
         pygame_mod, screen, app_state.p2, app_state.ball, 665, first_y,
-        key_labels_1p, key_labels_2p, assets, app_state.match_elapsed
+        key_labels_1p, key_labels_2p, assets, app_state.match_elapsed, app_state._card_glow_tracker
     )
     _draw_doubles_slots(
         pygame_mod, screen, app_state.extra_players[1], app_state.ball, 665,
-        second_y, key_labels_1p, key_labels_2p, assets, app_state.match_elapsed
+        second_y, key_labels_1p, key_labels_2p, assets, app_state.match_elapsed, app_state._card_glow_tracker
     )
   else:
     _draw_slots(

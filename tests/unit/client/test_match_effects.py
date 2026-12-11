@@ -27,6 +27,17 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_elemental_effects_fade_smoothly_near_the_end(self):
+    from smash_demo.client.presentation.effects import visual_effect_fade
+    for style in ('Power', 'Rainbless', 'Speed', 'Giant', 'Haste', 'Booom', 'Drinker'):
+      self.assertEqual(visual_effect_fade(0, style), 0)
+      self.assertEqual(visual_effect_fade(2, style), 1)
+      self.assertGreater(visual_effect_fade(0.1, style), 0)
+      self.assertLess(visual_effect_fade(0.1, style), 1)
+    self.assertEqual(visual_effect_fade(0.1, 'HasteSlash'), 1)
+    self.assertGreater(visual_effect_fade(0.025, 'HasteSlash'), 0)
+    self.assertLess(visual_effect_fade(0.025, 'HasteSlash'), 1)
+
   def test_skill_display_state_distinguishes_ready_charge_and_restrictions(self):
     player = SimpleNamespace(fixed_team=('Power', 'Speed', 'Drinker'), sp=20,
                              drinker_bottles=0, drinker_charge=0,
@@ -181,7 +192,7 @@ class SmashEffectTests(unittest.TestCase):
     player = SimpleNamespace(pid=1, is_broken=False, power_timer=2,
                              slot_cooldowns=[0, 0, 0], drinker_bottles=3)
     tracker = GemActivityTracker()
-    self.assertAlmostEqual(tracker.update([player], 0)[1], 0.45)
+    self.assertAlmostEqual(tracker.update([player], 0)[1], 0.60)
     player.power_timer = 0
     player.drinker_bottles = 2
     self.assertEqual(tracker.update([player], 1)[1], 1)

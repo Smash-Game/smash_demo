@@ -14,17 +14,17 @@ GREEN = (80, 220, 120)
 YELLOW = (250, 210, 60)
 CYAN = (70, 230, 230)
 SKILL_COLORS = {
-    "heal": GREEN,
-    "power": RED,
+    "heal": (55, 210, 175),
+    "power": (245, 65, 45),
     "speed": CYAN,
     "Smash Ball": (66, 18, 112),
-    "Power": RED,
-    "Rainbless": GREEN,
-    "Speed": (105, 235, 165),
-    "Giant": (190, 145, 240),
+    "Power": (245, 65, 45),
+    "Rainbless": (45, 165, 220),
+    "Speed": (75, 225, 135),
+    "Giant": (165, 145, 240),
     "Haste": (200, 115, 255),
     "Booom": (255, 150, 55),
-    "Drinker": (225, 190, 95),
+    "Drinker": (225, 165, 65),
 }
 
 
