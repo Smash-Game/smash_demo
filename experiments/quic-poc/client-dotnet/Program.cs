@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Quic;
+using System.Collections.Concurrent;
 
 internal static unsafe class Program
 {
@@ -43,9 +44,8 @@ internal static unsafe class Program
     private static int DatagramMaxSendLength;
     private static string? DatagramReceivedText;
 
-    // DatagramSendに渡すバッファ。
-    // 接続終了まで保持する。
-    private static IntPtr DatagramSendAllocation = IntPtr.Zero;
+    private static readonly ConcurrentDictionary<IntPtr, byte>
+        PendingDatagramSends = new();
 
     private static int Main()
     {
@@ -475,14 +475,6 @@ internal static unsafe class Program
                     Console.WriteLine("[OK] MsQuic API closed.");
                 }
 
-                if (DatagramSendAllocation != IntPtr.Zero)
-                {
-                    Marshal.FreeHGlobal(DatagramSendAllocation);
-                    DatagramSendAllocation = IntPtr.Zero;
-
-                    Console.WriteLine("[OK] DATAGRAM send buffer released.");
-                }
-
                 ConnectionHandle = null;
             }
             else
@@ -561,10 +553,10 @@ internal static unsafe class Program
 
     private static void SendDatagram(byte[] payload)
     {
-        if (ApiTable == null)
+        if (ApiTable == null || ConnectionHandle == null)
         {
             throw new InvalidOperationException(
-                "MsQuic API is not available."
+                "QUIC connection is not available."
             );
         }
 
@@ -610,26 +602,59 @@ internal static unsafe class Program
                 );
             }
 
+            if (!PendingDatagramSends.TryAdd(allocation, 0))
+            {
+                throw new InvalidOperationException(
+                    "Failed to register DATAGRAM send buffer."
+                );
+            }
+
             int status = ApiTable->DatagramSend(
-                // connectionは後述のフィールドから参照する
                 ConnectionHandle,
                 buffer,
                 1,
                 QUIC_SEND_FLAGS.NONE,
-                null
+                (void*)allocation
             );
 
             CheckPendingOrSuccess(status, "DatagramSend");
 
-            DatagramSendAllocation = allocation;
+            // 所有権はDATAGRAM_SEND_STATE_CHANGED callbackへ移る。
             allocation = IntPtr.Zero;
         }
         finally
         {
+            // DatagramSendが失敗した場合は呼び出し元で解放する。
             if (allocation != IntPtr.Zero)
             {
-                Marshal.FreeHGlobal(allocation);
+                ReleaseDatagramSendBuffer(allocation);
             }
+        }
+    }
+
+    private static void ReleaseDatagramSendBuffer(
+        IntPtr allocation
+    )
+    {
+        if (allocation == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (PendingDatagramSends.TryRemove(
+            allocation,
+            out _
+        ))
+        {
+            Marshal.FreeHGlobal(allocation);
+        }
+    }
+
+    private static void ReleaseAllPendingDatagramSends()
+    {
+        foreach (IntPtr allocation in PendingDatagramSends.Keys)
+        {
+            ReleaseDatagramSendBuffer(allocation);
         }
     }
 
@@ -707,6 +732,11 @@ internal static unsafe class Program
 
             case QUIC_CONNECTION_EVENT_TYPE.SHUTDOWN_COMPLETE:
                 Console.WriteLine("[EVENT] SHUTDOWN_COMPLETE");
+
+                // 接続終了後は新しい送信状態通知が来ないため、
+                // 残っている送信バッファを回収する。
+                ReleaseAllPendingDatagramSends();
+
                 ConnectionShutdownComplete.Set();
                 break;
 
@@ -734,6 +764,55 @@ internal static unsafe class Program
                 if (datagramState.SendEnabled != 0)
                 {
                     DatagramSendEnabled.Set();
+                }
+
+                break;
+            }
+
+            case QUIC_CONNECTION_EVENT_TYPE.DATAGRAM_SEND_STATE_CHANGED:
+            {
+                QUIC_DATAGRAM_SEND_STATE sendState =
+                    connectionEvent->DATAGRAM_SEND_STATE_CHANGED.State;
+
+                IntPtr clientContext =
+                    (IntPtr)connectionEvent
+                        ->DATAGRAM_SEND_STATE_CHANGED.ClientContext;
+
+                Console.WriteLine(
+                    $"[EVENT] DATAGRAM_SEND_STATE_CHANGED | State={sendState}"
+                );
+
+                if (clientContext != IntPtr.Zero)
+                {
+                    switch (sendState)
+                    {
+                        case QUIC_DATAGRAM_SEND_STATE.SENT:
+                        case QUIC_DATAGRAM_SEND_STATE.LOST_DISCARDED:
+                        case QUIC_DATAGRAM_SEND_STATE.ACKNOWLEDGED:
+                        case QUIC_DATAGRAM_SEND_STATE.ACKNOWLEDGED_SPURIOUS:
+                        case QUIC_DATAGRAM_SEND_STATE.CANCELED:
+                        {
+                            // ClientContextはinoutなので、
+                            // 解放後に後続イベントへ古いポインタを渡さない。
+                            connectionEvent
+                                ->DATAGRAM_SEND_STATE_CHANGED.ClientContext = null;
+
+                            ReleaseDatagramSendBuffer(clientContext);
+
+                            Console.WriteLine(
+                                "[OK] DATAGRAM send buffer released."
+                            );
+
+                            break;
+                        }
+
+                        case QUIC_DATAGRAM_SEND_STATE.LOST_SUSPECT:
+                            // まだ送信状態を追跡するため解放しない。
+                            Console.WriteLine(
+                                "[INFO] DATAGRAM send suspected lost."
+                            );
+                            break;
+                    }
                 }
 
                 break;
