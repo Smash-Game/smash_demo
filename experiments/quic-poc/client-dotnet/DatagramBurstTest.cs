@@ -11,6 +11,11 @@ internal static unsafe partial class Program
 
     private static readonly ConcurrentQueue<byte[]> DatagramReceivedQueue = new();
 
+    private static int DatagramReceivedCallbackCount;
+    private static int DatagramSendStateChangedCount;
+    private static int DatagramLostSuspectCount;
+    private static int DatagramLostDiscardedCount;
+
     private static void RunDatagramBurstTest()
     {
         int nextSequence = 0;
@@ -111,6 +116,13 @@ internal static unsafe partial class Program
         );
 
         WaitForPendingDatagramSends(TimeSpan.FromSeconds(15));
+
+        Console.WriteLine(
+            $"[DATAGRAM CALLBACKS] received={Volatile.Read(ref DatagramReceivedCallbackCount)} | " +
+            $"send_state_events={Volatile.Read(ref DatagramSendStateChangedCount)} | " +
+            $"lost_suspect={Volatile.Read(ref DatagramLostSuspectCount)} | " +
+            $"lost_discarded={Volatile.Read(ref DatagramLostDiscardedCount)}"
+        );
 
         if (totalLost != 0 || totalDuplicates != 0 || totalUnexpected != 0)
         {
