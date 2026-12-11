@@ -46,13 +46,16 @@ class SmashQuicProtocol(QuicConnectionProtocol):
                 event.data,
             )
 
-            response = b"Hello from Smash Server"
+            # Echo the exact payload so the client can verify each
+            # response by its sequence ID. QUIC DATAGRAM remains unreliable;
+            # this response is an application-level test acknowledgment.
+            response = event.data
 
             self._quic.send_datagram_frame(response)
             self.transmit()
 
             logging.info(
-                "[DATAGRAM SENT] length=%d | data=%r",
+                "[DATAGRAM ECHO SENT] length=%d | data=%r",
                 len(response),
                 response,
             )
