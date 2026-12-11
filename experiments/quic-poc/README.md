@@ -124,3 +124,33 @@ Phase 1 is not complete until the remaining environment facts are recorded. No p
 - [System.Net.Quic overview](https://learn.microsoft.com/dotnet/fundamentals/networking/quic/quic-overview)
 - [aioquic documentation](https://aioquic.readthedocs.io/en/latest/)
 - [aioquic on PyPI](https://pypi.org/project/aioquic/)
+
+## QUIC DATAGRAM burst test (2026-12-11)
+
+The .NET reference client now runs sequential burst phases of **10, 100, and 1,000 DATAGRAMs** after the existing QUIC/TLS/Stream checks.
+
+### Run
+
+1. Start the Python server from `server-python/` after installing the PoC's `aioquic` dependency:
+
+   ```powershell
+   python .\server.py
+   ```
+
+2. In another terminal, run the Windows x64 .NET client from `client-dotnet/`:
+
+   ```powershell
+   dotnet run --project .\Smash.Quic.Poc.csproj --configuration Release
+   ```
+
+### Test protocol and measurements
+
+- Each client DATAGRAM carries an ASCII sequence payload: `SMASHDG1|00000000`.
+- The Python server echoes the exact payload. This is an application-level response used to verify the sequence ID; it is not a QUIC transport acknowledgment.
+- The client records sent count, unique response count, missing sequence IDs, duplicate responses, out-of-order responses, and unexpected payloads for each phase and in total.
+- The client waits up to 15 seconds for each phase's responses and then waits up to 15 seconds for the MsQuic send-buffer tracking collection to become empty.
+- The connection's `SHUTDOWN_COMPLETE` callback performs the existing final cleanup and reports whether any tracked send buffers remain.
+
+A phase with missing, duplicate, or unexpected responses fails the client run. Out-of-order responses are measured and reported but do not independently fail the test.
+
+**Scope limitation:** these are three unpaced burst tests (1,110 DATAGRAMs total), not the separate Issue #8 requirement of sustaining 1,000 DATAGRAMs/second for at least five minutes. They also do not yet inject packet loss, delay, or reordering, and the shutdown-race/leak path still requires runtime stress testing.
