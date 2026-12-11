@@ -4,6 +4,7 @@ from functools import lru_cache
 
 from smash_demo.client.presentation.theme import GRAY, SKILL_COLORS
 from smash_demo.shared.rules.player import PLAYER_CORE_RADIUS, PLAYER_RADIUS
+from smash_demo.shared.rules.skills import DRINKER_ALCOHOL_MAX
 
 NEUTRAL_GEM_LIGHT = (185, 195, 210)
 SMASH_LIGHT_COLOR = (190, 105, 245)
@@ -11,14 +12,43 @@ SMASH_LIGHT_COLOR = (190, 105, 245)
 
 def visual_effect_fade(remaining, style):
   """Fade presentation effects near their end without changing their timers."""
-  duration = {'Power': 0.55, 'Rainbless': 0.8, 'Speed': 0.48,
+  duration = {'Power': 0.9, 'Rainbless': 0.8, 'Speed': 1.4,
               'Giant': 0.65, 'Haste': 0.35, 'HasteSlash': 0.05, 'Booom': 0.25,
               'Drinker': 0.7}.get(style, 0.5)
   amount = max(0.0, min(1.0, remaining / duration))
   return amount * amount * (3 - 2 * amount)
 
 
-def draw_dissolving_energy(pg, screen, center, size, style, color, progress, origins=None, strength=1.0):
+def _draw_drifting_wind(pg, screen, center, size, color, progress, origins, strength, distance_scale):
+  """Long, fine strands drift up and right, with softly tapered ends."""
+  margin = max(12, round(size * (1.4 + distance_scale)))
+  layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+  envelope = min(1.0, progress * 8) * (1 - progress) ** 1.25 * strength
+  for i in range(9):
+    if origins:
+      sx, sy = origins[(i * 7) % len(origins)]
+      ox, oy = (sx / 64 - 0.5) * size, (sy / 64 - 0.5) * size
+    else:
+      angle = i * 2.399963
+      ox, oy = math.cos(angle) * size * 0.34, math.sin(angle) * size * 0.34
+    travel = size * progress * (0.68 + 0.055 * (i % 5)) * distance_scale
+    x = margin + ox + travel
+    y = margin + oy - travel * 0.82
+    length = size * (0.25 + (i % 4) * 0.045) * (0.75 + 0.25 * progress)
+    points = []
+    for j in range(13):
+      t = j / 12
+      wave = math.sin(t * math.pi * 2 + i * 1.7 + progress * 3) * size * 0.026
+      points.append((round(x - length * (1 - t)),
+                     round(y + length * 0.52 * (1 - t) + wave)))
+    for j in range(12):
+      alpha = round(220 * envelope * math.sin(math.pi * (j + 0.5) / 12))
+      pg.draw.line(layer, (*color, alpha), points[j], points[j + 1], max(1, round(size / 55)))
+  screen.blit(layer, (round(center[0] - margin), round(center[1] - margin)))
+
+
+def draw_dissolving_energy(pg, screen, center, size, style, color, progress, origins=None,
+                           strength=1.0, distance_scale=1.0):
   """Let the last light leave its source as element-shaped, rising fragments."""
   progress = max(0.0, min(1.0, progress))
   if progress <= 0 or progress >= 1 or strength <= 0:
@@ -28,7 +58,10 @@ def draw_dissolving_energy(pg, screen, center, size, style, color, progress, ori
   wind = style in ('Speed', 'speed')
   if not (fire or water or wind):
     return
-  radius = max(8, round(size * 1.6))
+  if wind:
+    _draw_drifting_wind(pg, screen, center, size, color, progress, origins, strength, distance_scale)
+    return
+  radius = max(8, round(size * (1.0 + 0.6 * distance_scale)))
   layer = pg.Surface((radius * 2 + 1, radius * 2 + 1), pg.SRCALPHA)
   base_alpha = math.sin(math.pi * progress) * (1 - progress * 0.45) * strength
   for i in range(16):
@@ -39,7 +72,7 @@ def draw_dissolving_energy(pg, screen, center, size, style, color, progress, ori
       angle = i * 2.399963
       spread = size * (0.18 + 0.22 * ((i * 7) % 11) / 10)
       ox, oy = math.cos(angle) * spread, math.sin(angle) * spread
-    drift = progress * size * (0.24 + (i % 5) * 0.065)
+    drift = progress * size * (0.24 + (i % 5) * 0.065) * distance_scale
     wobble = math.sin(i * 2.3 + progress * 5) * size * 0.035 * progress
     x = round(radius + ox + drift + wobble)
     y = round(radius + oy - drift * (1.05 + (i % 3) * 0.15))
@@ -491,6 +524,39 @@ def draw_slime_player(pg, screen, player, position, elapsed, lights=(), activity
   draw_slime_surface(pg, screen, player, position, elapsed, (*lights, *core_light))
 
 
+def draw_alcohol_bubbles(pg, screen, player, position, elapsed):
+  """Let amber bubbles rise through the aura as alcohol accumulates."""
+  strength = max(0.0, min(1.0, getattr(player, 'alcohol', 0.0) / DRINKER_ALCOHOL_MAX))
+  if strength <= 0:
+    return
+  radius = max(1, player.radius)
+  margin = max(4, round(radius * 1.5 + 6 * player.scale))
+  bubbles = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+  density = 44 * strength + 40 * strength * strength
+  core_radius = getattr(player, 'core_radius', 0)
+  pid = getattr(player, 'pid', 1)
+  for index in range(math.ceil(density)):
+    amount = min(1.0, density - index)
+    phase = (elapsed * (0.4 + index % 5 * 0.025)
+             + index * 0.618034 + pid * 0.13) % 1.0
+    column = math.sin(index * 2.39996 + pid) * radius * 0.72
+    x = column + math.sin(elapsed * 1.2 + index * 1.7) * radius * 0.045
+    y = radius * (0.78 - 2.16 * phase)
+    distance = math.hypot(x, y)
+    core_clearance = max(0.0, min(1.0, (distance - core_radius * 0.8) / max(1, core_radius * 0.4)))
+    fade = math.sin(math.pi * phase) * amount * core_clearance
+    alpha = round((110 + 110 * strength) * fade)
+    if alpha <= 0:
+      continue
+    bubble_radius = max(1, round(player.scale * (1.1 + (index % 4) * 0.35) * (0.85 + 0.5 * strength)))
+    center = (round(margin + x), round(margin + y))
+    pg.draw.circle(bubbles, (235, 170, 65, alpha), center, bubble_radius, 1)
+    if bubble_radius > 1:
+      glint = (center[0] - max(1, bubble_radius // 2), center[1] - max(1, bubble_radius // 2))
+      pg.draw.circle(bubbles, (255, 235, 170, round(alpha * 0.75)), glint, 1)
+  screen.blit(bubbles, (round(position[0] - margin), round(position[1] - margin)))
+
+
 class GemActivityTracker:
   """Infer short activation flashes from existing, locally displayed match state."""
 
@@ -551,18 +617,82 @@ class GemActivityTracker:
     return sources
 
 
+class DissolveOriginTracker:
+  """Follow the source initially, then freeze the dispersing afterglow."""
+
+  def __init__(self):
+    self.origins = {}
+    self.previous = {}
+
+  def update(self, key, remaining, style, position):
+    previous = self.previous.get(key, 0)
+    if remaining <= 0 or remaining > previous + 0.05:
+      self.origins.pop(key, None)
+    self.previous[key] = remaining
+    fade = visual_effect_fade(remaining, style)
+    if remaining <= 0 or fade >= 1:
+      return None
+    if fade > 0.5 and key not in self.origins:
+      return tuple(position)
+    if key not in self.origins:
+      self.origins[key] = tuple(position)
+    return self.origins[key]
+
+
+WIND_RELEASE_DELAYS = (0.0, 0.08, 0.14, 0.22)
+WIND_RELEASE_ENDS = (0.80, 0.96, 0.88, 1.0)
+
+
+def _wind_strand_progress(progress, strand):
+  start, end = WIND_RELEASE_DELAYS[strand], WIND_RELEASE_ENDS[strand]
+  return max(0.0, min(1.0, (progress - start) / (end - start)))
+
+
+def _wind_tip_fade(released, tip_position):
+  """Soften the leading edge first, then let the rest dissolve behind it."""
+  edge = 1.28 - 1.30 * released
+  amount = max(0.0, min(1.0, (edge - tip_position) / 0.32))
+  return amount * amount * (3 - 2 * amount)
+
+
 class WindTrailTracker:
   """Keep short-lived display positions for active Speed main skills."""
 
   def __init__(self):
     self.trails = {}
     self.active_ids = set()
+    self.dissipating = {}
+    self.previous_wind = {}
 
   def update(self, players, positions, elapsed):
     current_ids = {player.pid for player in players}
     self.trails = {pid: trail for pid, trail in self.trails.items() if pid in current_ids}
     active_ids = set()
     for player, (x, y) in zip(players, positions):
+      remaining = getattr(player, 'speed_timer', 0)
+      previous = self.previous_wind.get(player.pid, 0)
+      tail = self.dissipating.get(player.pid)
+      if remaining > 0 and (previous <= 0 or remaining > previous + 0.05):
+        self.dissipating.pop(player.pid, None)
+        tail = None
+      if remaining > 1.4:
+        self.dissipating.pop(player.pid, None)
+      elif remaining > 0 or previous > 0:
+        if tail is None:
+          started = elapsed - (1.4 - min(1.4, remaining))
+          vx, vy = getattr(player, 'vx', 0), getattr(player, 'vy', 0)
+          if math.hypot(vx, vy) <= 1:
+            vx = 2 if getattr(player, 'pid', 1) == 1 else -2
+            vy = 0
+          tail = [started, x, y, getattr(player, 'radius', 26) * 2, vx, vy,
+                  getattr(player, 'scale', 1), False]
+          self.dissipating[player.pid] = tail
+        progress = (elapsed - tail[0]) / 2.35
+        if not tail[7]:
+          tail[1:3] = [x, y]
+          if progress >= 0.15 or remaining <= 0:
+            tail[7] = True
+      self.previous_wind[player.pid] = remaining
       trail = [point for point in self.trails.get(player.pid, [])
                if 0 <= elapsed - point[0] < 0.7]
       active = bool(player.fixed_team and player.fixed_team[2] == 'Speed'
@@ -582,14 +712,94 @@ class WindTrailTracker:
             trail.append((elapsed, x, y))
       self.trails[player.pid] = trail
     self.active_ids = active_ids
+    self.previous_wind = {pid: value for pid, value in self.previous_wind.items() if pid in current_ids}
+    self.dissipating = {pid: tail for pid, tail in self.dissipating.items()
+                        if pid in current_ids and 0 <= elapsed - tail[0] < 2.35}
+
+
+def _wind_release_paths(size, progress, velocity, elapsed=0.0, scale=1.0):
+  """Continue the circulating aura while its strands gradually drift apart."""
+  length = math.hypot(*velocity)
+  dx, dy = ((velocity[0] / length, velocity[1] / length) if length > 1 else (1.0, 0.0))
+  paths = []
+  for strand in range(4):
+    released = _wind_strand_progress(progress, strand)
+    travel = released * (0.72 + 0.28 * released)
+    drift_x = size * travel * (1.95 + (0.0, 0.38, 0.12, 0.52)[strand] * released)
+    drift_y = size * travel * (1.35 + (0.78, 0.18, 0.60, 0.34)[strand] * released)
+    sway = size * released * (1 - released) * 0.16 * math.sin(elapsed * 1.1 + strand * 2.1)
+    rate = 1.5 if strand % 2 == 0 else -1.2
+    release_age = max(0.0, (progress - WIND_RELEASE_DELAYS[strand]) * 2.35)
+    onset = elapsed - release_age
+    # Preserve the circulating phase, then quickly settle it as the wind is pulled away.
+    orbit_time = onset + 0.18 * (1 - math.exp(-release_age / 0.18))
+    start = orbit_time * rate + strand * math.pi / 2
+    shrink = 1 - released * (0.26 + strand * 0.035)
+    onset_angle = onset * rate + strand * math.pi / 2 + 0.75
+    tangent_along = -math.sin(onset_angle) * (size / 2 + (12 + strand * 3) * scale)
+    tangent_across = math.cos(onset_angle) * (size * 0.29 + strand * 3 * scale)
+    tangent_x = dx * tangent_along - dy * tangent_across
+    tangent_y = dy * tangent_along + dx * tangent_across
+    pull_from_end = tangent_x - tangent_y * 0.72 >= 0
+    eased_release = released * released * (3 - 2 * released)
+    stretch = size * eased_release * (1.5 + strand * 0.12)
+    points = []
+    for i in range(16):
+      t = i / 15
+      angle = start + i * 0.10
+      along_ring = math.cos(angle) * (size / 2 + (12 + strand * 3) * scale)
+      across_ring = math.sin(angle) * (size * 0.29 + strand * 3 * scale)
+      ring_x = (dx * along_ring - dy * across_ring) * shrink
+      ring_y = (dy * along_ring + dx * across_ring) * shrink
+      end_weight = t if pull_from_end else 1 - t
+      pull = end_weight * end_weight * (3 - 2 * end_weight) * stretch
+      flutter = (size * 0.055 * math.sin(math.pi * t) * released * (1 - released)
+                 * math.sin(elapsed * 1.8 + strand * 1.7 + t * 2.4))
+      points.append((drift_x + ring_x + sway + pull + flutter * 0.6,
+                     -drift_y + ring_y + sway * 0.5 - pull * 0.72 + flutter))
+    paths.append(points)
+  return paths
+
+
+def _draw_wind_release(pg, screen, center, size, progress, velocity=(0, 0), elapsed=0.0, scale=1.0):
+  """Draw the original circulating strands as they open and drift away."""
+  if not 0 <= progress < 1:
+    return
+  margin = max(12, round(size * (2.8 + 2.3 * progress)))
+  layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+  for strand, path in enumerate(_wind_release_paths(size, progress, velocity, elapsed, scale)):
+    released = _wind_strand_progress(progress, strand)
+    if released >= 1:
+      continue
+    opacity = (1 - released) ** (0.8 + (0.15, 0.0, 0.32, 0.2)[strand])
+    layer.fill((0, 0, 0, 0))
+    points = [(round(margin + x), round(margin + y)) for x, y in path]
+    tip_at_end = path[-1][0] - path[-1][1] * 0.72 >= path[0][0] - path[0][1] * 0.72
+    for i in range(15):
+      fraction = (i + 0.5) / 15
+      tip_position = fraction if tip_at_end else 1 - fraction
+      taper = math.sin(math.pi * fraction) ** 1.25 * _wind_tip_fade(released, tip_position)
+      if released > 0:
+        pg.draw.lines(layer, (105, 210, 155, round(10 * released * opacity * taper)), False,
+                      points[i:i + 2], max(1, round(13 * scale)))
+      pg.draw.lines(layer, (120, 225, 165, round(22 * opacity * taper)), False,
+                    points[i:i + 2], max(1, round(7 * scale)))
+      pg.draw.lines(layer, (195, 255, 215, round(65 * opacity * taper)), False,
+                    points[i:i + 2], max(1, round(2 * scale)))
+    screen.blit(layer, (round(center[0] - margin), round(center[1] - margin)))
 
 
 def draw_wind_trails(pg, screen, geom, tracker, elapsed):
   """Draw fading mint-colored strands along the observed movement path."""
+  for started, x, y, size, vx, vy, scale, _ in tracker.dissipating.values():
+    _draw_wind_release(pg, screen, (x, y), size, (elapsed - started) / 2.35,
+                       (vx, vy), elapsed, scale)
   if not any(len(trail) >= 2 for trail in tracker.trails.values()):
     return
   layer = pg.Surface((geom.width, geom.height), pg.SRCALPHA)
-  for trail in tracker.trails.values():
+  for pid, trail in tracker.trails.items():
+    if tracker.previous_wind.get(pid, 0) <= 1.4:
+      continue
     for previous, current in zip(trail, trail[1:]):
       age = max(0.0, elapsed - current[0])
       fade = max(0.0, 1.0 - age / 0.7)
@@ -818,7 +1028,7 @@ def draw_spin_wake(pg, screen, ball, elapsed):
   screen.blit(layer, (round(ball.x - margin), round(ball.y - margin)))
 
 
-def draw_player_energy(pg, screen, player, position, elapsed):
+def draw_player_energy(pg, screen, player, position, elapsed, dissolve_origin=None):
   effects = []
   power_main = bool(player.fixed_team and player.fixed_team[2] == 'Power'
                     and player.power_timer > 0)
@@ -828,7 +1038,7 @@ def draw_player_energy(pg, screen, player, position, elapsed):
     effects.append(((190, 120, 255), visual_effect_fade(player.haste_mag_timer, 'Haste'), None))
   speed_main = bool(player.fixed_team and player.fixed_team[2] == 'Speed')
   if (player.speed_timer > 0 and not speed_main) or player.dash_timer > 0:
-    effects.append(((105, 235, 165), visual_effect_fade(max(player.speed_timer, player.dash_timer), 'Speed'), 'Speed'))
+    effects.append(((105, 235, 165), visual_effect_fade(max(player.speed_timer, player.dash_timer), 'Speed'), None))
   if player.heal_timer > 0 or player.shield_amount > 0:
     rainbless_main = bool(player.fixed_team and player.fixed_team[2] == 'Rainbless'
                           and player.heal_timer > 0)
@@ -853,7 +1063,7 @@ def draw_player_energy(pg, screen, player, position, elapsed):
     pg.draw.circle(layer, (*color, pygame_alpha), (margin, margin),
                    round(orbit), max(1, round(player.scale)))
     if scatter_style and fade < 1:
-      draw_dissolving_energy(pg, screen, position, radius * 2, scatter_style, color,
+      draw_dissolving_energy(pg, screen, dissolve_origin or position, radius * 2, scatter_style, color,
                              1 - fade, strength=0.65)
   if player.shield_amount > 0:
     pg.draw.circle(layer, (155, 255, 230, round(120 * shield_fade)), (margin, margin),

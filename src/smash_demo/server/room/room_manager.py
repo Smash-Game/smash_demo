@@ -146,6 +146,17 @@ class RoomManager:
     room["next_member_id"] += 1
     raw_name = str(name or "").strip()[:24]
     display_name = raw_name if raw_name else f"Player {member_id}"
+    used_names = {client.get("name", "").casefold() for client in room["clients"].values()}
+    # Reserve unique names for the default Player family, including an explicitly
+    # chosen "Player 2" that would otherwise collide with an existing default.
+    default_family = display_name.casefold() == "player" or (
+        display_name.casefold().startswith("player ") and display_name[7:].isdigit()
+    )
+    if default_family and display_name.casefold() in used_names:
+      number = 2
+      while f"player {number}" in used_names:
+        number += 1
+      display_name = f"Player {number}"
     client = {
         "id": client_id,
         "member_id": member_id,

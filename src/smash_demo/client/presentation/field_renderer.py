@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
-    GemActivityTracker, HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks,
+    DissolveOriginTracker, GemActivityTracker, HitImpactTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
     draw_impact_energy, draw_player_energy, draw_slime_ball, draw_slime_player, draw_spark_burst,
     draw_smash_lightning, draw_spin_wake, environment_light_sources, ball_reflection_sources,
@@ -49,7 +49,8 @@ def _draw_fading_status_ring(pygame_mod, screen, color, pos, radius, remaining, 
   screen.blit(ring, (pos[0] - radius - 1, pos[1] - radius - 1))
 
 
-def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foreground=False) -> None:
+def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foreground=False,
+                           dissolve_origin=None) -> None:
   # Keep the aura visible throughout a Power buff, including after a rebound.
   bonus = max((
       (POWER_ATK_BONUS if player.power_timer > 0 else 0)
@@ -58,32 +59,41 @@ def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foregroun
   ), default=0)
   if bonus <= 0:
     return
+  main_active = any(player.power_timer > 0 for player in players)
+  if foreground and not main_active:
+    return
   strength = min(1.0, bonus / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS))
   scale = ball.radius / 32.0
-  margin = math.ceil(ball.radius + (42 + 34 * strength) * scale)
+  remaining = max(((player.power_timer if main_active else player.basic_power_timer)
+                   for player in players), default=0)
+  fade = visual_effect_fade(remaining, 'Power')
+  margin = math.ceil(ball.radius + (42 + 34 * strength + 65 * (1 - fade) * main_active) * scale)
   effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+  separate_rings = bool(main_active and not foreground and fade < 1 and dissolve_origin is not None)
+  rings = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA) if separate_rings else effect
   if not foreground:
     for index in range(2):
       phase = (elapsed * 0.9 + index * 0.5) % 1.0
       ring_radius = round(ball.radius + (5 + (14 + 8 * strength) * phase) * scale)
       alpha = round((125 + 65 * strength) * (1 - phase))
-      pygame_mod.draw.circle(effect, (255, 130 + index * 35, 40, alpha),
+      pygame_mod.draw.circle(rings, (255, 130 + index * 35, 40, alpha),
                              (margin, margin), ring_radius, max(1, round(2 * scale)))
-  _draw_power_flames(pygame_mod, effect, margin, ball.radius, scale, strength, elapsed,
-                     foreground, opacity=0.9, flame_opacity=0.9, spark_count=34)
-  remaining = max((max(player.power_timer, player.basic_power_timer) for player in players), default=0)
-  fade = visual_effect_fade(remaining, 'Power')
+  if main_active:
+    _draw_power_flames(pygame_mod, effect, margin, ball.radius, scale, strength, elapsed,
+                       foreground, opacity=0.9, flame_opacity=0.9, spark_count=34,
+                       dissolve=1 - fade)
   if fade < 1:
-    effect.set_alpha(round(255 * fade))
-  screen.blit(effect, (round(ball.x) - margin, round(ball.y) - margin))
-  if foreground and fade < 1:
-    draw_dissolving_energy(pygame_mod, screen, (ball.x, ball.y), ball.radius * 2,
-                           'Power', (255, 90, 25), 1 - fade, strength=strength)
+    effect.set_alpha(round(255 * math.sqrt(fade)))
+  x, y = dissolve_origin if main_active and fade < 1 and dissolve_origin is not None else (ball.x, ball.y)
+  screen.blit(effect, (round(x) - margin, round(y) - margin))
+  if separate_rings:
+    rings.set_alpha(round(255 * math.sqrt(fade)))
+    screen.blit(rings, (round(ball.x) - margin, round(ball.y) - margin))
 
 
 def _draw_power_flames(pygame_mod, effect, margin, radius, scale, strength, elapsed,
                        foreground=False, rising=False, opacity=1.0, flame_opacity=1.0,
-                       spark_count=16) -> None:
+                       spark_count=16, dissolve=0.0) -> None:
   # The back layer surrounds the ball; a softer front layer crosses its face.
   for index in range(22 if not foreground else 14):
     if rising:
@@ -100,33 +110,55 @@ def _draw_power_flames(pygame_mod, effect, margin, radius, scale, strength, elap
     rise = (12 + 20 * strength) if rising else (10 + 15 * strength)
     y = margin + math.sin(angle) * spread - phase * rise * scale
     size = (8 + 9 * strength) * scale * (0.7 + 0.3 * math.sin(math.pi * phase))
+    # Separate the actual flame tongues from the source before they go out.
+    drift = dissolve * (24 + index % 6 * 8) * scale
+    x += drift + math.sin(index * 2.1) * dissolve * 5 * scale
+    y -= drift * (1.2 + index % 3 * 0.14)
+    size *= 1 - 0.62 * dissolve
     alpha = round((22 + 22 * strength if foreground else 50 + 35 * strength)
                   * math.sin(math.pi * phase) * opacity * flame_opacity)
     rect = pygame_mod.Rect(round(x - size), round(y - size * 1.3),
                           max(1, round(size * 2)), max(1, round(size * 2.6)))
-    pygame_mod.draw.ellipse(effect, (235, 65 + index % 3 * 25, 20, alpha), rect)
+    pygame_mod.draw.ellipse(effect, (235, 65 + index % 3 * 25, 20,
+                                     round(alpha * (1 - 0.7 * dissolve))), rect)
     inner = rect.inflate(-round(size * 0.65), -round(size * 0.8))
-    pygame_mod.draw.ellipse(effect, (255, 170, 45, round(alpha * 0.8)), inner)
+    pygame_mod.draw.ellipse(effect, (255, 170, 45, round(alpha * 0.8 * (1 - 0.7 * dissolve))), inner)
+    if dissolve > 0:
+      tongue = [(round(x - size * 0.65), round(y + size * 0.6)),
+                (round(x - size * 0.75), round(y)),
+                (round(x - size * 0.4), round(y - size * 0.6)),
+                (round(x + size * 0.45), round(y - size * 1.8)),
+                (round(x + size * 0.35), round(y - size * 0.5)),
+                (round(x + size * 0.65), round(y)),
+                (round(x + size * 0.45), round(y + size * 0.6))]
+      pygame_mod.draw.polygon(effect, (255, 100, 20, round(alpha * dissolve)), tongue)
   for index in range(0 if foreground else spark_count):
     phase = (elapsed * (0.8 + index % 3 * 0.16) + index * 0.271) % 1.0
     angle = index * 2.39996 + math.sin(elapsed * 2 + index) * 0.18
     distance = radius * 0.85 + phase * (25 + 26 * strength) * scale
     x = margin + math.cos(angle) * distance
     y = margin + math.sin(angle) * distance - phase * 12 * scale
+    x += dissolve * (24 + index % 7 * 8) * scale
+    y -= dissolve * (38 + index % 5 * 12) * scale
     alpha = round(220 * (1 - phase) * opacity)
     size = max(1, round((1.2 + strength) * scale * (1 - phase * 0.5)))
     pygame_mod.draw.circle(effect, (255, 170 + index % 3 * 30, 65, alpha),
                            (round(x), round(y)), size)
-def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
-  main = bool(player.fixed_team and player.fixed_team[2] == 'Power' and player.power_timer > 0)
-  strength = (POWER_ATK_BONUS if main else BASIC_POWER_ATK_BONUS) / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
-  _draw_power_flames(pygame_mod, effect, margin, player.radius, player.scale, strength,
-                     elapsed, rising=True, opacity=0.9, flame_opacity=0.9)
+def _draw_power_rings(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   for index in range(2):
     phase = (elapsed * 0.9 + index * 0.5) % 1.0
     ring = round(player.radius + (4 + 22 * phase) * player.scale)
     pygame_mod.draw.circle(effect, (255, 125 + index * 35, 45, round(150 * (1 - phase))),
                            (margin, margin), ring, max(1, round(2 * player.scale)))
+
+
+def _draw_power_aura(pygame_mod, effect, player, margin: int, elapsed: float, include_rings=True) -> None:
+  strength = POWER_ATK_BONUS / (POWER_ATK_BONUS + BASIC_POWER_ATK_BONUS)
+  _draw_power_flames(pygame_mod, effect, margin, player.radius, player.scale, strength,
+                     elapsed, rising=True, opacity=0.9, flame_opacity=0.9,
+                     dissolve=1 - visual_effect_fade(player.power_timer, 'Power'))
+  if include_rings:
+    _draw_power_rings(pygame_mod, effect, player, margin, elapsed)
 
 def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
   for extra, alpha in ((18, 18), (11, 30), (5, 50)):
@@ -156,10 +188,12 @@ def _draw_rainbless_aura(pygame_mod, effect, player, margin: int, elapsed: float
     pygame_mod.draw.circle(effect, (140, 220, 255, alpha),
                            (round(x), round(y)), max(1, round(2 * player.scale)))
 
-def _draw_speed_aura(pygame_mod, effect, player, margin: int, elapsed: float) -> None:
-  length = math.hypot(player.vx, player.vy)
+def _draw_speed_aura(pygame_mod, effect, player, margin: int, elapsed: float,
+                     include_streaks=True, velocity=None) -> None:
+  vx, vy = velocity if velocity is not None else (player.vx, player.vy)
+  length = math.hypot(vx, vy)
   dx, dy = (
-      (player.vx / length, player.vy / length)
+      (vx / length, vy / length)
       if length > 1
       else ((1.0, 0.0) if player.pid == 1 else (-1.0, 0.0))
   )
@@ -179,7 +213,7 @@ def _draw_speed_aura(pygame_mod, effect, player, margin: int, elapsed: float) ->
                             points[step:step + 2], max(1, round(7 * player.scale)))
       pygame_mod.draw.lines(effect, (195, 255, 215, round(65 * fade)), False,
                             points[step:step + 2], max(1, round(2 * player.scale)))
-  if length > 1:
+  if length > 1 and include_streaks:
     for index in range(5):
       offset = (index - 2) * 11 * player.scale
       distance = (24 + (elapsed * 85 + index * 13) % 36) * player.scale
@@ -219,19 +253,9 @@ _SPECIAL_AURA_RENDERERS = {
 }
 
 
-def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
+def draw_special_effect(pygame_mod, screen, player, elapsed, wind_tail=None, dissolve_origin=None,
+                        display_position=None) -> None:
   team = player.fixed_team
-  if getattr(player, 'basic_power_timer', 0) > 0 and not (team and team[2] == 'Power' and player.power_timer > 0):
-    margin = round(player.radius + 90 * player.scale)
-    effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-    _draw_power_aura(pygame_mod, effect, player, margin, elapsed)
-    fade = visual_effect_fade(player.basic_power_timer, 'Power')
-    if fade < 1:
-      effect.set_alpha(round(255 * fade))
-    screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
-    if fade < 1:
-      draw_dissolving_energy(pygame_mod, screen, (player.x, player.y), player.radius * 2,
-                             'Power', (255, 90, 25), 1 - fade, strength=0.7)
   if not team:
     return
   entry = _SPECIAL_AURA_RENDERERS.get(team[2])
@@ -241,16 +265,34 @@ def draw_special_effect(pygame_mod, screen, player, elapsed) -> None:
   if getattr(player, timer_attr, 0) <= 0:
     return
 
-  margin = round(player.radius + (90 if player.fixed_team[2] == "Power" else 75) * player.scale)
-  effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
-  renderer(pygame_mod, effect, player, margin, elapsed)
   fade = visual_effect_fade(getattr(player, timer_attr, 0), team[2])
+  # The detached wind renderer morphs the ring itself; do not draw a second ring.
+  if team[2] == 'Speed' and wind_tail is not None:
+    return
+  margin = round(player.radius + ((90 + 65 * (1 - fade)) if team[2] == "Power" else 75) * player.scale)
+  effect = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+  if team[2] == 'Speed':
+    _draw_speed_aura(pygame_mod, effect, player, margin, elapsed, include_streaks=fade >= 1)
+  elif team[2] == 'Power' and fade < 1 and dissolve_origin is not None:
+    _draw_power_aura(pygame_mod, effect, player, margin, elapsed, include_rings=False)
+  else:
+    renderer(pygame_mod, effect, player, margin, elapsed)
   if fade < 1:
-    effect.set_alpha(round(255 * fade))
-  screen.blit(effect, (round(player.x) - margin, round(player.y) - margin))
-  if fade < 1:
-    draw_dissolving_energy(pygame_mod, screen, (player.x, player.y), player.radius * 2,
-                           team[2], SKILL_COLORS.get(team[2], WHITE), 1 - fade)
+    opacity = math.sqrt(fade) if team[2] == 'Power' else fade ** 2 if team[2] == 'Speed' else fade
+    effect.set_alpha(round(255 * opacity))
+  drift = round((1 - fade) * 52 * player.scale) if team[2] in ('Speed', 'Rainbless') else 0
+  x, y = (dissolve_origin if fade < 1 and dissolve_origin is not None and team[2] in ('Power', 'Rainbless')
+          else display_position if display_position is not None else (player.x, player.y))
+  screen.blit(effect, (round(x) - margin + drift, round(y) - margin - drift))
+  if team[2] == 'Power' and fade < 1 and dissolve_origin is not None:
+    rings = pygame_mod.Surface((margin * 2 + 1, margin * 2 + 1), pygame_mod.SRCALPHA)
+    _draw_power_rings(pygame_mod, rings, player, margin, elapsed)
+    rings.set_alpha(round(255 * math.sqrt(fade)))
+    ring_x, ring_y = display_position if display_position is not None else (player.x, player.y)
+    screen.blit(rings, (round(ring_x) - margin, round(ring_y) - margin))
+  if fade < 1 and team[2] not in ('Power', 'Speed'):
+    draw_dissolving_energy(pygame_mod, screen, (x, y), player.radius * 2,
+                           team[2], SKILL_COLORS.get(team[2], WHITE), 1 - fade, distance_scale=1.9)
 
 
 def _draw_haste_rift(pygame_mod, screen, x, y, scale, elapsed, openness=1.0, opacity=1.0):
@@ -363,14 +405,14 @@ def _draw_haste_effects(pygame_mod, screen, geom, p, elapsed=0.0) -> None:
       screen.blit(blade, (0, 0))
 
 
-def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=()) -> None:
+def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(), power_origin=None) -> None:
   b_pos = (int(ball.x), int(ball.y))
   draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
   draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
   if ball.haste_strength() > 0:
     haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
     pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
-  draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed)
+  draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, dissolve_origin=power_origin)
   if ball.img:
     rect = ball.img.get_rect(center=b_pos)
     screen.blit(ball.img, rect)
@@ -378,7 +420,8 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(
     draw_slime_ball(pygame_mod, screen, ball, b_pos, match_elapsed, lights)
   if ball.is_smashed:
     draw_smash_lightning(pygame_mod, screen, ball, match_elapsed)
-  draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True)
+  draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True,
+                         dissolve_origin=power_origin)
   draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
   if ball.booom_owner is not None:
     pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)
@@ -573,12 +616,28 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   app_state._wind_effect_tracker.update(players, positions, app_state.match_elapsed)
   draw_wind_trails(pygame_mod, screen, geom, app_state._wind_effect_tracker,
                    app_state.match_elapsed)
-  for p in players:
+  if getattr(app_state, '_dissolve_effect_ball', None) is not app_state.ball:
+    app_state._dissolve_effect_ball = app_state.ball
+    app_state._dissolve_origin_tracker = DissolveOriginTracker()
+  origin_tracker = app_state._dissolve_origin_tracker
+  ball_power = max((p.power_timer for p in players), default=0)
+  ball_power_origin = origin_tracker.update(('ball', 'Power'), ball_power, 'Power',
+                                           (app_state.ball.x, app_state.ball.y))
+  for p, pos in zip(players, positions):
     _draw_haste_effects(pygame_mod, screen, geom, p, app_state.match_elapsed)
-    draw_x, draw_y = reconciled_draw_position(p, app_state.online_client)
+    draw_x, draw_y = pos
     pos = (int(draw_x), int(draw_y))
-    draw_player_energy(pygame_mod, screen, p, pos, app_state.match_elapsed)
-    draw_special_effect(pygame_mod, screen, p, app_state.match_elapsed)
+    shield_time = max((shield.get('remaining', 0) for shield in getattr(p, 'shields', ())), default=0)
+    heal_origin = origin_tracker.update((p.pid, 'Rainbless'), max(p.heal_timer, shield_time),
+                                        'Rainbless', pos)
+    main_heal_origin = origin_tracker.update((p.pid, 'Rainbless main'), p.heal_timer,
+                                             'Rainbless', pos)
+    power_origin = origin_tracker.update((p.pid, 'Power'), p.power_timer, 'Power', pos)
+    draw_player_energy(pygame_mod, screen, p, pos, app_state.match_elapsed, heal_origin)
+    draw_special_effect(pygame_mod, screen, p, app_state.match_elapsed,
+                        app_state._wind_effect_tracker.dissipating.get(p.pid),
+                        power_origin if p.fixed_team and p.fixed_team[2] == 'Power' else main_heal_origin,
+                        pos)
     if p.dash_timer > 0:
       trail = pygame_mod.Surface(
           (p.core_radius * 2 + 4, p.core_radius * 2 + 4), pygame_mod.SRCALPHA
@@ -596,6 +655,7 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
         screen.blit(trail, (round(trail_x), round(trail_y)))
     draw_slime_player(pygame_mod, screen, p, pos, app_state.match_elapsed, lights,
                       gem_activity[p.pid])
+    draw_alcohol_bubbles(pygame_mod, screen, p, pos, app_state.match_elapsed)
 
     if p.fixed_team and p.fixed_team[2] == "Booom":
       _draw_booom_stacks(pygame_mod, screen, pos[0], pos[1] - p.radius, p.booom_stacks)
@@ -624,7 +684,8 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                                  p.radius + 13, p.haste_mag_timer, 'Haste')
 
   ball_lights = ball_reflection_sources(lights, players, positions, gem_activity)
-  _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights)
+  _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
+             ball_power_origin)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball
     app_state._hit_effect_tracker = HitImpactTracker()

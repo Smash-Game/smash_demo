@@ -27,10 +27,10 @@ from smash_demo.client.app.scenes.actions import (
     activate_pause_choice,
     back_one_step,
     back_to_title,
+    confirm_username,
     menu_back,
     menu_confirm,
 )
-from smash_demo.client.input import validate_username
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE, is_menu_owner
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
@@ -107,12 +107,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.player_name = app_state.player_name[:-1]
       app_state.player_name_error = ""
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
-      validated_name, app_state.player_name_error = validate_username(
-          app_state.player_name, use_jp, 24
-      )
-      if not app_state.player_name_error:
-        app_state.player_name = validated_name
-        app_state.state = "title"
+      confirm_username(app_state, use_jp)
   elif st == "title":
     if key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.menu_cursor = (app_state.menu_cursor - 1) % len(

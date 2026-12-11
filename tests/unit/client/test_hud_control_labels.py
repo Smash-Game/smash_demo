@@ -24,6 +24,44 @@ class HudControlLabelsTests(unittest.TestCase):
     self.assertEqual(tracker.opacity(player, 0, 'Power', True, 2.1), 1)
     self.assertEqual(tracker.opacity(player, 0, 'Speed', False, 2.2), 0)
 
+  def test_shared_cooldown_only_scatters_the_used_sub_skill(self):
+    for team, activated in ((('Power', 'Rainbless', 'Giant'), 0),
+                            (('Power', 'Rainbless', 'Giant'), 1),
+                            (('Speed', 'Power', 'Giant'), 0),
+                            (('Speed', 'Power', 'Giant'), 1)):
+      with self.subTest(team=team, activated=activated):
+        player = SimpleNamespace(pid=1, fixed_team=team, slot_cooldowns=[0, 0, 0],
+                                 basic_uses=[3, 3], dash_timer=0)
+        tracker = CardGlowTracker()
+        tracker.observe(player, 0)
+        for i in range(2):
+          tracker.opacity(player, i, team[i], True, 0)
+        player.slot_cooldowns[:2] = [8, 8]
+        if team[activated] == 'Speed':
+          player.dash_timer = 0.2
+        else:
+          player.basic_uses[activated] -= 1
+        tracker.observe(player, 1)
+        for i in range(2):
+          tracker.opacity(player, i, team[i], False, 1)
+        self.assertTrue(tracker.scatters(player, activated))
+        self.assertFalse(tracker.scatters(player, 1 - activated))
+        self.assertEqual(tracker.opacity(player, 1 - activated, team[1 - activated], False, 4), 0.25)
+        self.assertEqual(tracker.opacity(player, activated, team[activated], False, 4), 0)
+
+  def test_ambiguous_shared_cooldown_does_not_scatter_either_sub(self):
+    player = SimpleNamespace(pid=1, fixed_team=('Speed', 'Power', 'Giant'),
+                             slot_cooldowns=[0, 0, 0], basic_uses=[3, 3], dash_timer=0)
+    tracker = CardGlowTracker()
+    tracker.observe(player, 0)
+    for i, skill in enumerate(player.fixed_team[:2]):
+      tracker.opacity(player, i, skill, True, 0)
+    player.slot_cooldowns[:2] = [8, 8]
+    tracker.observe(player, 1)
+    for i, skill in enumerate(player.fixed_team[:2]):
+      tracker.opacity(player, i, skill, False, 1)
+      self.assertFalse(tracker.scatters(player, i))
+
   def test_booom_card_uses_stored_or_attached_bomb_stacks(self):
     player = SimpleNamespace(pid=1, fixed_team=('Power', 'Speed', 'Booom'), booom_stacks=2)
     ball = SimpleNamespace(booom_owner=None, booom_stacks=0)

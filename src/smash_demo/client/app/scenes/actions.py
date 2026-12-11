@@ -12,10 +12,20 @@ from smash_demo.client.app.state import (
     current_online_gameover_choices,
     online_roster_has_matchup,
 )
-from smash_demo.client.input import KeyConfig
+from smash_demo.client.input import KeyConfig, validate_username
 from smash_demo.shared.rules import CHARACTERS, team_is_valid
 
 
+
+
+def confirm_username(app_state, use_jp):
+  if app_state.ime_text:
+    return
+  name = app_state.player_name if app_state.player_name.strip() else "Player"
+  validated_name, app_state.player_name_error = validate_username(name, use_jp, 24)
+  if not app_state.player_name_error:
+    app_state.player_name = validated_name
+    app_state.state = "title"
 
 
 def reset_setup_navigation(app_state):

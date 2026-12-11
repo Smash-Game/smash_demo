@@ -820,7 +820,7 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
 
 
 def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, elapsed, ready,
-                      is_main=False, stacks=None, glow_opacity=None):
+                      is_main=False, stacks=None, glow_opacity=None, scatter=True):
   if not skill:
     return
   size = min(60, height - 8, width - 12)
@@ -830,7 +830,7 @@ def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, ela
   if opacity > 0:
     _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
                          (1.0 if is_main else 0.55) * opacity, stacks, is_main)
-    if not ready:
+    if not ready and scatter:
       draw_dissolving_energy(pygame_mod, screen, center, size, skill, color, 1 - opacity,
                              _motif_line_points(pygame_mod, skill), 1.0 if is_main else 0.6)
   symbol = pygame_mod.transform.smoothscale(_skill_motif(pygame_mod, skill), (size, size))
@@ -852,28 +852,64 @@ class CardGlowTracker:
 
   def __init__(self):
     self.slots = {}
+    self.players = {}
+
+  def observe(self, player, elapsed):
+    """Infer which sub was used before both shared cooldowns changed."""
+    pid = getattr(player, 'pid', id(player))
+    team = getattr(player, 'fixed_team', None)
+    cooldowns = tuple(getattr(player, 'slot_cooldowns', ())[:2])
+    uses = tuple(getattr(player, 'basic_uses', ())[:2])
+    dash = getattr(player, 'dash_timer', 0)
+    previous = self.players.get(pid)
+    if previous and elapsed == previous['time']:
+      return
+    activated = None
+    shared = False
+    if (previous and elapsed >= previous['time'] and team and len(cooldowns) == 2
+        and len(previous['cooldowns']) == 2 and len(uses) == 2 and len(previous['uses']) == 2):
+      shared = any(new > old + 0.03 for new, old in zip(cooldowns, previous['cooldowns']))
+      if shared:
+        consumed = [i for i in range(2) if uses[i] < previous['uses'][i]]
+        if len(consumed) == 1:
+          activated = consumed[0]
+        elif not consumed and dash > previous['dash'] + 0.03:
+          activated = next((i for i, name in enumerate(team[:2]) if name == 'Speed'), None)
+    self.players[pid] = {'time': elapsed, 'cooldowns': cooldowns, 'uses': uses,
+                         'dash': dash, 'shared': shared, 'activated': activated}
 
   def opacity(self, player, index, skill, ready, elapsed):
     key = (getattr(player, 'pid', id(player)), index)
     previous = self.slots.get(key)
     if previous is None or previous['skill'] != skill or elapsed < previous['time']:
-      previous = {'skill': skill, 'ready': ready, 'ended': None, 'time': elapsed}
+      previous = {'skill': skill, 'ready': ready, 'ended': None, 'time': elapsed,
+                  'passive': False}
       self.slots[key] = previous
     elif previous['ready'] and not ready:
       previous['ended'] = elapsed
+      event = self.players.get(key[0], {})
+      previous['passive'] = bool(index < 2 and event.get('shared')
+                                 and event.get('activated') != index)
     if ready:
       previous['ended'] = None
+      previous['passive'] = False
       result = 1.0
     elif previous['ended'] is None:
       result = 0.0
     else:
       age = elapsed - previous['ended']
-      duration = {'Power': 0.55, 'Rainbless': 0.8, 'Speed': 0.48,
+      duration = {'Power': 0.9, 'Rainbless': 0.8, 'Speed': 1.4,
                   'Giant': 0.65, 'Haste': 0.35, 'Booom': 0.25,
                   'Drinker': 0.7}.get(skill, 0.5)
       result = visual_effect_fade(max(0.0, duration - age), skill)
+      if previous['passive']:
+        result = 0.25 + 0.75 * result
     previous['ready'], previous['time'] = ready, elapsed
     return result
+
+  def scatters(self, player, index):
+    key = (getattr(player, 'pid', id(player)), index)
+    return not self.slots.get(key, {}).get('passive', False)
 
 
 def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
@@ -885,6 +921,9 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
       if app_state.online_client is not None
       else MAX_SMASH_STOCK
   )
+  tracker = getattr(app_state, '_card_glow_tracker', None)
+  if tracker:
+    tracker.observe(p, app_state.match_elapsed)
   for position, i in enumerate((0, 1, 2, 3)):
     x = start_x + position * (card_w + gap)
     sk = p.slots[i]
@@ -896,7 +935,6 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         p, app_state.ball, i, sk, cd
     )
     state, progress = _skill_display_state(p, app_state.ball, i, sk, cd, remote_ready, stock_limit)
-    tracker = getattr(app_state, '_card_glow_tracker', None)
     glow = (tracker.opacity(p, i, sk, state == 'READY', app_state.match_elapsed)
             if tracker else float(state == 'READY'))
 
@@ -917,7 +955,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     if sk and sk != 'Smash Ball' and not uses_image:
       _draw_skill_motif(pygame_mod, screen, x, y, card_w, card_h, _slot_motif(p, i, sk, cd),
                         SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, state == 'READY',
-                        bool(p.fixed_team and i == 2), _booom_card_stacks(p, app_state.ball, i, sk), glow)
+                        bool(p.fixed_team and i == 2), _booom_card_stacks(p, app_state.ball, i, sk), glow,
+                        tracker.scatters(p, i) if tracker else True)
 
     if sk == "Smash Ball":
       dark_height = int(card_h * (1.0 - smash_charge_progress(p.sp, stock_limit)))
@@ -974,6 +1013,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
 def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, key_labels_2p, assets,
                         elapsed=0.0, glow_tracker=None) -> None:
+  if glow_tracker:
+    glow_tracker.observe(player, elapsed)
   role = doubles_player_label(player)
   label = assets.font_s.render(role, True, WHITE)
   screen.blit(label, (x, y + 3))
@@ -997,7 +1038,8 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     if skill:
       _draw_skill_motif(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height,
                         _slot_motif(player, index, skill, cooldown), color, elapsed,
-                        state == 'READY', index == 2, _booom_card_stacks(player, ball, index, skill), glow)
+                        state == 'READY', index == 2, _booom_card_stacks(player, ball, index, skill), glow,
+                        glow_tracker.scatters(player, index) if glow_tracker else True)
     border = tuple(round(80 + c * 0.48) for c in color) if state == 'READY' else (66, 76, 94)
     pygame_mod.draw.rect(screen, border, rect, 1, border_radius=8)
     role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"

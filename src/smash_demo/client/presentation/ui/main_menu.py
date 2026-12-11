@@ -43,10 +43,13 @@ def _draw_username(pygame_mod, screen, geom, app_state, assets, _controllers) ->
       screen, RED if app_state.player_name_error else CYAN, box_rect, 2, border_radius=8
   )
   display_name = app_state.player_name + app_state.ime_text
-  if len(display_name) < 24 and not app_state.ime_text:
+  placeholder = not display_name
+  if placeholder:
+    display_name = "Player"
+  elif len(display_name) < 24 and not app_state.ime_text:
     display_name += "_"
   name_txt = assets.font_m.render(
-      display_name, True, YELLOW if app_state.ime_text else WHITE
+      display_name, True, GRAY if placeholder else YELLOW if app_state.ime_text else WHITE
   )
   screen.blit(name_txt, name_txt.get_rect(center=box_rect.center))
   count_txt = assets.font_s.render(f"{len(app_state.player_name)}/24", True, GRAY)
@@ -55,9 +58,9 @@ def _draw_username(pygame_mod, screen, geom, app_state, assets, _controllers) ->
     err_txt = assets.font_s.render(app_state.player_name_error, True, RED)
     screen.blit(err_txt, err_txt.get_rect(center=(cx, cy + 78)))
   hint = (
-      "文字を入力 / Backspaceで削除 / Enterで決定"
+      "文字を入力 / Backspaceで削除 / Enter・下ボタンで決定"
       if assets.use_jp
-      else "Type your name / Backspace to delete / Enter to confirm"
+      else "Type your name / Backspace to delete / Enter or bottom button to confirm"
   )
   hint_txt = assets.font_s.render(hint, True, YELLOW)
   screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + 125)))

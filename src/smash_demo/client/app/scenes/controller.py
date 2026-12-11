@@ -27,6 +27,7 @@ from smash_demo.client.app.scenes.actions import (
     activate_pause_choice,
     back_one_step,
     back_to_title,
+    confirm_username,
     menu_back,
     menu_confirm,
 )
@@ -78,6 +79,10 @@ def handle_controller_inputs(
     horizontal = data["horizontal_edge"]
     original_state = app_state.state
     if app_state.state == "username":
+      if data["confirm_edge"]:
+        confirm_username(app_state, use_jp)
+        if app_state.state != original_state:
+          break
       continue
     if app_state.state == "keybinds":
       client = app_state.online_client

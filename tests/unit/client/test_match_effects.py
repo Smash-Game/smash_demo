@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from smash_demo.client.presentation.effects import (
-    HitImpactTracker, WindTrailTracker, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
+    DissolveOriginTracker, HitImpactTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
     draw_haste_ball_energy, draw_slime_aura, draw_slime_player, draw_slime_surface,
     draw_smash_lightning, draw_spark_burst, draw_spin_wake, draw_environment_reflections,
     environment_light_sources, ball_reflection_sources, gem_light_color, NEUTRAL_GEM_LIGHT, GemActivityTracker,
@@ -27,6 +27,72 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_alcohol_bubbles_increase_with_level_and_are_reproducible(self):
+    pg, screen = MagicMock(), MagicMock()
+    player = SimpleNamespace(pid=1, alcohol=0, radius=26, core_radius=0, scale=1)
+    draw_alcohol_bubbles(pg, screen, player, (100, 120), 1)
+    pg.Surface.assert_not_called()
+    player.alcohol = 25
+    draw_alcohol_bubbles(pg, screen, player, (100, 120), 1)
+    low_count = pg.draw.circle.call_count
+    self.assertGreater(low_count, 0)
+    pg.draw.circle.reset_mock()
+    player.alcohol = 100
+    draw_alcohol_bubbles(pg, screen, player, (100, 120), 1)
+    high_calls = list(pg.draw.circle.call_args_list)
+    self.assertGreater(len(high_calls), low_count * 4)
+    pg.draw.circle.reset_mock()
+    draw_alcohol_bubbles(pg, screen, player, (100, 120), 1)
+    self.assertEqual(pg.draw.circle.call_args_list, high_calls)
+
+  def test_dissolve_origins_follow_then_stay_put_and_reset(self):
+    tracker = DissolveOriginTracker()
+    for key, style in ((('player', 'Power'), 'Power'), (('player', 'Rainbless'), 'Rainbless'),
+                       (('ball', 'Power'), 'Power')):
+      with self.subTest(style=key):
+        self.assertIsNone(tracker.update(key, 2, style, (10, 20)))
+        self.assertEqual(tracker.update(key, 0.7, style, (30, 40)), (30, 40))
+        self.assertEqual(tracker.update(key, 0.55, style, (50, 60)), (50, 60))
+        self.assertEqual(tracker.update(key, 0.35, style, (65, 75)), (65, 75))
+        self.assertEqual(tracker.update(key, 0.2, style, (80, 90)), (65, 75))
+        self.assertIsNone(tracker.update(key, 0, style, (80, 90)))
+        self.assertEqual(tracker.update(key, 0.4, style, (100, 110)), (100, 110))
+
+  def test_fading_power_and_rain_use_the_detached_origin(self):
+    pg = MagicMock()
+    for skill, timer in (('Power', 'power_timer'), ('Rainbless', 'heal_timer')):
+      with self.subTest(skill=skill):
+        screen = MagicMock()
+        player = SimpleNamespace(pid=1, fixed_team=('Speed', 'Giant', skill),
+                                 power_timer=0, heal_timer=0, radius=26, scale=1, x=200, y=250)
+        setattr(player, timer, 0.4)
+        draw_special_effect(pg, screen, player, 1, dissolve_origin=(100, 100))
+        first_position = screen.blit.call_args_list[0].args[1]
+        ring_position = screen.blit.call_args_list[-1].args[1]
+        player.x, player.y = 400, 450
+        screen.reset_mock()
+        draw_special_effect(pg, screen, player, 1, dissolve_origin=(100, 100))
+        self.assertEqual(screen.blit.call_args_list[0].args[1], first_position)
+        if skill == 'Power':
+          new_ring_position = screen.blit.call_args_list[-1].args[1]
+          self.assertEqual((new_ring_position[0] - ring_position[0],
+                            new_ring_position[1] - ring_position[1]), (200, 200))
+
+  def test_fading_ball_flames_use_the_detached_origin(self):
+    pg, screen = MagicMock(), MagicMock()
+    ball = SimpleNamespace(x=200, y=250, radius=32)
+    players = [SimpleNamespace(power_timer=0.4, basic_power_timer=0)]
+    draw_power_ball_effect(pg, screen, ball, players, 1, dissolve_origin=(100, 100))
+    first_position = screen.blit.call_args_list[0].args[1]
+    ring_position = screen.blit.call_args_list[-1].args[1]
+    ball.x, ball.y = 400, 450
+    screen.reset_mock()
+    draw_power_ball_effect(pg, screen, ball, players, 1, dissolve_origin=(100, 100))
+    self.assertEqual(screen.blit.call_args_list[0].args[1], first_position)
+    new_ring_position = screen.blit.call_args_list[-1].args[1]
+    self.assertEqual((new_ring_position[0] - ring_position[0],
+                      new_ring_position[1] - ring_position[1]), (200, 200))
+
   def test_elemental_effects_fade_smoothly_near_the_end(self):
     from smash_demo.client.presentation.effects import visual_effect_fade
     for style in ('Power', 'Rainbless', 'Speed', 'Giant', 'Haste', 'Booom', 'Drinker'):
@@ -139,7 +205,7 @@ class SmashEffectTests(unittest.TestCase):
                      [tuple(round(c * 0.7) for c in color)
                       for color in (NEUTRAL_GEM_LIGHT, SKILL_COLORS["Haste"])])
 
-  def test_power_sub_flames_follow_basic_power_timer(self):
+  def test_power_sub_does_not_draw_player_flames(self):
     pygame, screen = MagicMock(), MagicMock()
     player = SimpleNamespace(fixed_team=('Power', 'Giant', 'Speed'), power_timer=0,
                              basic_power_timer=0, speed_timer=0,
@@ -148,8 +214,8 @@ class SmashEffectTests(unittest.TestCase):
     pygame.Surface.assert_not_called()
     player.basic_power_timer = 1
     draw_special_effect(pygame, screen, player, 1)
-    self.assertGreater(pygame.draw.ellipse.call_count, 0)
-    self.assertGreaterEqual(pygame.draw.circle.call_count, 2)
+    pygame.Surface.assert_not_called()
+    pygame.draw.ellipse.assert_not_called()
 
   def test_sub_skill_adds_a_brief_light_but_main_skill_does_not(self):
     from smash_demo.client.presentation.theme import SKILL_COLORS
@@ -430,15 +496,16 @@ class SmashEffectTests(unittest.TestCase):
     left.basic_power_timer = 1
     draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
     weak_size = pygame.Surface.call_args.args[0][0]
-    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    pygame.draw.ellipse.assert_not_called()
     self.assertGreater(pygame.draw.circle.call_count, 0)
     pygame.draw.circle.reset_mock()
     pygame.draw.ellipse.reset_mock()
     draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0, foreground=True)
-    self.assertGreater(pygame.draw.ellipse.call_count, 0)
+    pygame.draw.ellipse.assert_not_called()
     pygame.draw.circle.assert_not_called()
     left.power_timer = 1
     draw_power_ball_effect(pygame, screen, ball, [left, right], 1.0)
+    self.assertGreater(pygame.draw.ellipse.call_count, 0)
     self.assertGreater(pygame.Surface.call_args.args[0][0], weak_size)
     ball.vx = -100
     pygame.Surface.reset_mock()
@@ -517,6 +584,95 @@ class SmashEffectTests(unittest.TestCase):
     player.speed_timer = 0
     tracker.update([player], [(50, 30)], 1.0)
     self.assertEqual(tracker.trails[1], [])
+
+  def test_speed_wind_lingers_at_end_position_then_expires(self):
+    tracker = WindTrailTracker()
+    player = SimpleNamespace(pid=1, fixed_team=('Power', 'Giant', 'Speed'),
+                             speed_timer=1.4, scale=1, radius=26, vx=20, vy=0)
+    tracker.update([player], [(100, 100)], 0)
+    player.speed_timer = 1.2
+    player.vx = -20
+    tracker.update([player], [(120, 120)], 0.2)
+    self.assertEqual(tracker.dissipating[1][1:3], [120, 120])
+    self.assertEqual(tracker.dissipating[1][4:6], [20, 0])
+    player.speed_timer = 1.0
+    tracker.update([player], [(140, 140)], 0.4)
+    self.assertEqual(tracker.dissipating[1][1:3], [140, 140])
+    self.assertTrue(tracker.dissipating[1][7])
+    player.speed_timer = 0.6
+    tracker.update([player], [(150, 150)], 0.8)
+    self.assertEqual(tracker.dissipating[1][1:3], [140, 140])
+    player.speed_timer = 0
+    tracker.update([player], [(160, 160)], 1.4)
+    self.assertEqual(tracker.dissipating[1][1:3], [140, 140])
+    tracker.update([player], [(150, 150)], 2.0)
+    self.assertIn(1, tracker.dissipating)
+    tracker.update([player], [(150, 150)], 2.4)
+    self.assertNotIn(1, tracker.dissipating)
+
+  def test_fading_speed_draws_no_second_aura_over_the_unfolding_wind(self):
+    pygame, screen = MagicMock(), MagicMock()
+    player = SimpleNamespace(pid=1, fixed_team=('Power', 'Giant', 'Speed'),
+                             speed_timer=0.5, vx=100, vy=0, radius=26, scale=1, x=200, y=250)
+    tail = [0, 100, 100, 52, 0, 100]
+    draw_special_effect(pygame, screen, player, 1, tail)
+    screen.blit.assert_not_called()
+
+  def test_wind_strands_share_the_same_draw_origin(self):
+    from smash_demo.client.presentation.effects import _draw_wind_release
+    pygame, screen = MagicMock(), MagicMock()
+    _draw_wind_release(pygame, screen, (100, 200), 52, 0.4, elapsed=1)
+    self.assertEqual(screen.blit.call_count, 4)
+    self.assertEqual(len({call.args[1] for call in screen.blit.call_args_list}), 1)
+
+  def test_wind_strands_keep_circulating_and_fade_at_different_times(self):
+    from smash_demo.client.presentation.effects import _wind_release_paths, _wind_strand_progress
+    ring = _wind_release_paths(52, 0, (2, 0), elapsed=1)
+    rotating = _wind_release_paths(52, 0, (2, 0), elapsed=1.1)
+    streams = _wind_release_paths(52, 0.8, (2, 0), elapsed=1)
+    self.assertEqual(len(ring), 4)
+    self.assertNotEqual(ring[0][0], rotating[0][0])
+    self.assertAlmostEqual(ring[0][0][0], math.cos(1.5) * 38)
+    self.assertAlmostEqual(ring[0][0][1], math.sin(1.5) * 26 * 0.58)
+    for before, after in zip(ring, _wind_release_paths(52, 0.7, (2, 0), elapsed=1)):
+      self.assertGreater(math.dist(after[0], after[-1]), math.dist(before[0], before[-1]))
+    self.assertNotEqual(streams[0], streams[2])
+    self.assertNotEqual(streams[1], streams[3])
+    self.assertGreater(sum(p[0] for line in streams for p in line), 0)
+    self.assertLess(sum(p[1] for line in streams for p in line), 0)
+    self.assertGreater(sum(p[0] for line in streams for p in line) / 64, 52 * 1.1)
+    self.assertLess(sum(p[1] for line in streams for p in line) / 64, -52 * 0.85)
+    centers = [(sum(x for x, _ in line) / len(line), sum(y for _, y in line) / len(line))
+               for line in streams]
+    self.assertGreater(max(x for x, _ in centers) - min(x for x, _ in centers), 52 * 0.15)
+    self.assertGreater(max(y for _, y in centers) - min(y for _, y in centers), 52 * 0.15)
+    streams_later = _wind_release_paths(52, 0.8, (2, 0), elapsed=1.1)
+    self.assertNotEqual(streams[3], streams_later[3])
+    self.assertEqual(_wind_strand_progress(0.9, 0), 1)
+    self.assertLess(_wind_strand_progress(0.9, 1), 1)
+    self.assertEqual(_wind_strand_progress(0.9, 2), 1)
+    self.assertLess(_wind_strand_progress(0.9, 3), 1)
+
+    pulled = _wind_release_paths(52, 0.65, (2, 0), elapsed=4)
+    pulled_later = _wind_release_paths(52, 0.75, (2, 0), elapsed=4.235)
+    for before, after in zip(pulled, pulled_later):
+      a = (before[-1][0] - before[0][0], before[-1][1] - before[0][1])
+      b = (after[-1][0] - after[0][0], after[-1][1] - after[0][1])
+      self.assertGreater((a[0] * b[0] + a[1] * b[1]) / (math.hypot(*a) * math.hypot(*b)), 0.995)
+
+    opening = _wind_release_paths(52, 0.2, (2, 0), elapsed=1)
+    opening_later = _wind_release_paths(52, 0.2, (2, 0), elapsed=1.1)
+    self.assertNotEqual(opening[0][0], opening_later[0][0])
+    earlier = _wind_release_paths(52, 0.1, (2, 0), elapsed=1)
+    self.assertNotEqual(earlier[0], ring[0])
+    self.assertEqual(earlier[3], ring[3])
+
+  def test_wind_fades_from_the_leading_tip(self):
+    from smash_demo.client.presentation.effects import _wind_tip_fade
+    self.assertAlmostEqual(_wind_tip_fade(0, 0), 1)
+    self.assertGreater(_wind_tip_fade(0.4, 0.2), _wind_tip_fade(0.4, 0.9))
+    self.assertGreater(_wind_tip_fade(0.4, 0.5), _wind_tip_fade(0.7, 0.5))
+    self.assertEqual(_wind_tip_fade(1, 0.5), 0)
 
   def test_wind_trail_does_not_bridge_inactive_or_teleported_positions(self):
     tracker = WindTrailTracker()
