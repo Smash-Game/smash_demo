@@ -40,22 +40,24 @@ class SmashQuicProtocol(QuicConnectionProtocol):
             )
 
         elif isinstance(event, DatagramFrameReceived):
-            logging.info(
-                "[DATAGRAM RECEIVED] length=%d | data=%r",
-                len(event.data),
-                event.data,
-            )
+            received_count = getattr(self, "_datagram_received_count", 0) + 1
+            self._datagram_received_count = received_count
 
-            response = b"Hello from Smash Server"
+            # Echo the exact payload so the client can verify each
+            # response by its sequence ID. QUIC DATAGRAM remains unreliable;
+            # this response is an application-level test acknowledgment.
+            response = event.data
 
             self._quic.send_datagram_frame(response)
             self.transmit()
 
-            logging.info(
-                "[DATAGRAM SENT] length=%d | data=%r",
-                len(response),
-                response,
-            )
+            # Avoid per-packet console I/O distorting burst-test results.
+            if received_count == 1 or received_count % 100 == 0:
+                logging.info(
+                    "[DATAGRAM ECHO] count=%d | length=%d",
+                    received_count,
+                    len(response),
+                )
 
         elif isinstance(event, StreamDataReceived):
             received = event.data.decode("utf-8", errors="replace")
