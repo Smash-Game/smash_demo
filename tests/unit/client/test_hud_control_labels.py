@@ -12,6 +12,16 @@ from smash_demo.client.presentation.hud_renderer import (
 
 
 class HudControlLabelsTests(unittest.TestCase):
+  def test_haste_sealed_without_activation_does_not_scatter(self):
+    player = SimpleNamespace(pid=1)
+    tracker = CardGlowTracker()
+    tracker.opacity(player, 2, 'Haste', True, 0)
+    tracker.opacity(player, 2, 'Haste', False, 1, passive_unavailable=True)
+    self.assertFalse(tracker.scatters(player, 2))
+    self.assertEqual(tracker.opacity(player, 2, 'Haste', False, 2), 0.25)
+    self.assertEqual(tracker.opacity(player, 2, 'Haste', True, 3), 1)
+    self.assertTrue(tracker.scatters(player, 2))
+
   def test_card_glow_fades_without_delaying_ready_state_and_resets_on_new_skill(self):
     player = SimpleNamespace(pid=1)
     tracker = CardGlowTracker()

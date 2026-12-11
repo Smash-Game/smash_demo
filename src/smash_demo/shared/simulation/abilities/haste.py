@@ -34,6 +34,12 @@ def haste_blocks_smash(player, ball) -> bool:
               and haste_strength(ball) > 0)
 
 
+def haste_second_stage_blocked(player, ball) -> bool:
+  """Keep the placed rift until the player's own smash has ended."""
+  return bool(getattr(player, 'haste_rift', None) is not None
+              and getattr(ball, 'smash_owner', None) == player.pid)
+
+
 def apply_haste_skill(player, special: bool, ball) -> tuple[bool, float | None]:
   """Apply Haste's MAG sub skill or two-stage rift/warp/slash main skill."""
   if not special:
@@ -42,6 +48,8 @@ def apply_haste_skill(player, special: bool, ball) -> tuple[bool, float | None]:
   if player.haste_rift is None:
     player.haste_rift = [player.x, player.y]
     return True, HASTE_RIFT_DELAY
+  if haste_second_stage_blocked(player, ball):
+    return False, None
   warp_x, warp_y = player.x, player.y
   player.x, player.y = player.haste_rift
   player.haste_rift = None
@@ -50,9 +58,8 @@ def apply_haste_skill(player, special: bool, ball) -> tuple[bool, float | None]:
   ]
   player.vx = player.vy = 0.0
   player.dash_timer = 0.0
-  if getattr(ball, 'smash_owner', None) != player.pid:
-    player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
-    player.haste_smash_sealed = True
+  player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
+  player.haste_smash_sealed = True
   return True, HASTE_SPECIAL_COOLDOWN
 
 

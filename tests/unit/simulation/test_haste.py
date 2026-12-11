@@ -47,7 +47,7 @@ class HasteTests(unittest.TestCase):
     self.assertEqual(ball.smash_owner, attacker.pid)
     self.assertEqual(attacker.sp, 0)
 
-  def test_warp_during_own_smash_does_not_create_slash(self):
+  def test_second_stage_is_blocked_only_during_own_smash(self):
     for smash_owner, produces_slash in ((1, False), (2, True), (None, True)):
       with self.subTest(smash_owner=smash_owner):
         attacker = player(1, ["Power", "Rainbless", "Haste"])
@@ -57,13 +57,33 @@ class HasteTests(unittest.TestCase):
         if smash_owner is not None:
           ball.activate_smash(smash_owner)
         attacker.use_skill(2, ball)
+        if not produces_slash:
+          self.assertEqual((attacker.x, attacker.y), (300, 300))
+          self.assertEqual(attacker.haste_rift, [200, 250])
+          self.assertIsNone(attacker.haste_warp_trail)
+          self.assertIsNone(attacker.haste_slash)
+          self.assertFalse(attacker.haste_smash_sealed)
+          self.assertEqual(attacker.slot_cooldowns[2], 0)
+          ball.clear_smash()
+          attacker.use_skill(2, ball)
         self.assertEqual((attacker.x, attacker.y), (200, 250))
         self.assertIsNone(attacker.haste_rift)
         self.assertEqual(attacker.haste_warp_trail[:4], [300, 300, 200, 250])
         self.assertEqual(attacker.slot_cooldowns[2], main.HASTE_SPECIAL_COOLDOWN)
-        self.assertEqual(attacker.haste_slash is not None, produces_slash)
-        self.assertEqual(attacker.haste_smash_sealed, produces_slash)
+        self.assertIsNotNone(attacker.haste_slash)
+        self.assertTrue(attacker.haste_smash_sealed)
+        if not produces_slash:
+          self.assertIsNone(ball.smash_owner)
+          continue
         self.assertEqual(ball.smash_owner, smash_owner)
+
+  def test_first_stage_can_place_rift_during_own_smash(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    ball = main.Ball(None)
+    ball.activate_smash(attacker.pid)
+    attacker.use_skill(2, ball)
+    self.assertEqual(attacker.haste_rift, [attacker.x, attacker.y])
+    self.assertEqual(attacker.slot_cooldowns[2], main.HASTE_RIFT_DELAY)
 
   def test_seal_survives_slash_expiry_boost_expiry_and_wall_bounce_until_castle(self):
     from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary, resolve_vertical_boundary

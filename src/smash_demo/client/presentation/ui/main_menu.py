@@ -200,7 +200,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Haste": (
             f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒",
-            "3秒後に帰還・斬撃 / 斬撃中スマッシュ不可・スマッシュ中斬撃なし",
+            "3秒後に帰還・斬撃 / 斬撃中スマッシュ不可・スマッシュ中2段階目不可",
         ),
         "Booom": (
             f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒",
@@ -227,7 +227,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Haste": (
             f"Smash damage +{HASTE_MAG_BONUS} / 4s",
-            "Rift return after 3s; slash and your smash cannot overlap",
+            "Return after 3s; slash blocks smash, own smash blocks stage 2",
         ),
         "Booom": (
             f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s",

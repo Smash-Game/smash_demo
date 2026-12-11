@@ -25,6 +25,10 @@ class ServerComponentTests(unittest.TestCase):
         MatchManager.apply_input(room, client, {'seq': None, 'events': events})
         self.assertEqual(ball.smash_owner, expected_smash)
         self.assertEqual(attacker.haste_slash is not None, expected_slash)
+        self.assertEqual(attacker.haste_rift is not None, expected_smash is not None)
+        if expected_smash is not None:
+          self.assertIsNone(attacker.haste_warp_trail)
+          self.assertEqual(attacker.slot_cooldowns[2], 0)
         self.assertEqual(attacker.sp, MAX_SP if expected_smash is None else 0)
         self.assertEqual(client['ack'], 2)
 

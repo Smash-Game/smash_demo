@@ -37,7 +37,7 @@ from smash_demo.shared.rules import (
     SKILL_COOLDOWN,
     SP_READY_FLASH_DURATION,
 )
-from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash
+from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash, haste_second_stage_blocked
 
 
 def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
@@ -466,6 +466,8 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
   if cooldown > 0:
     duration = FIXED_COOLDOWNS[index] if getattr(player, 'fixed_team', None) and index < 3 else SKILL_COOLDOWN
     return f"{cooldown:.1f}s", max(0.0, min(1.0, 1 - cooldown / duration))
+  if _haste_second_stage(player, index, skill, cooldown) and haste_second_stage_blocked(player, ball):
+    return "SEALED", 0.0
   if getattr(player, 'fixed_team', None) and index == 2:
     if skill == 'Drinker' and getattr(player, 'drinker_bottles', 0) <= 0:
       return 'CHARGE', min(1.0, max(0.0, getattr(player, 'drinker_charge', 0) / DRINKER_BOTTLE_INTERVAL))
@@ -881,7 +883,7 @@ class CardGlowTracker:
     self.players[pid] = {'time': elapsed, 'cooldowns': cooldowns, 'uses': uses,
                          'dash': dash, 'shared': shared, 'activated': activated}
 
-  def opacity(self, player, index, skill, ready, elapsed):
+  def opacity(self, player, index, skill, ready, elapsed, passive_unavailable=False):
     key = (getattr(player, 'pid', id(player)), index)
     previous = self.slots.get(key)
     if previous is None or previous['skill'] != skill or elapsed < previous['time']:
@@ -891,8 +893,8 @@ class CardGlowTracker:
     elif previous['ready'] and not ready:
       previous['ended'] = elapsed
       event = self.players.get(key[0], {})
-      previous['passive'] = bool(index < 2 and event.get('shared')
-                                 and event.get('activated') != index)
+      previous['passive'] = bool(passive_unavailable or
+                                 (index < 2 and event.get('shared') and event.get('activated') != index))
     if ready:
       previous['ended'] = None
       previous['passive'] = False
@@ -938,7 +940,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         p, app_state.ball, i, sk, cd
     )
     state, progress = _skill_display_state(p, app_state.ball, i, sk, cd, remote_ready, stock_limit)
-    glow = (tracker.opacity(p, i, sk, state == 'READY', app_state.match_elapsed)
+    glow = (tracker.opacity(p, i, sk, state == 'READY', app_state.match_elapsed,
+                            passive_unavailable=sk == 'Haste' and state == 'SEALED')
             if tracker else float(state == 'READY'))
 
     uses_image = bool(sk and assets.card_imgs.get(sk)) and sk != "Smash Ball"
@@ -1029,7 +1032,8 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     cooldown = player.slot_cooldowns[index]
     remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
     state, progress = _skill_display_state(player, ball, index, skill, cooldown, remote_ready)
-    glow = (glow_tracker.opacity(player, index, skill, state == 'READY', elapsed)
+    glow = (glow_tracker.opacity(player, index, skill, state == 'READY', elapsed,
+                                 passive_unavailable=skill == 'Haste' and state == 'SEALED')
             if glow_tracker else float(state == 'READY'))
     rect = pygame_mod.Rect(x + 52 + position * 95, y, 90, 48)
     if index == 2 and skill == "Drinker":
