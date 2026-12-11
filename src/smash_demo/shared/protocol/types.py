@@ -5,7 +5,7 @@ from typing import Any, Mapping
 
 from smash_demo.shared.rules.characters import CHARACTERS
 
-PROTOCOL_VERSION = 0x0300
+PROTOCOL_VERSION = 0x0400
 PROTOCOL_MAJOR = PROTOCOL_VERSION >> 8
 MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1

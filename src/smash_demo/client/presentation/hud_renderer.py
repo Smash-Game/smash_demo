@@ -37,6 +37,7 @@ from smash_demo.shared.rules import (
     SKILL_COOLDOWN,
     SP_READY_FLASH_DURATION,
 )
+from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash
 
 
 def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
@@ -455,6 +456,8 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
   if skill == 'Smash Ball':
     if getattr(ball, 'is_smashed', False):
       return "ACTIVE", smash_charge_progress(player.sp, stock_limit)
+    if haste_blocks_smash(player, ball):
+      return "SEALED", smash_charge_progress(player.sp, stock_limit)
     if player.sp < MAX_SP:
       return "CHARGE", max(0.0, min(1.0, player.sp / MAX_SP))
     return "READY", smash_charge_progress(player.sp, stock_limit)
@@ -940,7 +943,7 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
     uses_image = bool(sk and assets.card_imgs.get(sk)) and sk != "Smash Ball"
     if sk == "Smash Ball":
-      _draw_smash_card(pygame_mod, screen, x, y, card_w, card_h, p.sp >= MAX_SP,
+      _draw_smash_card(pygame_mod, screen, x, y, card_w, card_h, p.sp >= MAX_SP and state != 'SEALED',
                        p.sp_flash_timer / SP_READY_FLASH_DURATION, app_state.match_elapsed)
     elif uses_image:
       screen.blit(assets.card_imgs[sk], (x, y))
@@ -960,6 +963,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
 
     if sk == "Smash Ball":
       dark_height = int(card_h * (1.0 - smash_charge_progress(p.sp, stock_limit)))
+      if state == 'SEALED':
+        dark_height = card_h
       if dark_height > 0:
         overlay = pygame_mod.Surface((card_w, dark_height), pygame_mod.SRCALPHA)
         overlay.fill((0, 0, 0, 125 if p.sp >= MAX_SP else 200))

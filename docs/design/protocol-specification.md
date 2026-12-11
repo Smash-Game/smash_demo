@@ -61,7 +61,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`3.0`（`0x0300`）。検証時はmajorを照合する。v3ではSnapshot内のプレイヤー・ボール状態を固定順序配列で送信する。Drinkerの状態をPlayer配列に追加したため、v2とは互換性がない。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`4.0`（`0x0400`）。検証時はmajorを照合する。v4ではHasteのスマッシュ封印状態をPlayer配列に追加したため、v3とは互換性がない。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -280,6 +280,7 @@ Player状態フィールド（すべて必須。wire上の配列順序はプロ�
 | `drinker_bottles` | uint8 | 酒瓶ストック、0〜3 |
 | `drinker_charge` | float32 | 次の酒瓶までの補充経過秒数、0〜8 |
 | `drinker_phase` | float32 | 千鳥足の位相、0〜6.29 |
+| `haste_smash_sealed` | bool | Hasteの斬撃によるスマッシュ封印が継続中か |
 
 Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`はnull可）:
 
@@ -364,7 +365,7 @@ clock同期を行わず、往復時間のみを測定する。
 共通ヘッダーと通常payloadは文字列キーのMessagePack mapとする。Snapshot内の`players`と`ball`だけは、下記の固定順序の配列で符号化する。配列要素の対応は、Player状態表の列挙順およびBall状態表の列挙順で固定し、欠落値や余分な要素は不正メッセージとして拒否する。
 
 - Player: `player_id, side, x, y, vx, vy, hp, shields, stamina, break_timer, hit_cooldown_timer, sp, sp_flash_timer, fixed_team, slots, deck, slot_cooldowns, basic_uses, skill_cooldown, attack_growth, base_speed, radius, power_timer, speed_timer, basic_power_timer, heal_timer, giant_timer, haste_mag_timer, dash_timer, dash_direction, haste_rift, haste_slash, haste_warp_trail, max_hp, corrosion_flash`
-- Player拡張: `booom_stacks, booom_flinch_timer, alcohol, drinker_bottles, drinker_charge, drinker_phase`（Drinker状態を付ける場合は6項目すべてをこの順で追加）
+- Player拡張: `booom_stacks, booom_flinch_timer, alcohol, drinker_bottles, drinker_charge, drinker_phase, haste_smash_sealed`（封印状態を付ける場合は7項目すべてをこの順で追加）
 - Ball: `x, y, vx, vy, elapsed, hit_count, smash_owner, last_touch_pid, curve_rate, spin_elapsed, speed_hit_credit, smash_mag_bonus, haste_boost, haste_distance, zone_hold_time, damage_popups`
 
 このSnapshot配列の順序変更や要素追加は互換性を壊すためmajor versionを上げる。Unity/C#側はこの言語非依存の順序をスキーマとして実装する。

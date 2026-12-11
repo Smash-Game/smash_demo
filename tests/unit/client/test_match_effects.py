@@ -27,6 +27,17 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_smash_card_shows_sealed_for_own_haste_slash_and_boost(self):
+    player = SimpleNamespace(pid=1, sp=MAX_SP, haste_slash=[100, 100, 0.1, False])
+    ball = SimpleNamespace(is_smashed=False, haste_boost=0, last_touch_pid=None,
+                           haste_distance=0, scale=1)
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0)[0], 'SEALED')
+    player.haste_slash = None
+    ball.haste_boost, ball.last_touch_pid = 1, 1
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0)[0], 'SEALED')
+    ball.last_touch_pid = 2
+    self.assertEqual(_skill_display_state(player, ball, 3, 'Smash Ball', 0)[0], 'READY')
+
   def test_alcohol_bubbles_increase_with_level_and_are_reproducible(self):
     pg, screen = MagicMock(), MagicMock()
     player = SimpleNamespace(pid=1, alcohol=0, radius=26, core_radius=0, scale=1)

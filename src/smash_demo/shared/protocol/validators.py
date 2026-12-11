@@ -88,7 +88,7 @@ def _validate_room_code(value: Any) -> None:
 def _validate_player_state(value: Any) -> None:
   player = _require_map(value, "player")
   _require_fields(player, PLAYER_STATE_FIELDS, "player")
-  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase"}):
+  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed"}):
     raise ProtocolError("player contains fields unsupported by this schema")
   if "booom_stacks" in player and (
       type(player["booom_stacks"]) is not int or not 0 <= player["booom_stacks"] <= 3
@@ -97,6 +97,10 @@ def _validate_player_state(value: Any) -> None:
   if "booom_flinch_timer" in player:
     _nonnegative_number(player["booom_flinch_timer"], "player.booom_flinch_timer")
   drinker_fields = {"alcohol", "drinker_bottles", "drinker_charge", "drinker_phase"}
+  if "haste_smash_sealed" in player:
+    _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer"}, "player")
+    if type(player["haste_smash_sealed"]) is not bool:
+      raise ProtocolError("player.haste_smash_sealed must be a boolean")
   if drinker_fields.intersection(player):
     _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer"}, "player")
     for field in ("alcohol", "drinker_charge", "drinker_phase"):

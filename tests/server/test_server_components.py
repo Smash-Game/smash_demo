@@ -1,13 +1,33 @@
 """権威サーバーヘルパーとプロトコル状態変換のテスト。"""
 import unittest
 
-from smash_demo.server.match import InputValidator, make_match
+from smash_demo.server.match import InputValidator, MatchManager, make_match
+from smash_demo.shared.rules import MAX_SP
 from smash_demo.server.net import ConnectionManager
 from smash_demo.server.snapshot import SnapshotManager, ball_state
 from smash_demo.shared.protocol import Message, MessageType, ProtocolError, decode_message, encode_message
 
 
 class ServerComponentTests(unittest.TestCase):
+  def test_server_resolves_haste_and_smash_in_input_order(self):
+    for slots, expected_smash, expected_slash in (([2, 3], None, True), ([3, 2], 1, False)):
+      with self.subTest(slots=slots):
+        players, ball = make_match()
+        attacker = players[0]
+        attacker.fixed_team = ('Power', 'Rainbless', 'Haste')
+        attacker.slots = list(attacker.fixed_team) + ['Smash Ball']
+        attacker.haste_rift = [attacker.x, attacker.y]
+        attacker.x += 100
+        attacker.sp = MAX_SP
+        room = {'players': players, 'ball': ball}
+        client = {'pid': 1, 'ack': 0, 'events': set()}
+        events = [{'n': index + 1, 'slot': slot} for index, slot in enumerate(slots)]
+        MatchManager.apply_input(room, client, {'seq': None, 'events': events})
+        self.assertEqual(ball.smash_owner, expected_smash)
+        self.assertEqual(attacker.haste_slash is not None, expected_slash)
+        self.assertEqual(attacker.sp, MAX_SP if expected_smash is None else 0)
+        self.assertEqual(client['ack'], 2)
+
   def test_connection_manager_reuses_handshake_and_wraps_sequences(self):
     manager = ConnectionManager()
     endpoint = ("127.0.0.1", 12345)
@@ -54,6 +74,7 @@ class ServerComponentTests(unittest.TestCase):
     players, ball = make_match()
     players[0].haste_rift = (100.0, 200.0)
     players[0].haste_slash = (300.0, 320.0, 0.2, False)
+    players[0].haste_smash_sealed = True
     players[0].haste_warp_trail = (1.0, 2.0, 3.0, 4.0, 0.1)
     players[0].shields = [{"amount": 12.5, "remaining": 1.0}]
     players[0].alcohol = 75.0
@@ -80,6 +101,7 @@ class ServerComponentTests(unittest.TestCase):
     restored = decode_message(packet).payload["players"][0]
     self.assertEqual(restored["alcohol"], 75.0)
     self.assertEqual(restored["drinker_bottles"], 1)
+    self.assertIs(restored["haste_smash_sealed"], True)
 
 
 if __name__ == "__main__":

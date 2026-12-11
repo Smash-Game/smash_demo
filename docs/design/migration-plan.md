@@ -9,7 +9,7 @@
 | 共有ゲームロジック | `shared/model`、`rules`、`simulation` | Player、Ball、スキル等は用途別モジュールへ分割済み。`player_sim.py` と `ball_physics.py` は処理順を保つ更新調整役として残る |
 | クライアント | `client/app`、`input`、`net`、`prediction`、`presentation` | 画面入力、描画、試合生成、ローカル更新、オンラインセッションは責務別に分離済み。`match_session.py` は互換ファサード |
 | サーバー | `server/app`、`match`、`net`、`room`、`snapshot` | UDP、ルーム、試合、Snapshotの責務ごとのモジュールが存在 |
-| プロトコル | `shared/protocol` | UDP + MessagePackのv3.0を使用。JSON互換経路はない |
+| プロトコル | `shared/protocol` | UDP + MessagePackのv4.0を使用。JSON互換経路はない |
 | テスト | `tests/unit`、`server`、`integration`、`load` | 責務ごとのテスト配置がある |
 
 上記は構造の確認であり、機能の完全性や本番運用準備を意味しない。詳細は各設計書とテスト結果に従う。

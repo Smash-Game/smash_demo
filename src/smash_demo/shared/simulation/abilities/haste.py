@@ -22,7 +22,19 @@ from smash_demo.shared.rules.skills import (
 )
 
 
-def apply_haste_skill(player, special: bool, _ball) -> tuple[bool, float | None]:
+def haste_blocks_smash(player, ball) -> bool:
+  """Block the slash owner until the ball contacts a player or castle."""
+  if getattr(player, 'haste_smash_sealed', False):
+    return True
+  slash = getattr(player, 'haste_slash', None)
+  if slash is not None and slash[2] > 0:
+    return True
+  return bool(ball is not None and getattr(ball, 'haste_boost', 0) > 0
+              and getattr(ball, 'last_touch_pid', None) == player.pid
+              and haste_strength(ball) > 0)
+
+
+def apply_haste_skill(player, special: bool, ball) -> tuple[bool, float | None]:
   """Apply Haste's MAG sub skill or two-stage rift/warp/slash main skill."""
   if not special:
     player.haste_mag_timer = HASTE_BASIC_DURATION
@@ -38,8 +50,17 @@ def apply_haste_skill(player, special: bool, _ball) -> tuple[bool, float | None]
   ]
   player.vx = player.vy = 0.0
   player.dash_timer = 0.0
-  player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
+  if getattr(ball, 'smash_owner', None) != player.pid:
+    player.haste_slash = [player.x, player.y, HASTE_SLASH_LIFETIME, False]
+    player.haste_smash_sealed = True
   return True, HASTE_SPECIAL_COOLDOWN
+
+
+def clear_haste_smash_seals(players) -> None:
+  """A ball contact with a player or castle releases active Haste seals."""
+  for player in players:
+    if getattr(player, 'haste_smash_sealed', False):
+      player.haste_smash_sealed = False
 
 
 def haste_slash_size(remaining: float) -> float:
@@ -161,6 +182,7 @@ def advance_haste_slashes(
         )
     )
     if strength:
+      player.haste_smash_sealed = True
       effect_strength = strength * haste_slash_effect_factor(remaining - active_dt)
       if ball.vx * direction > 0:
         effect_strength *= HASTE_SAME_DIRECTION_STRENGTH

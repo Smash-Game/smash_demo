@@ -16,6 +16,132 @@ def player(pid, team):
 
 
 class HasteTests(unittest.TestCase):
+  def test_own_smash_is_blocked_during_slash_and_its_ball_effect(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    other = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    attacker.sp = other.sp = main.MAX_SP
+    attacker.haste_slash = [200, 250, main.HASTE_SLASH_LIFETIME, True]
+    attacker.use_skill(3, ball)
+    self.assertIsNone(ball.smash_owner)
+    self.assertEqual(attacker.sp, main.MAX_SP)
+
+    attacker.haste_slash = None
+    ball.apply_haste_slash(0.8, attacker.pid)
+    attacker.use_skill(3, ball)
+    self.assertIsNone(ball.smash_owner)
+    self.assertEqual(attacker.sp, main.MAX_SP)
+    other.use_skill(3, ball)
+    self.assertEqual(ball.smash_owner, other.pid)
+
+    ball.clear_smash()
+    ball.apply_haste_slash(0.8, attacker.pid)
+    attacker.haste_smash_sealed = True
+    ball.haste_distance = main.HASTE_BOOST_DISTANCE * ball.scale
+    attacker.use_skill(3, ball)
+    self.assertIsNone(ball.smash_owner)
+    self.assertEqual(attacker.sp, main.MAX_SP)
+    ball.x, ball.y = other.x, other.y
+    ball._collide_player(other, (attacker, other), 0, 1, 0.01, 0.01)
+    attacker.use_skill(3, ball)
+    self.assertEqual(ball.smash_owner, attacker.pid)
+    self.assertEqual(attacker.sp, 0)
+
+  def test_warp_during_own_smash_does_not_create_slash(self):
+    for smash_owner, produces_slash in ((1, False), (2, True), (None, True)):
+      with self.subTest(smash_owner=smash_owner):
+        attacker = player(1, ["Power", "Rainbless", "Haste"])
+        ball = main.Ball(None)
+        attacker.haste_rift = [200, 250]
+        attacker.x, attacker.y = 300, 300
+        if smash_owner is not None:
+          ball.activate_smash(smash_owner)
+        attacker.use_skill(2, ball)
+        self.assertEqual((attacker.x, attacker.y), (200, 250))
+        self.assertIsNone(attacker.haste_rift)
+        self.assertEqual(attacker.haste_warp_trail[:4], [300, 300, 200, 250])
+        self.assertEqual(attacker.slot_cooldowns[2], main.HASTE_SPECIAL_COOLDOWN)
+        self.assertEqual(attacker.haste_slash is not None, produces_slash)
+        self.assertEqual(attacker.haste_smash_sealed, produces_slash)
+        self.assertEqual(ball.smash_owner, smash_owner)
+
+  def test_seal_survives_slash_expiry_boost_expiry_and_wall_bounce_until_castle(self):
+    from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary, resolve_vertical_boundary
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    attacker.sp = main.MAX_SP
+    attacker.haste_rift = [200, 250]
+    attacker.use_skill(2, ball)
+    self.assertTrue(attacker.haste_smash_sealed)
+    attacker.haste_slash = None
+    ball.apply_haste_slash(0.8, attacker.pid)
+    ball.haste_distance = main.HASTE_BOOST_DISTANCE * ball.scale - 0.1
+    ball.vx, ball.vy = 200, 0
+    ball._step_haste_slashes((attacker, defender), 0.01)
+    self.assertEqual(ball.haste_boost, 0)
+    self.assertTrue(attacker.haste_smash_sealed)
+    ball.y = ball.geometry.field_top + ball.radius - 1
+    resolve_vertical_boundary(ball)
+    attacker.use_skill(3, ball)
+    self.assertIsNone(ball.smash_owner)
+    self.assertEqual(attacker.sp, main.MAX_SP)
+    ball.x = ball.geometry.field_right - ball.radius + 1
+    resolve_horizontal_boundary(ball, (attacker, defender), attacker, defender)
+    self.assertFalse(attacker.haste_smash_sealed)
+    attacker.use_skill(3, ball)
+    self.assertEqual(ball.smash_owner, attacker.pid)
+
+  def test_missed_slash_remains_sealed_until_ball_contacts_player(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    attacker.sp = main.MAX_SP
+    attacker.haste_rift = [200, 250]
+    attacker.use_skill(2, ball)
+    attacker.haste_slash = None
+    attacker.use_skill(3, ball)
+    self.assertIsNone(ball.smash_owner)
+    ball.x, ball.y = defender.x, defender.y
+    ball._collide_player(defender, (attacker, defender), 0, 1, 0.01, 0.01)
+    self.assertFalse(attacker.haste_smash_sealed)
+    attacker.use_skill(3, ball)
+    self.assertEqual(ball.smash_owner, attacker.pid)
+
+  def test_doubles_teammate_is_not_treated_as_the_effect_owner(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    teammate = player(3, ["Power", "Rainbless", "Haste"])
+    teammate.side = attacker.side
+    teammate.sp = main.MAX_SP
+    ball = main.Ball(None)
+    ball.apply_haste_slash(0.8, attacker.pid)
+    teammate.use_skill(3, ball)
+    self.assertEqual(ball.smash_owner, teammate.pid)
+
+    ball.clear_smash()
+    ball.activate_smash(attacker.pid)
+    teammate.haste_rift = [200, 250]
+    teammate.use_skill(2, ball)
+    self.assertIsNotNone(teammate.haste_slash)
+
+  def test_slash_smash_restriction_survives_online_snapshot(self):
+    attacker = player(1, ["Power", "Rainbless", "Haste"])
+    defender = player(2, ["Power", "Rainbless", "Giant"])
+    ball = main.Ball(None)
+    attacker.sp = main.MAX_SP
+    ball.apply_haste_slash(0.8, attacker.pid)
+    attacker.haste_smash_sealed = True
+    ball.haste_boost = 0
+    snapshot = {"players": [server_snapshot.player_state(attacker), server_snapshot.player_state(defender)],
+                "ball": server_snapshot.ball_state(ball)}
+    restored = player(1, ["Power", "Rainbless", "Haste"])
+    restored_ball = main.Ball(None)
+    main.apply_online_snapshot((restored, defender), restored_ball, snapshot)
+    self.assertTrue(restored.haste_smash_sealed)
+    restored.use_skill(3, restored_ball)
+    self.assertIsNone(restored_ball.smash_owner)
+    self.assertEqual(restored.sp, main.MAX_SP)
+
   def test_rounded_slash_preserves_tip_and_arc_length(self):
     def arc_length(half_height, curve):
       return (math.hypot(half_height, 2 * curve)

@@ -1,5 +1,6 @@
 """BallとPlayerの接触判定・衝突応答。"""
 import math
+from smash_demo.shared.simulation.abilities.haste import clear_haste_smash_seals
 
 from smash_demo.shared.rules.ball import (
     AURA_CONTACT_DELAY,
@@ -59,6 +60,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
           else 1.0
       )
   )
+  clear_haste_smash_seals(players)
   ball.clear_haste_boost()
   if not ball.in_aura[player.pid]:
     ball.in_aura[player.pid] = True

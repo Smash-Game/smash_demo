@@ -7,6 +7,7 @@ from smash_demo.shared.rules.skills import (
     SMASH_COOLDOWN,
     SPEED_DURATION,
 )
+from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash
 
 
 def _card_heal(player, _ball) -> tuple[bool, float, bool]:
@@ -30,7 +31,7 @@ def _card_speed(player, _ball) -> tuple[bool, float, bool]:
 
 
 def _card_smash_ball(player, ball) -> tuple[bool, float, bool]:
-  if player.sp < MAX_SP or ball.is_smashed:
+  if player.sp < MAX_SP or ball.is_smashed or haste_blocks_smash(player, ball):
     return False, 0.0, False
   ball.activate_smash(player.pid, player.current_mag)
   player.sp -= MAX_SP

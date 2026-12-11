@@ -1,4 +1,5 @@
 """Ballのフィールド境界反射と城ダメージ処理。"""
+from smash_demo.shared.simulation.abilities.haste import clear_haste_smash_seals
 
 
 def resolve_vertical_boundary(ball) -> None:
@@ -16,6 +17,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
   """Resolve a Ball crossing either castle boundary in one physics step."""
   geom = ball.geometry
   if ball.x - ball.radius <= geom.field_left:
+    clear_haste_smash_seals(players)
     ball.detonate_booom(players)
     ball.x = geom.field_left + ball.radius
     ball.vx = abs(ball.vx)
@@ -30,6 +32,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
     ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}
   elif ball.x + ball.radius >= geom.field_right:
+    clear_haste_smash_seals(players)
     ball.detonate_booom(players)
     ball.x = geom.field_right - ball.radius
     ball.vx = -abs(ball.vx)

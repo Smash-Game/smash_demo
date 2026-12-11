@@ -1,6 +1,7 @@
 """バージョン管理されたMessagePackワイヤーフォーマットのテスト。"""
 import math
 import unittest
+from dataclasses import replace
 
 import msgpack
 
@@ -97,6 +98,23 @@ def sample_snapshot():
 
 
 class ProtocolTests(unittest.TestCase):
+  def test_haste_smash_seal_round_trip_and_type_validation(self):
+    message = sample_snapshot()
+    state = message.payload["players"][0]
+    state.update({"booom_stacks": 0, "booom_flinch_timer": 0.0, "alcohol": 0.0,
+                  "drinker_bottles": 0, "drinker_charge": 0.0, "drinker_phase": 0.0,
+                  "haste_smash_sealed": True})
+    decoded = decode_message(encode_message(message))
+    self.assertIs(decoded.payload["players"][0]["haste_smash_sealed"], True)
+    state["haste_smash_sealed"] = 1
+    with self.assertRaises(ProtocolError):
+      encode_message(message)
+
+  def test_previous_protocol_major_is_rejected(self):
+    message = replace(sample_snapshot(), protocol_version=0x0300)
+    with self.assertRaises(ProtocolError):
+      encode_message(message)
+
   def test_drinker_state_round_trip_and_bounds(self):
     message = sample_snapshot()
     state = message.payload["players"][0]

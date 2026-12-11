@@ -92,6 +92,7 @@ class Player:
     self.haste_mag_timer = 0.0
     self.haste_rift = None
     self.haste_slash = None
+    self.haste_smash_sealed = False
     self.haste_warp_trail = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
