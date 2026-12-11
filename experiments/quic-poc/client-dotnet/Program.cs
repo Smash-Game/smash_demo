@@ -814,6 +814,16 @@ internal static unsafe partial class Program
                         receivedBytes.Length
                     );
 
+                    // Temporary diagnostic: inspect the first 5 received DATAGRAMs.
+                    if (Volatile.Read(ref DatagramReceivedCallbackCount) < 5)
+                    {
+                        Console.WriteLine(
+                            $"[DATAGRAM RAW] Length={receivedBytes.Length} | " +
+                            $"Hex={Convert.ToHexString(receivedBytes)} | " +
+                            $"Text=[{Encoding.ASCII.GetString(receivedBytes)}]"
+                        );
+                    }
+
                     DatagramReceivedText =
                         Encoding.UTF8.GetString(receivedBytes);
 

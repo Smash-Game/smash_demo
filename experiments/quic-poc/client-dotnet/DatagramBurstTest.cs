@@ -58,7 +58,7 @@ internal static unsafe partial class Program
                 DateTime.UtcNow < deadline
             )
             {
-                if (!DatagramReceivedQueue.TryDequeue(out byte[] receivedBytes))
+                if (!DatagramReceivedQueue.TryDequeue(out byte[]? receivedBytes))
                 {
                     Thread.Sleep(1);
                     continue;

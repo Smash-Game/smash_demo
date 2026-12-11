@@ -59,6 +59,14 @@ class SmashQuicProtocol(QuicConnectionProtocol):
                     len(response),
                 )
 
+            if received_count <= 5:
+                logging.info(
+                    "[DATAGRAM RAW] count=%d | hex=%s | data=%r",
+                    received_count,
+                    event.data.hex(),
+                    event.data,
+                )
+
         elif isinstance(event, StreamDataReceived):
             received = event.data.decode("utf-8", errors="replace")
 
