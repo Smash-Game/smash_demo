@@ -7,7 +7,7 @@ using System.Threading;
 using Microsoft.Quic;
 using System.Collections.Concurrent;
 
-internal static unsafe class Program
+internal static unsafe partial class Program
 {
     private const ushort Port = 8766;
     private const string Host = "127.0.0.1";
@@ -349,41 +349,8 @@ internal static unsafe class Program
                 $"MaxSendLength={DatagramMaxSendLength}"
             );
 
-            // 17. Send DATAGRAM
-            string datagramMessage = "Hello from Smash Client";
-            byte[] datagramPayload =
-                Encoding.UTF8.GetBytes(datagramMessage);
-
-            Console.WriteLine($"[DATAGRAM SEND] {datagramMessage}");
-
-            SendDatagram(datagramPayload);
-
-            Console.WriteLine("[OK] DATAGRAM submitted.");
-
-            // 18. Wait for server DATAGRAM response
-            Console.WriteLine("[INFO] Waiting for DATAGRAM response...");
-
-            if (!DatagramReceived.Wait(TimeSpan.FromSeconds(10)))
-            {
-                throw new TimeoutException(
-                    "DATAGRAM response timed out."
-                );
-            }
-
-            Console.WriteLine(
-                $"[INFO] DATAGRAM response: {DatagramReceivedText}"
-            );
-
-            if (DatagramReceivedText != "Hello from Smash Server")
-            {
-                throw new InvalidOperationException(
-                    $"Unexpected DATAGRAM response: {DatagramReceivedText}"
-                );
-            }
-
-            Console.WriteLine("[OK] DATAGRAM response verified.");
-            Console.WriteLine();
-            Console.WriteLine("[SUCCESS] QUIC DATAGRAM test passed.");
+            // 17. Run sequential QUIC DATAGRAM burst tests.
+            RunDatagramBurstTest();
 
             return 0;
         }
@@ -737,6 +704,19 @@ internal static unsafe class Program
                 // 残っている送信バッファを回収する。
                 ReleaseAllPendingDatagramSends();
 
+                int remainingDatagramBuffers = PendingDatagramSends.Count;
+                if (remainingDatagramBuffers == 0)
+                {
+                    Console.WriteLine("[OK] No pending DATAGRAM send buffers after shutdown.");
+                }
+                else
+                {
+                    Console.Error.WriteLine(
+                        $"[ERROR] {remainingDatagramBuffers} DATAGRAM send buffers remain after shutdown."
+                    );
+                    Environment.ExitCode = 1;
+                }
+
                 ConnectionShutdownComplete.Set();
                 break;
 
@@ -836,6 +816,8 @@ internal static unsafe class Program
 
                     DatagramReceivedText =
                         Encoding.UTF8.GetString(receivedBytes);
+
+                    DatagramReceivedQueue.Enqueue(receivedBytes);
 
                     Console.WriteLine(
                         $"[DATAGRAM RECEIVED] {DatagramReceivedText} " +
