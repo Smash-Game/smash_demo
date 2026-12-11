@@ -758,9 +758,16 @@ internal static unsafe partial class Program
                     (IntPtr)connectionEvent
                         ->DATAGRAM_SEND_STATE_CHANGED.ClientContext;
 
-                Console.WriteLine(
-                    $"[EVENT] DATAGRAM_SEND_STATE_CHANGED | State={sendState}"
-                );
+                Interlocked.Increment(ref DatagramSendStateChangedCount);
+
+                if (sendState == QUIC_DATAGRAM_SEND_STATE.LOST_SUSPECT)
+                {
+                    Interlocked.Increment(ref DatagramLostSuspectCount);
+                }
+                else if (sendState == QUIC_DATAGRAM_SEND_STATE.LOST_DISCARDED)
+                {
+                    Interlocked.Increment(ref DatagramLostDiscardedCount);
+                }
 
                 if (clientContext != IntPtr.Zero)
                 {
@@ -779,18 +786,11 @@ internal static unsafe partial class Program
 
                             ReleaseDatagramSendBuffer(clientContext);
 
-                            Console.WriteLine(
-                                "[OK] DATAGRAM send buffer released."
-                            );
-
                             break;
                         }
 
                         case QUIC_DATAGRAM_SEND_STATE.LOST_SUSPECT:
                             // まだ送信状態を追跡するため解放しない。
-                            Console.WriteLine(
-                                "[INFO] DATAGRAM send suspected lost."
-                            );
                             break;
                     }
                 }
@@ -819,10 +819,7 @@ internal static unsafe partial class Program
 
                     DatagramReceivedQueue.Enqueue(receivedBytes);
 
-                    Console.WriteLine(
-                        $"[DATAGRAM RECEIVED] {DatagramReceivedText} " +
-                        $"| Length={receivedBytes.Length}"
-                    );
+                    Interlocked.Increment(ref DatagramReceivedCallbackCount);
 
                     DatagramReceived.Set();
                 }
