@@ -79,9 +79,9 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("固定スキルモード", "カードモード", "ダブルスモード")
+        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル")
         if use_jp
-        else ("Fixed skills", "Card mode", "Doubles")
+        else ("Fixed skills", "Card mode", "Doubles", "Tutorial")
     )
   if stage == "opponent":
     if use_jp and app_state.fixed_mode and not app_state.doubles_mode:
@@ -178,6 +178,7 @@ class ClientAppState:
   setup_ready: list[bool] = field(default_factory=lambda: [False, False])
   show_help_in_game: bool = False
   match_elapsed: float = 0.0
+  tutorial: Any = None
 
   p1: Any = None
   p2: Any = None

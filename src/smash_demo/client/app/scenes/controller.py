@@ -60,6 +60,8 @@ def handle_controller_inputs(
   for player_index, device_id in enumerate(controllers.assignments):
     if device_id not in inputs:
       continue
+    if player_index != 0 and getattr(app_state, "tutorial", None) is not None:
+      continue
     data = inputs[device_id]
     if app_state.state in ("paused", "options"):
       if not is_menu_owner(controllers, getattr(app_state, "menu_owner", None), device_id):
@@ -78,6 +80,35 @@ def handle_controller_inputs(
     repeated = data["vertical_repeated"]
     horizontal = data["horizontal_edge"]
     original_state = app_state.state
+    tutorial = getattr(app_state, "tutorial", None)
+    if app_state.state == "tutorial_select":
+      if player_index == 0:
+        from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
+        if data["skill_edges"][2]:
+          tutorial_selection_back(app_state)
+        elif data["confirm_edge"]:
+          if tutorial.category is None:
+            select_tutorial_category(app_state, ("basic", "character")[tutorial.category_cursor])
+          else:
+            setup_lesson(app_state, assets, pygame_mod)
+        else:
+          move_stage_selection(app_state, horizontal=horizontal, vertical=direction)
+      continue
+    if (app_state.state == "playing" and tutorial
+        and tutorial.mode not in ("active", "comparison_active") and not data["options_edge"]):
+      if player_index == 0 and tutorial.mode == "cleared" and (horizontal or direction):
+        tutorial.clear_selection = (tutorial.clear_selection + (horizontal or direction)) % 3
+      elif player_index == 0 and data["confirm_edge"]:
+        from smash_demo.client.app.tutorial import tutorial_confirm
+        tutorial_confirm(app_state, assets, pygame_mod)
+      elif player_index == 0 and data["skill_edges"][2] and tutorial.mode != "complete":
+        if tutorial.mode == "comparison_result":
+          from smash_demo.client.app.tutorial_comparison import begin_comparison
+          begin_comparison(app_state, assets, pygame_mod)
+        else:
+          from smash_demo.client.app.tutorial import show_stage_select
+          show_stage_select(app_state)
+      continue
     if app_state.state == "username":
       if data["confirm_edge"]:
         confirm_username(app_state, use_jp)
@@ -407,7 +438,11 @@ def handle_controller_inputs(
       if player is not None and not player.is_cpu:
         for idx, pressed in enumerate(app_state.key_config.controller_action_edges(device_id, data)):
           if pressed:
-            player.use_skill(idx, app_state.ball)
+            if tutorial and tutorial.mode == "comparison_active":
+              from smash_demo.client.app.tutorial_comparison import comparison_use_skill
+              comparison_use_skill(app_state, player, idx)
+            else:
+              player.use_skill(idx, app_state.ball)
     if app_state.state != original_state:
       break
   return sticks

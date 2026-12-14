@@ -103,6 +103,8 @@ def setup_back(app_state, player):
 
 
 def back_to_title(app_state) -> None:
+  from smash_demo.client.app.tutorial import end_tutorial
+  end_tutorial(app_state)
   leave_online_session(app_state)
   app_state.state = "title"
   app_state.menu_stage, app_state.menu_cursor = "mode", 0
@@ -127,6 +129,11 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   stage = app_state.menu_stage
   cursor = app_state.menu_cursor
   if stage == "mode":
+    if cursor == 3:
+      from smash_demo.client.app.tutorial import start_tutorial
+      start_tutorial(app_state, assets, pygame_mod)
+      app_state.menu_cursor = 0
+      return
     app_state.fixed_mode = cursor == 0
     app_state.doubles_mode = cursor == 2
     app_state.menu_stage = "opponent"
@@ -178,6 +185,10 @@ def menu_back(app_state) -> None:
 
 def back_one_step(app_state, assets, pygame_mod) -> None:
   st = app_state.state
+  if st in ("paused", "gameover") and getattr(app_state, "tutorial", None):
+    from smash_demo.client.app.tutorial import show_stage_select
+    show_stage_select(app_state)
+    return
   if st == "title":
     menu_back(app_state)
   elif st == "options":
@@ -272,6 +283,10 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
     else:
       back_to_title(app_state)
   elif sel == 1:
+    if getattr(app_state, "tutorial", None):
+      from smash_demo.client.app.tutorial import setup_lesson
+      setup_lesson(app_state, assets, pygame_mod)
+      return
     create_match_entities(pygame_mod, app_state, assets)
     app_state.winner, app_state.state = None, "playing"
   elif sel == 2:

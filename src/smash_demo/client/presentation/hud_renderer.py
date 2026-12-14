@@ -15,6 +15,10 @@ from smash_demo.client.presentation.theme import (
     GREEN,
     PANEL_BG,
     RED,
+    SINGLE_HUD_BAR_WIDTH,
+    SINGLE_CARD_WIDTH,
+    SINGLE_CARD_HEIGHT,
+    SINGLE_CARD_GAP,
     SKILL_COLORS,
     WHITE,
     YELLOW,
@@ -53,6 +57,19 @@ def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
       else (245, 250, 255)
   )
   return size, color
+
+
+@lru_cache(maxsize=4)
+def _damage_number_font(pygame_mod):
+  """Give damage numbers their own expressive serif, separate from Japanese UI text."""
+  for name in ("georgia", "cambria", "liberationserif", "dejavuserif"):
+    path = pygame_mod.font.match_font(name, bold=True, italic=True)
+    if path:
+      return pygame_mod.font.Font(path, 48)
+  font = pygame_mod.font.Font(None, 48)
+  font.set_bold(True)
+  font.set_italic(True)
+  return font
 
 
 def doubles_player_label(player) -> str:
@@ -96,38 +113,64 @@ def draw_damage_popups(
 ) -> None:
   if pygame_mod is None:
     import pygame as pygame_mod
+  if not ball.damage_popups:
+    return
+  number_font = _damage_number_font(pygame_mod)
   for x, y, damage, age in ball.damage_popups:
     progress = min(1.0, max(0.0, age / DAMAGE_POPUP_DURATION))
     opacity = min(1.0, (1.0 - progress) / 0.3)
+    opacity = opacity * opacity * (3.0 - 2.0 * opacity)
     size, color = damage_popup_style(damage)
     size *= 1.0 + 0.25 * max(0.0, 1.0 - age / 0.14)
     label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
-    text = font.render(label, True, color)
-    shadow = font.render(label, True, (40, 12, 36))
+    text = number_font.render(label, True, color)
+    shadow = number_font.render(label, True, (18, 12, 30))
     dimensions = (
         max(1, round(text.get_width() * size)),
         max(1, round(text.get_height() * size)),
     )
     text = pygame_mod.transform.smoothscale(text, dimensions)
     shadow = pygame_mod.transform.smoothscale(shadow, dimensions)
-    padding = 12
+    padding = 32
     layer = pygame_mod.Surface(
         (dimensions[0] + padding * 2, dimensions[1] + padding * 2),
         pygame_mod.SRCALPHA,
     )
     center = (layer.get_width() // 2, layer.get_height() // 2)
-    if damage >= 60:
-      for direction in (-1, 1):
-        pygame_mod.draw.line(
-            layer,
-            (*color, 210),
-            (center[0] + direction * (dimensions[0] // 2 + 3), center[1] - 6),
-            (center[0] + direction * (dimensions[0] // 2 + 10), center[1] - 11),
-            2,
-        )
+    # Blur the glyphs themselves so light spills from their strokes instead of
+    # sitting behind them as a separate, flat ellipse.
+    glow_color = (125, 210, 255) if damage < 35 else color
+    glow_text = number_font.render(label, True, glow_color)
+    glow_text = pygame_mod.transform.smoothscale(glow_text, dimensions)
+    glow_source = pygame_mod.Surface(layer.get_size(), pygame_mod.SRCALPHA)
+    glow_source.blit(glow_text, (padding, padding))
+    glow = pygame_mod.transform.smoothscale(
+        glow_source, (max(1, layer.get_width() // 5), max(1, layer.get_height() // 5))
+    )
+    glow = pygame_mod.transform.smoothscale(glow, layer.get_size())
+    strength = min(1.0, max(0.0, damage) / 100.0)
+    flash = max(0.0, 1.0 - progress / 0.22)
+    glow.set_alpha(round(110 + 55 * strength + 70 * flash))
+    layer.blit(glow, (0, 0))
+    # A brief bright rim follows the glyph, then subsides into the softer glow.
+    if flash > 0:
+      rim = glow_text.copy()
+      rim.set_alpha(round(95 * flash))
+      for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+        layer.blit(rim, (padding + dx, padding + dy))
+    # Small fragments drift upward as the light dissipates; their positions are
+    # deterministic so snapshots render identically without simulation state.
+    for index, direction in enumerate((-1, 1)):
+      drift = progress * (9 + index * 5)
+      px = round(center[0] + direction * (dimensions[0] / 2 + 8 + drift * 0.45))
+      py = round(center[1] + (5 if index == 0 else -5) - drift)
+      length = round(4 + strength * 4)
+      pygame_mod.draw.line(layer, (*color, round(155 * (1 - progress))),
+                           (px - direction * length, py + length), (px, py), 1)
+      pygame_mod.draw.circle(layer, (*color, round(190 * (1 - progress))), (px, py), 1)
     for dx, dy in (
-        (-2, -2), (0, -2), (2, -2), (-2, 0), (2, 0),
-        (-2, 2), (0, 2), (2, 2),
+        (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0),
+        (-1, 1), (0, 1), (1, 1),
     ):
       layer.blit(shadow, (padding + dx, padding + dy))
     layer.blit(text, (padding, padding))
@@ -281,7 +324,7 @@ def _draw_hud_frame(pygame_mod, screen, x, y, width, height, accent):
 
 
 def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, assets) -> None:
-  bar_w = 260
+  bar_w = SINGLE_HUD_BAR_WIDTH
   bx = base_x - bar_w if align_right else base_x
   accent = tuple(round(45 + component * 0.28) for component in gem_light_color(p))
   is_doubles_hud = (
@@ -918,8 +961,8 @@ class CardGlowTracker:
 
 
 def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets) -> None:
-  card_w, card_h = 110, 85
-  gap = 12
+  card_w, card_h = SINGLE_CARD_WIDTH, SINGLE_CARD_HEIGHT
+  gap = SINGLE_CARD_GAP
   y = geom.field_bottom + 22
   stock_limit = (
       app_state.online_stock_limit
@@ -1108,9 +1151,11 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
   _draw_player_hud(
       pygame_mod, screen, app_state.p1, geom.field_left, False, app_state, assets
   )
-  _draw_player_hud(
-      pygame_mod, screen, app_state.p2, geom.field_right, True, app_state, assets
-  )
+  if not (getattr(app_state, "tutorial", None) is not None and app_state.tutorial.solo
+          and app_state.state == "playing" and not app_state.tutorial.show_opponent_hp):
+    _draw_player_hud(
+        pygame_mod, screen, app_state.p2, geom.field_right, True, app_state, assets
+    )
 
   online_client = app_state.online_client
   if online_client is not None and app_state.state in ("playing", "paused", "gameover"):
@@ -1169,7 +1214,9 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
     screen.blit(speed_txt, speed_txt.get_rect(center=(geom.center_x, 43)))
 
   if app_state.state == "playing":
-    if online_client is not None and online_client.role == "spectator":
+    if getattr(app_state, "tutorial", None) is not None:
+      hint_str = "チュートリアル" if assets.use_jp else "TUTORIAL"
+    elif online_client is not None and online_client.role == "spectator":
       opponents = [
           member.get("name", "")
           for member in online_client.roster
@@ -1235,5 +1282,5 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
     )
     _draw_slots(
         pygame_mod, screen, geom, app_state.p2,
-        geom.field_right - (110 * 4 + 12 * 3), key_labels_2p, app_state, assets
+        geom.field_right - (SINGLE_CARD_WIDTH * 4 + SINGLE_CARD_GAP * 3), key_labels_2p, app_state, assets
     )

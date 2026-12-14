@@ -10,6 +10,8 @@ from smash_demo.client.app.online_session import (
     step_online_session,
 )
 from smash_demo.client.app.local_match import step_local_match
+from smash_demo.client.app.tutorial import advance_tutorial, observe_tutorial, prepare_tutorial_tick, recover_practice_health
+from smash_demo.client.app.tutorial_comparison import advance_comparison
 from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.screen_handlers import (
     handle_controller_inputs,
@@ -209,6 +211,7 @@ async def main() -> None:
     if app_state.state in (
         "username",
         "title",
+        "tutorial_select",
         "setup",
         "doubles_setup",
         "connecting",
@@ -258,7 +261,18 @@ async def main() -> None:
           assets.use_jp,
       )
     elif app_state.state == "playing" and not app_state.show_help_in_game:
-      step_local_match(app_state, pygame_mod, dt, sticks, mouse_canvas_pos, controllers)
+      if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+        observe_tutorial(app_state)
+        if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+          if app_state.tutorial is not None:
+            app_state.ball.zone_hold_time = [0.0, 0.0]
+            prepare_tutorial_tick(app_state)
+          step_local_match(app_state, pygame_mod, dt, sticks, mouse_canvas_pos, controllers)
+          if app_state.tutorial is not None:
+            advance_comparison(app_state, dt)
+          advance_tutorial(app_state, assets, pygame_mod, dt)
+          if app_state.tutorial is not None:
+            recover_practice_health(app_state, dt)
 
     if app_state.state != "paused" and (
         app_state.online_client is not None or app_state.state != "playing"

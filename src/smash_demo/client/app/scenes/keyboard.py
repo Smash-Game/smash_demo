@@ -56,7 +56,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     _toggle_online_pause(app_state)
     return
   if key == pygame_mod.K_TAB and st in (
-      "playing", "paused", "title", "setup", "doubles_setup", "gameover",
+      "playing", "paused", "title", "tutorial_select", "setup", "doubles_setup", "gameover",
       "options", "connecting", "room_menu", "room_code", "room_lobby",
   ):
     if st == "room_lobby" and app_state.lobby_leave_confirm:
@@ -131,6 +131,23 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       menu_back(app_state)
     elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN):
       menu_confirm(app_state, assets, pygame_mod)
+  elif st == "tutorial_select":
+    from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
+    if key in (pygame_mod.K_LEFT, pygame_mod.K_a):
+      move_stage_selection(app_state, horizontal=-1)
+    elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d):
+      move_stage_selection(app_state, horizontal=1)
+    elif key in (pygame_mod.K_UP, pygame_mod.K_w):
+      move_stage_selection(app_state, vertical=-1)
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      move_stage_selection(app_state, vertical=1)
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+      if app_state.tutorial.category is None:
+        select_tutorial_category(app_state, ("basic", "character")[app_state.tutorial.category_cursor])
+      else:
+        setup_lesson(app_state, assets, pygame_mod)
+    elif key == pygame_mod.K_ESCAPE:
+      tutorial_selection_back(app_state)
   elif st == "doubles_setup":
     if key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.doubles_cursor = (app_state.doubles_cursor - 1) % 4
@@ -309,10 +326,26 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     ):
       app_state.state = app_state.pairing_return
   elif st == "playing":
-    if key == pygame_mod.K_SPACE and keyboard_is_1p and app_state.online_client is None:
+    tutorial = getattr(app_state, "tutorial", None)
+    if tutorial and key == pygame_mod.K_ESCAPE:
+      from smash_demo.client.app.tutorial import show_stage_select
+      show_stage_select(app_state)
+    elif tutorial and tutorial.mode == "comparison_result" and key == pygame_mod.K_BACKSPACE:
+      from smash_demo.client.app.tutorial_comparison import begin_comparison
+      begin_comparison(app_state, assets, pygame_mod)
+    elif tutorial and tutorial.mode not in ("active", "comparison_active"):
+      if tutorial.mode == "cleared" and key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_RIGHT, pygame_mod.K_d, pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_DOWN, pygame_mod.K_s):
+        step = -1 if key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_UP, pygame_mod.K_w) else 1
+        tutorial.clear_selection = (tutorial.clear_selection + step) % 3
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_KP_ENTER):
+        from smash_demo.client.app.tutorial import tutorial_confirm
+        tutorial_confirm(app_state, assets, pygame_mod)
+    elif key == pygame_mod.K_SPACE and keyboard_is_1p and app_state.online_client is None and not getattr(app_state, "tutorial", None):
       app_state.show_help_in_game = not app_state.show_help_in_game
     elif key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game and app_state.online_client is None:
       for player in (app_state.p1, app_state.p2, *app_state.extra_players):
+        if tutorial and player is not app_state.p1:
+          continue
         if not player.is_cpu:
           control = player.control_id if app_state.doubles_mode else player.pid
           if not controllers.auto_assign:
@@ -327,7 +360,11 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
             )
           for idx, k in enumerate(skill_keys):
             if key == k:
-              player.use_skill(idx, app_state.ball)
+              if tutorial and tutorial.mode == "comparison_active":
+                from smash_demo.client.app.tutorial_comparison import comparison_use_skill
+                comparison_use_skill(app_state, player, idx)
+              else:
+                player.use_skill(idx, app_state.ball)
   elif st == "paused":
     if (app_state.online_client is not None
         and not app_state.online_client.is_pause_owner):

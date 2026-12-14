@@ -189,14 +189,15 @@ class Player:
   def basic_uses_label(self, slot_idx):
     return "∞" if self.slots[slot_idx] == "Speed" else str(self.basic_uses[slot_idx])
 
-  def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None):
+  def update(self, dt, keys, ball, stick=(0.0, 0.0), move_override=None, *, allow_cpu_skills=True):
     old_x, old_y = self.x, self.y
     forced_delay, flinch = advance_player_timers(self, dt)
 
     if self.is_cpu:
       if self.doubles:
         self._update_doubles_formation(dt, ball)
-      self._cpu_update_skills(dt, ball)
+      if allow_cpu_skills:
+        self._cpu_update_skills(dt, ball)
 
     advance_stamina(self, dt, forced_delay)
 

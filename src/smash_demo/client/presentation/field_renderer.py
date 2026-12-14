@@ -600,7 +600,13 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                          (x, geom.field_bottom), 1)
   _draw_castles(pygame_mod, screen, geom, app_state)
 
-  players = (app_state.p1, app_state.p2, *app_state.extra_players)
+  movement_practice = (getattr(app_state, "tutorial", None) is not None
+                       and (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)
+                       and app_state.state == "playing")
+  solo_practice = (getattr(app_state, "tutorial", None) is not None
+                   and app_state.tutorial.solo and app_state.state == "playing")
+  players = ((app_state.p1,) if solo_practice else
+             (app_state.p1, app_state.p2, *app_state.extra_players))
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
   lights = environment_light_sources(app_state.ball, players)
   lights.extend(_castle_light_sources(geom, app_state))
@@ -684,8 +690,9 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                                  p.radius + 13, p.haste_mag_timer, 'Haste')
 
   ball_lights = ball_reflection_sources(lights, players, positions, gem_activity)
-  _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
-             ball_power_origin)
+  if not movement_practice:
+    _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
+               ball_power_origin)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball
     app_state._hit_effect_tracker = HitImpactTracker()

@@ -13,6 +13,7 @@ from smash_demo.client.presentation.ui.main_menu import (
     _draw_username,
 )
 from smash_demo.client.presentation.ui.menu_common import draw_howto_panel
+from smash_demo.client.presentation.ui.tutorial import draw_tutorial
 from smash_demo.client.presentation.ui.system_overlays import (
     _draw_gameover,
     _draw_help_overlay,
@@ -38,6 +39,7 @@ _OVERLAY_RENDERERS = {
 
 
 def draw_overlay(pygame_mod, screen, geom, app_state, assets, controllers) -> None:
+  draw_tutorial(pygame_mod, screen, geom, app_state, assets, controllers)
   if app_state.state == "playing" and app_state.show_help_in_game:
     _draw_help_overlay(pygame_mod, screen, geom, app_state, assets, controllers)
     return

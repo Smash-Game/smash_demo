@@ -13,6 +13,24 @@ RED = (255, 85, 85)
 GREEN = (80, 220, 120)
 YELLOW = (250, 210, 60)
 CYAN = (70, 230, 230)
+SINGLE_HUD_BAR_WIDTH = 260
+SINGLE_CARD_WIDTH = 110
+SINGLE_CARD_HEIGHT = 85
+SINGLE_CARD_GAP = 12
+
+
+def single_hud_panel_bounds(geom, player=1):
+  x = geom.field_left if player == 1 else geom.field_right - SINGLE_HUD_BAR_WIDTH
+  return (x - 12, 10, SINGLE_HUD_BAR_WIDTH + 24, 82)
+
+
+def single_skill_card_bounds(geom, slot, player=1):
+  total = SINGLE_CARD_WIDTH * 4 + SINGLE_CARD_GAP * 3
+  start = geom.field_left if player == 1 else geom.field_right - total
+  return (start + slot * (SINGLE_CARD_WIDTH + SINGLE_CARD_GAP),
+          geom.field_bottom + 22, SINGLE_CARD_WIDTH, SINGLE_CARD_HEIGHT)
+
+
 SKILL_COLORS = {
     "heal": (55, 210, 175),
     "power": (245, 65, 45),

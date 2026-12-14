@@ -118,6 +118,9 @@ def _draw_paused(pygame_mod, screen, geom, app_state, assets, _controllers) -> N
             "Back to home",
         )
     )
+    if getattr(app_state, "tutorial", None):
+      choices = (("再開する", "ステージをやり直す", "コントローラー接続", "ステージ選択に戻る", "ホームに戻る")
+                 if assets.use_jp else ("Resume", "Retry stage", "Controller connection", "Stage select", "Return home"))
   for index, label in enumerate(choices):
     rect = pygame_mod.Rect(cx - 220, cy - 120 + index * 57, 440, 48)
     selected = index == app_state.pause_selection

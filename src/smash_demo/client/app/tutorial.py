@@ -1,0 +1,480 @@
+"""Local, objective-based practice using the normal match simulation."""
+from dataclasses import dataclass
+import math
+
+from smash_demo.shared.rules import CHARACTERS, MAX_SP, MAX_STAMINA
+from smash_demo.shared.simulation import determine_winner
+
+@dataclass
+class Tutorial:
+  saved_teams: list
+  saved_modes: tuple
+  index: int = 0
+  phase: int = 0
+  cleared_for: float = 0.0
+  complete: bool = False
+  start_position: tuple = (0.0, 0.0)
+  mode: str = "intro"
+  initial_hp: float = 0.0
+  initial_stamina: float = 0.0
+  activation_hits: int = 0
+  target_hp: float = 0.0
+  clear_selection: int = 0
+  initial_sub_uses: int = 0
+  successes: int = 0
+  attempts: int = 0
+  attempt_elapsed: float = 0.0
+  feedback: str = ""
+  dash_window: float = 0.0
+  tracked_phase: int = 0
+  phase_elapsed: float = 0.0
+  last_hp: float = 0.0
+  last_stamina: float = 0.0
+  last_opponent_hp: float = 0.0
+  solo: bool = False
+  last_shield: float = 0.0
+  absorbed: float = 0.0
+  success_ready: bool = False
+  success_wall_seen: bool = False
+  success_waits_for_ball: bool = False
+  category: str | None = None
+  category_cursor: int = 0
+  show_opponent_hp: bool = False
+  comparison: object = None
+  comparison_no_ball: bool = False
+
+
+# Basic actions precede a main and a sub lesson for every character.
+LESSONS = (("move", None), ("hit", None), ("defend", None), ("lose", None), ("goal", None),
+           ("stamina", None), ("break", None), ("sp", None),
+           ("smash", None), ("subs", None), ("match", None)) + tuple(
+    (kind, character) for character in CHARACTERS for kind in ("main", "sub")
+)
+
+
+def category_indices(category):
+  return [i for i, (_, character) in enumerate(LESSONS)
+          if (character is None) == (category == "basic")]
+
+
+def select_tutorial_category(app, category):
+  app.tutorial.category = category
+  app.tutorial.index = category_indices(category)[0]
+
+
+def tutorial_selection_back(app):
+  if app.tutorial.category is None:
+    from smash_demo.client.app.scenes.actions import back_to_title
+    back_to_title(app)
+  else:
+    app.tutorial.category_cursor = 0 if app.tutorial.category == "basic" else 1
+    app.tutorial.category = None
+
+
+def start_tutorial(app, assets, pygame_mod):
+  app.tutorial = Tutorial([list(team) for team in app.teams],
+                          (app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode))
+  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = True, False, False, False
+  setup_lesson(app, assets, pygame_mod)
+  show_stage_select(app)
+
+
+def show_stage_select(app):
+  app.tutorial.mode = "select"
+  app.tutorial.complete = False
+  app.state = "tutorial_select"
+
+
+def move_stage_selection(app, horizontal=0, vertical=0):
+  t = app.tutorial
+  if t.category is None:
+    if horizontal or vertical:
+      t.category_cursor = (t.category_cursor + (horizontal or vertical)) % 2
+    return
+  indices = category_indices(t.category)
+  if t.index not in indices:
+    t.index = indices[0]
+  position = indices.index(t.index)
+  if horizontal:
+    column = position % 3
+    if 0 <= column + horizontal < 3 and 0 <= position + horizontal < len(indices):
+      position += horizontal
+  if vertical:
+    position = max(0, min(len(indices) - 1, position + vertical * 3))
+  t.index = indices[position]
+
+
+def end_tutorial(app):
+  tutorial = getattr(app, "tutorial", None)
+  if tutorial is None:
+    return
+  app.teams = tutorial.saved_teams
+  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = tutorial.saved_modes
+  app.tutorial = None
+
+
+def setup_lesson(app, assets, pygame_mod):
+  app.tutorial.successes = 0
+  app.tutorial.attempts = 0
+  app.tutorial.comparison = None
+  app.tutorial.comparison_no_ball = False
+  setup_attempt(app, assets, pygame_mod, intro=True)
+
+
+def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
+  from smash_demo.client.app.match_factory import create_match_entities
+  tutorial = app.tutorial
+  kind, character = LESSONS[tutorial.index]
+  character = character or "Power"
+  others = [name for name in CHARACTERS if name != character]
+  app.teams[0] = ([character, others[0], others[1]] if kind == "sub"
+                  else [others[0], others[1], character])
+  create_match_entities(pygame_mod, app, assets)
+  app.state, app.winner, app.show_help_in_game = "playing", None, False
+  tutorial.phase, tutorial.cleared_for = 0, 0.0
+  tutorial.mode = "intro" if intro else "active"
+  tutorial.clear_selection = 0
+  tutorial.attempts += 1
+  tutorial.attempt_elapsed = 0.0
+  tutorial.dash_window = 0.0
+  tutorial.tracked_phase = 0
+  tutorial.phase_elapsed = 0.0
+  tutorial.feedback = feedback
+  tutorial.absorbed = 0.0
+  tutorial.success_ready = False
+  tutorial.success_wall_seen = False
+  tutorial.success_waits_for_ball = False
+  tutorial.start_position = (app.p1.x, app.p1.y)
+  # Vary the incoming angle between lessons while keeping the ball in play.
+  side = -1 if (tutorial.index + tutorial.attempts) % 2 else 1
+  app.ball.x = app.geometry.center_x + 10
+  app.ball.y = app.geometry.center_y_int + side * 32
+  app.ball.vx = -app.ball.normal_speed * 0.985
+  app.ball.vy = -side * app.ball.normal_speed * 0.17
+  tutorial.solo = kind in ("move", "hit", "defend", "lose", "goal", "stamina", "break", "sp", "smash", "subs") or (kind == "sub" and character == "Rainbless")
+  tutorial.show_opponent_hp = kind == "goal"
+  app.p2.is_cpu = not tutorial.solo
+  if tutorial.solo:
+    app.p2.x = app.geometry.width + 200
+  if kind in ("defend", "lose") or (kind == "sub" and character == "Rainbless"):
+    # This shot misses the player and reaches their castle while the shield
+    # is active, so the player sees the real damage absorption in the HUD.
+    app.ball.x = app.geometry.center_x
+    app.ball.y = app.geometry.field_top + 60
+    app.ball.vx = -app.ball.normal_speed
+    app.ball.vy = 0.0
+  app.p2.cpu_level = 1 if kind in ("hit", "smash", "subs") else 2
+  app.p1.sp = MAX_SP if kind == "smash" or (kind == "sub" and character == "Haste") else 0.0
+  if kind == "goal":
+    # One successful shot demonstrates HP reaching zero without a long drill.
+    app.p2.hp = 20
+  if kind == "lose":
+    app.p1.hp = 20
+  if kind == "break":
+    app.p1.stamina = 2
+  if kind == "sp":
+    app.p1.sp = MAX_SP - 3
+  if kind == "subs":
+    # Leave room for both the Rainbless heal and its temporary shield.
+    app.p1.hp = app.p1.max_hp - 50
+  elif character in ("Rainbless", "Drinker"):
+    app.p1.hp = app.p1.max_hp - 30
+  if character in ("Speed", "Giant", "Drinker"):
+    app.p1.stamina = 25
+  tutorial.initial_hp, tutorial.initial_stamina = app.p1.hp, app.p1.stamina
+  tutorial.last_hp, tutorial.last_stamina = app.p1.hp, app.p1.stamina
+  tutorial.last_opponent_hp = app.p2.hp
+  tutorial.last_shield = 0.0
+  tutorial.activation_hits = 0
+  tutorial.target_hp = app.p2.hp
+  tutorial.initial_sub_uses = app.p1.basic_uses[0]
+
+
+def tutorial_confirm(app, assets, pygame_mod):
+  """Start an explanation, or advance only after the player confirms a clear."""
+  t = app.tutorial
+  if t.mode == "intro":
+    if LESSONS[t.index][1] is not None:
+      from smash_demo.client.app.tutorial_comparison import begin_comparison
+      begin_comparison(app, assets, pygame_mod)
+    else:
+      t.mode = "active"
+  elif t.mode == "comparison_ready":
+    t.mode = "comparison_active"
+  elif t.mode == "comparison_between":
+    from smash_demo.client.app.tutorial_comparison import setup_comparison_round
+    setup_comparison_round(app, assets, pygame_mod, 1)
+  elif t.mode == "comparison_transition":
+    t.mode = "comparison_active"
+  elif t.mode == "comparison_failed":
+    from smash_demo.client.app.tutorial_comparison import setup_comparison_round
+    setup_comparison_round(app, assets, pygame_mod, t.comparison.round)
+  elif t.mode == "comparison_result":
+    t.comparison_no_ball = False
+    setup_attempt(app, assets, pygame_mod, intro=False)
+  elif t.mode == "success" and t.success_ready:
+    t.mode = "cleared"
+  elif t.mode == "cleared":
+    if t.clear_selection == 2:
+      show_stage_select(app)
+      return
+    if t.clear_selection == 1:
+      setup_lesson(app, assets, pygame_mod)
+      return
+    category = t.category or ("basic" if LESSONS[t.index][1] is None else "character")
+    indices = category_indices(category)
+    if t.index == indices[-1]:
+      t.complete = True
+      t.mode = "complete"
+    else:
+      t.index = indices[indices.index(t.index) + 1]
+      setup_lesson(app, assets, pygame_mod)
+  elif t.mode == "complete":
+    show_stage_select(app)
+
+
+def prepare_tutorial_tick(app):
+  """Keep the recovery exercise available while the player reads and aims."""
+  t = app.tutorial
+  if t is not None and t.mode == "active":
+    kind, character = LESSONS[t.index]
+    if kind == "sub" and character in ("Giant", "Drinker") and app.p1.slot_cooldowns[0] <= 0:
+      app.p1.stamina_regen_delay = max(app.p1.stamina_regen_delay, 0.2)
+    if kind == "break" and t.phase == 0:
+      app.p1.stamina_regen_delay = max(app.p1.stamina_regen_delay, 0.2)
+  elif (t is not None and t.mode == "comparison_active" and t.comparison.profile == "recovery"
+        and t.comparison.round == 1 and not t.comparison.used):
+    app.p1.stamina_regen_delay = max(app.p1.stamina_regen_delay, 0.2)
+
+
+def tutorial_locks_player_movement(tutorial, ball=None, player=None):
+  """Lock 1P only in observation steps; skill and confirmation inputs stay usable."""
+  if tutorial is None:
+    return False
+  # Never cancel a dash or prevent the player from experiencing Break's
+  # reduced movement speed, even if an observation state begins mid-motion.
+  if player is not None and (player.dash_timer > 0 or player.is_broken):
+    return False
+  kind, character = LESSONS[tutorial.index]
+  if tutorial.mode == "success":
+    return kind in ("defend", "lose") or (kind == "sub" and character == "Rainbless")
+  if tutorial.mode == "comparison_active":
+    comparison = tutorial.comparison
+    return (comparison.profile in ("recovery", "shield", "enemy_stamina")
+            or (comparison.profile == "castle" and comparison.character == "Power"
+                and comparison.kind == "main" and comparison.phase == 1))
+  if tutorial.mode != "active":
+    return False
+  return (kind in ("defend", "lose")
+          or (kind == "subs" and tutorial.phase == 0)
+          or (kind == "sub" and character == "Rainbless"))
+
+
+def recover_practice_health(app, dt):
+  """Preserve visible damage while keeping combat lessons playable indefinitely."""
+  t = app.tutorial
+  if t is None or t.mode not in ("active", "success"):
+    return
+  kind, character = LESSONS[t.index]
+  for player in (app.p1, app.p2):
+    if (player is app.p2 and kind == "goal") or (player is app.p1 and kind == "lose"):
+      continue
+    if player is app.p1 and (kind in ("subs", "defend") or character == "Rainbless" or (kind == "sub" and character == "Drinker")):
+      player.hp = max(1.0, player.hp)
+    else:
+      player.hp = min(player.max_hp, max(1.0, player.hp) + 18.0 * dt)
+  t.last_opponent_hp = app.p2.hp
+
+
+def observe_tutorial(app):
+  t = getattr(app, "tutorial", None)
+  if t is None or t.mode != "active":
+    return
+  kind, character = LESSONS[t.index]
+  p, ball = app.p1, app.ball
+  if kind == "move":
+    dx = p.x - t.start_position[0]
+    dy = p.y - t.start_position[1]
+    if t.phase == 0 and dy <= -70:
+      t.phase = 1
+    elif t.phase == 1 and dy >= 70:
+      t.phase = 2
+    done = t.phase == 2 and dx >= 100
+  elif kind == "hit":
+    done = ball.last_touch_pid == p.pid and ball.hit_count > 0
+  elif kind == "defend":
+    done = ball.castle_damage_cooldowns[p.pid] > 0 and p.hp < t.initial_hp
+  elif kind == "lose":
+    done = determine_winner(p, app.p2) == 2
+  elif kind == "goal":
+    done = ball.last_touch_pid == p.pid and determine_winner(p, app.p2) == 1
+  elif kind == "stamina":
+    done = ball.last_touch_pid == p.pid and p.sp > 0 and p.stamina < t.initial_stamina
+  elif kind == "break":
+    if t.phase == 0 and p.is_broken:
+      t.phase = 1
+    done = t.phase == 1 and not p.is_broken and p.stamina >= MAX_STAMINA
+  elif kind == "sp":
+    done = p.sp >= MAX_SP and ball.last_touch_pid == p.pid
+  elif kind == "smash":
+    if t.phase == 0 and ball.last_touch_pid == p.pid:
+      t.phase = 1
+    if t.phase == 1 and ball.smash_owner == p.pid:
+      t.phase = 2
+      t.target_hp = app.p2.hp
+    done = t.phase == 2 and app.p2.hp < t.target_hp
+    if t.phase == 2 and not done and ball.smash_owner != p.pid:
+      t.phase = 1
+      p.sp = MAX_SP
+      t.feedback, t.attempt_elapsed = "retry", 0.0
+  elif kind == "subs":
+    if t.phase == 0 and p.basic_uses[0] < t.initial_sub_uses:
+      t.phase = 1
+    done = t.phase == 1 and p.dash_timer > 0
+  elif kind == "match":
+    if app.p2.hp < t.last_opponent_hp - 0.1:
+      t.phase += 1
+      t.last_opponent_hp = app.p2.hp
+    done = t.phase >= 2
+  elif kind == "sub":
+    if character == "Power":
+      if t.phase == 0 and p.basic_power_timer > 0:
+        t.phase = 1
+        t.activation_hits = ball.hit_count
+      done = t.phase == 1 and p.basic_power_timer > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
+    elif character == "Haste":
+      if t.phase == 0 and p.haste_mag_timer > 0:
+        t.phase = 1
+      if t.phase == 1 and p.haste_mag_timer > 0 and ball.smash_owner == p.pid:
+        t.phase = 2
+        t.target_hp = app.p2.hp
+      done = t.phase == 2 and app.p2.hp < t.target_hp
+      if t.phase == 2 and not done and ball.smash_owner != p.pid:
+        t.phase = 0
+        p.sp = MAX_SP
+        t.feedback, t.attempt_elapsed = "retry", 0.0
+    elif character == "Rainbless":
+      if t.phase == 0 and p.hp > t.last_hp and p.shield_amount > 0 and p.slot_cooldowns[0] > 0:
+        t.phase = 1
+        t.last_shield = p.shield_amount
+      done = (t.phase == 1 and ball.castle_damage_cooldowns[p.pid] > 0
+              and t.last_shield > p.shield_amount + 0.01)
+      if done:
+        t.absorbed = t.last_shield - p.shield_amount
+    elif character in ("Giant", "Drinker"):
+      done = p.stamina > t.last_stamina + (8 if character == "Giant" else 5) and p.slot_cooldowns[0] > 0
+    elif character == "Speed":
+      if t.phase == 0 and p.dash_timer > 0:
+        t.phase = 1
+        t.activation_hits = ball.hit_count
+        t.dash_window = 1.0
+      done = t.phase == 1 and t.dash_window > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
+    else:
+      done = p.slot_cooldowns[0] > 0 and app.p2.booom_debuff_timer > 0
+  elif character == "Haste":
+    if t.phase == 0 and p.haste_rift is not None:
+      t.phase = 1
+    if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x - p.haste_rift[0], p.y - p.haste_rift[1]) >= 60:
+      t.phase = 2
+    if t.phase == 2 and p.haste_rift is None and p.haste_slash is not None:
+      t.phase = 3
+    done = t.phase == 3 and ball.haste_boost > 0 and ball.last_touch_pid == p.pid
+  elif character == "Booom":
+    if t.phase == 0 and ball.booom_owner == p.pid:
+      t.phase = 1
+      t.target_hp = app.p2.hp
+    if t.phase == 1 and ball.booom_remote_requested:
+      t.phase = 2
+      t.target_hp = app.p2.hp
+    done = (t.phase in (1, 2) and ball.booom_blast is not None
+            and (app.p2.booom_flinch_timer > 0 or app.p2.hp < t.target_hp))
+  elif character == "Drinker":
+    if t.phase == 0 and p.alcohol > 0 and p.shield_amount > 0:
+      t.phase = 1
+      t.activation_hits = ball.hit_count
+    done = t.phase == 1 and p.shield_amount > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
+  elif character == "Rainbless":
+    if t.phase == 0 and p.heal_timer > 0:
+      t.phase = 1
+      t.initial_hp = p.hp
+    done = t.phase == 1 and p.heal_timer > 0 and p.hp >= t.initial_hp + 5
+  elif character in ("Power", "Giant"):
+    timer = p.power_timer if character == "Power" else p.giant_timer
+    if t.phase == 0 and timer > 0:
+      t.phase = 1
+      t.activation_hits = ball.hit_count
+    done = t.phase == 1 and timer > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
+  elif character == "Speed":
+    if t.phase == 0 and p.speed_timer > 0:
+      t.start_position = (p.x, p.y)
+      t.phase = 1
+      t.activation_hits = ball.hit_count
+    if t.phase == 1 and p.speed_timer > 0 and math.hypot(p.x - t.start_position[0], p.y - t.start_position[1]) >= 100:
+      t.phase = 2
+    done = t.phase == 2 and p.speed_timer > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
+  else:
+    done = p.slot_cooldowns[2] > 0
+  if done:
+    t.cleared_for = 0.001
+    t.successes += 1
+    t.success_waits_for_ball = (
+        kind in ("hit", "defend", "lose", "goal", "stamina", "sp", "smash", "match")
+        or (kind in ("main", "sub") and character in ("Power", "Speed", "Giant", "Haste", "Booom", "Drinker"))
+    )
+    t.success_wall_seen = _ball_at_wall(ball) or kind in ("defend", "lose", "goal", "smash", "match")
+    t.success_ready = False
+    t.mode = "success"
+
+
+def _ball_at_wall(ball, dt=0.0):
+  geom = ball.geometry
+  # A bounce can happen in an early physics substep and move away again
+  # before rendering; include the distance the ball travels in this frame.
+  margin = ball.radius + 1.0 + math.hypot(ball.vx, ball.vy) * min(0.05, max(0.0, dt))
+  return (ball.x <= geom.field_left + margin or ball.x >= geom.field_right - margin
+          or ball.y <= geom.field_top + margin or ball.y >= geom.field_bottom - margin)
+
+
+def advance_tutorial(app, assets, pygame_mod, dt):
+  t = getattr(app, "tutorial", None)
+  if t is None or t.mode not in ("active", "success"):
+    return
+  if t.mode == "success":
+    t.cleared_for += dt
+    if t.success_waits_for_ball and _ball_at_wall(app.ball, dt):
+      t.success_wall_seen = True
+    t.success_ready = (t.cleared_for >= 1.2 and
+                       (not t.success_waits_for_ball or t.success_wall_seen or t.cleared_for >= 6.0))
+    return
+  t.attempt_elapsed += dt
+  t.dash_window = max(0.0, t.dash_window - dt)
+  observe_tutorial(app)
+  kind, character = LESSONS[t.index]
+  if t.phase != t.tracked_phase:
+    t.tracked_phase = t.phase
+    t.phase_elapsed = 0.0
+  else:
+    t.phase_elapsed += dt
+  if t.mode != "active":
+    return
+  retry = (
+      (kind == "main" and character == "Booom" and t.phase in (1, 2) and app.ball.booom_owner is None)
+      or (kind == "main" and character == "Haste" and t.phase == 3 and app.p1.haste_slash is None)
+      or (kind == "sub" and character == "Speed" and t.phase == 1 and t.dash_window <= 0)
+      or (kind == "main" and character == "Drinker" and t.phase == 1 and app.p1.shield_amount <= 0)
+      or (kind == "main" and character == "Rainbless" and t.phase == 1 and app.p1.heal_timer <= 0)
+      or (kind == "sub" and character == "Rainbless" and t.phase == 1 and app.p1.shield_amount <= 0)
+      or (kind == "sub" and character == "Haste" and t.phase == 1 and app.p1.haste_mag_timer <= 0)
+      or (kind == "sub" and character == "Power" and t.phase == 1 and app.p1.basic_power_timer <= 0)
+  )
+  if kind == "main" and character in ("Power", "Speed", "Giant") and t.phase >= 1:
+    timer = {"Power": app.p1.power_timer, "Speed": app.p1.speed_timer,
+             "Giant": app.p1.giant_timer}[character]
+    if timer <= 0:
+      retry = True
+  if retry:
+    t.phase = 0
+    t.feedback, t.attempt_elapsed = "retry", 0.0
+    if kind == "sub" and character == "Rainbless":
+      app.p1.hp = min(app.p1.hp, app.p1.max_hp - 30)
+  t.last_hp, t.last_stamina, t.last_shield = app.p1.hp, app.p1.stamina, app.p1.shield_amount

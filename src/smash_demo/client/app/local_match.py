@@ -3,6 +3,7 @@
 from smash_demo.client.input import mouse_move_input
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.shared.simulation import determine_winner
+from smash_demo.client.app.tutorial import tutorial_locks_player_movement
 
 
 def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos, controllers=None) -> None:
@@ -43,14 +44,32 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
         else None
     )
     assigned_p1 = selected_move(app_state.p1, 1)
-    assigned_p2 = selected_move(app_state.p2, 2)
+    assigned_p2 = ((0.0, 0.0) if getattr(app_state, "tutorial", None) is not None
+                   else selected_move(app_state.p2, 2))
     if assigned_p1 is not None:
       mouse_move = assigned_p1
+    locked = tutorial_locks_player_movement(getattr(app_state, "tutorial", None), app_state.ball, app_state.p1)
+    if locked:
+      mouse_move = (0.0, 0.0)
+      fixed_position = (app_state.p1.x, app_state.p1.y)
     app_state.p1.update(dt, keys, app_state.ball, sticks[0], move_override=mouse_move)
-    app_state.p2.update(dt, keys, app_state.ball, sticks[1], move_override=assigned_p2)
-  app_state.ball.update(
-      dt, app_state.p1, app_state.p2, app_state.extra_players
-  )
+    if locked:
+      app_state.p1.x, app_state.p1.y = fixed_position
+      app_state.p1.vx = app_state.p1.vy = 0.0
+    if not (getattr(app_state, "tutorial", None) is not None and app_state.tutorial.solo):
+      if getattr(app_state, "tutorial", None) is not None:
+        app_state.p2.update(dt, keys, app_state.ball, sticks[1],
+                            move_override=assigned_p2, allow_cpu_skills=False)
+      else:
+        app_state.p2.update(dt, keys, app_state.ball, sticks[1], move_override=assigned_p2)
+  if not (getattr(app_state, "tutorial", None) is not None and
+          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)):
+    app_state.ball.update(
+        dt, app_state.p1, app_state.p2, app_state.extra_players
+    )
+
+  if getattr(app_state, "tutorial", None) is not None:
+    return
 
   winner_pid = determine_winner(app_state.p1, app_state.p2)
   if winner_pid is not None:
