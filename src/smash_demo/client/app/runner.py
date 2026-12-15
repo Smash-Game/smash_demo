@@ -93,8 +93,6 @@ async def main() -> None:
       Window.from_display_module().maximize()
     except (ImportError, AttributeError, pygame_mod.error):
       pass
-  clock = pygame_mod.time.Clock()
-
   assets = load_assets(pygame_mod, PLAYER_CORE_RADIUS, BALL_RADIUS)
   prepare_slime_textures(pygame_mod)
   online_mode, server_address = _resolve_server_address(sys.argv)
@@ -115,8 +113,19 @@ async def main() -> None:
       screen = pygame_mod.Surface((target.width, target.height))
 
   previous_frame_time = time.perf_counter()
+  next_frame_time = previous_frame_time
+  frame_interval = 1.0 / FPS
   while app_state.running:
-    clock.tick(FPS)
+    next_frame_time += frame_interval
+    remaining = next_frame_time - time.perf_counter()
+    if remaining > 0:
+      if sys.platform == "emscripten":
+        await asyncio.sleep(remaining)
+      else:
+        time.sleep(remaining)
+    else:
+      # Do not render a burst of catch-up frames after a slow frame.
+      next_frame_time = time.perf_counter()
     frame_started_at = time.perf_counter()
     frame_time_ms = (frame_started_at - previous_frame_time) * 1000.0
     previous_frame_time = frame_started_at

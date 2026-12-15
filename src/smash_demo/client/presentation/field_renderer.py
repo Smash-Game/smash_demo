@@ -580,7 +580,9 @@ def _field_backdrop(pygame_mod, width, height):
     tip = (round(center[0] + (marker + 5) * math.cos(angle)),
            round(center[1] + (marker + 5) * math.sin(angle)))
     pygame_mod.draw.circle(field, (165, 170, 164), tip, 1)
-  return field
+  # The finished backdrop is fully opaque; avoid per-pixel alpha blending
+  # when copying this large cached surface on every frame.
+  return field.convert(32)
 
 
 def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:

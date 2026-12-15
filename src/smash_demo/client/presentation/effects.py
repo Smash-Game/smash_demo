@@ -167,6 +167,7 @@ def _dark_slime_body(pg, radius):
 def prepare_slime_textures(pg):
   """Build common textures before the match loop."""
   _slime_body_texture(pg)
+  _gem_halo_falloff()
   for color in (NEUTRAL_GEM_LIGHT, GRAY):
     _gem_texture(pg, color, color != GRAY, 0)
   for radius in (PLAYER_RADIUS, PLAYER_RADIUS * 3):
@@ -276,12 +277,11 @@ def _scattered_light(pg, radius, core_radius, color):
   return pg.transform.smoothscale(texture, (diameter, diameter))
 
 
-@lru_cache(maxsize=128)
-def _gem_halo(pg, radius, color, intensity):
-  """Cache a soft pool of light for one radius, color and pulse level."""
+@lru_cache(maxsize=1)
+def _gem_halo_falloff():
+  """Reuse the color-independent light falloff for every halo."""
   size = 96
-  pixels = bytearray(size * size * 4)
-  light_color = _mix_color(color, (235, 235, 235), 0.55)
+  falloff = []
   for y in range(size):
     ny = (y + 0.5) * 2 / size - 1
     for x in range(size):
@@ -289,12 +289,26 @@ def _gem_halo(pg, radius, color, intensity):
       distance = math.hypot(nx, ny)
       if distance >= 1:
         continue
-      offset = (y * size + x) * 4
-      pixels[offset:offset + 3] = bytes(light_color)
-      pixels[offset + 3] = min(255, round(90 * (1 - distance) ** 1.25 * intensity / 8))
-  layer = pg.image.frombuffer(bytes(pixels), (size, size), "RGBA").copy()
+      falloff.append(((y * size + x) * 4, 90 * (1 - distance) ** 1.25))
+  return tuple(falloff)
+
+
+@lru_cache(maxsize=128)
+def _gem_halo_texture(pg, color, intensity):
+  size = 96
+  pixels = bytearray(size * size * 4)
+  light_color = bytes(_mix_color(color, (235, 235, 235), 0.55))
+  for offset, strength in _gem_halo_falloff():
+    pixels[offset:offset + 3] = light_color
+    pixels[offset + 3] = min(255, round(strength * intensity / 8))
+  return pg.image.frombuffer(bytes(pixels), (size, size), "RGBA").copy()
+
+
+@lru_cache(maxsize=128)
+def _gem_halo(pg, radius, color, intensity):
+  """Cache a soft pool of light for one radius, color and pulse level."""
   diameter = radius * 2 + 2
-  return pg.transform.smoothscale(layer, (diameter, diameter))
+  return pg.transform.smoothscale(_gem_halo_texture(pg, color, intensity), (diameter, diameter))
 
 
 @lru_cache(maxsize=16)
