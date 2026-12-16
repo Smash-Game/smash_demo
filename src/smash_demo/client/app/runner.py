@@ -293,7 +293,8 @@ async def main() -> None:
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
     if app_state.state in ("playing", "paused", "gameover"):
       draw_damage_popups(
-          screen, app_state.ball, assets.font_l, active_geom, pygame_mod=pygame_mod
+          screen, app_state.ball, assets.font_l, active_geom, pygame_mod=pygame_mod,
+          wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
       )
 
     display = pygame_mod.display.get_surface()

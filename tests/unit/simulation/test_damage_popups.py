@@ -3,6 +3,7 @@ import json
 import unittest
 
 import main
+from smash_demo.client.presentation.hud_renderer import _damage_popup_opacity, _damage_popup_scale
 from smash_demo.server import snapshot as server_snapshot
 
 
@@ -67,6 +68,24 @@ class DamagePopupTests(unittest.TestCase):
     sizes_and_colors = [main.damage_popup_style(damage) for damage in (20, 40, 70, 120)]
     self.assertEqual(sorted(size for size, _ in sizes_and_colors), [size for size, _ in sizes_and_colors])
     self.assertEqual(len({color for _, color in sizes_and_colors}), 4)
+
+  def test_damage_numbers_start_larger_and_settle_to_the_same_size(self):
+    small, _ = main.damage_popup_style(20)
+    large, _ = main.damage_popup_style(120)
+    self.assertGreater(_damage_popup_scale(large, 0), _damage_popup_scale(small, 0))
+    for initial in (small, large):
+      self.assertEqual(_damage_popup_scale(initial, 0), initial)
+      self.assertLess(_damage_popup_scale(initial, 0.27), initial)
+      self.assertGreater(_damage_popup_scale(initial, 0.32), 0.60)
+      self.assertEqual(_damage_popup_scale(initial, 0.55), 0.60)
+      self.assertEqual(_damage_popup_scale(initial, 0.8), 0.60)
+
+  def test_damage_number_fades_after_reaching_final_size(self):
+    self.assertEqual(_damage_popup_opacity(0), 1)
+    self.assertEqual(_damage_popup_opacity(0.55), 1)
+    self.assertGreater(_damage_popup_opacity(0.8), 0)
+    self.assertLess(_damage_popup_opacity(0.8), 1)
+    self.assertEqual(_damage_popup_opacity(1), 0)
 
   def test_server_snapshot_carries_popup_without_creating_duplicates(self):
     attacker, defender = player(1), player(2)

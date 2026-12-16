@@ -4,10 +4,10 @@ from functools import lru_cache
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
-    DissolveOriginTracker, GemActivityTracker, HitImpactTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
+    DissolveOriginTracker, GemActivityTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
     draw_impact_energy, draw_player_energy, draw_slime_ball, draw_slime_player, draw_spark_burst,
-    draw_smash_lightning, draw_spin_wake, environment_light_sources, ball_reflection_sources,
+    draw_smash_lightning, draw_spin_wake, draw_wind_spin_trail, environment_light_sources, ball_reflection_sources,
     draw_dissolving_energy, gem_light_color, visual_effect_fade,
 )
 from smash_demo.client.presentation.hud_renderer import (
@@ -405,7 +405,8 @@ def _draw_haste_effects(pygame_mod, screen, geom, p, elapsed=0.0) -> None:
       screen.blit(blade, (0, 0))
 
 
-def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(), power_origin=None) -> None:
+def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(), power_origin=None,
+               wind_spin=False) -> None:
   b_pos = (int(ball.x), int(ball.y))
   draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
   draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
@@ -422,7 +423,7 @@ def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(
     draw_smash_lightning(pygame_mod, screen, ball, match_elapsed)
   draw_power_ball_effect(pygame_mod, screen, ball, players, match_elapsed, foreground=True,
                          dissolve_origin=power_origin)
-  draw_spin_wake(pygame_mod, screen, ball, match_elapsed)
+  draw_spin_wake(pygame_mod, screen, ball, match_elapsed, wind=wind_spin)
   if ball.booom_owner is not None:
     pulse = 0.5 + 0.5 * math.sin(match_elapsed * 11.0)
     bomb_radius = max(5, round(ball.radius * 0.55))
@@ -609,6 +610,11 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                    and app_state.tutorial.solo and app_state.state == "playing")
   players = ((app_state.p1,) if solo_practice else
              (app_state.p1, app_state.p2, *app_state.extra_players))
+  if getattr(app_state, '_wind_spin_ball', None) is not app_state.ball:
+    app_state._wind_spin_ball = app_state.ball
+    app_state._wind_spin_tracker = WindSpinTracker()
+  wind_spin = app_state._wind_spin_tracker
+  wind_spin.update(app_state.ball, players, app_state.match_elapsed)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
   lights = environment_light_sources(app_state.ball, players)
   lights.extend(_castle_light_sources(geom, app_state))
@@ -692,9 +698,10 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                                  p.radius + 13, p.haste_mag_timer, 'Haste')
 
   ball_lights = ball_reflection_sources(lights, players, positions, gem_activity)
+  draw_wind_spin_trail(pygame_mod, screen, wind_spin, app_state.match_elapsed)
   if not movement_practice:
     _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
-               ball_power_origin)
+               ball_power_origin, wind_spin.wind_spin)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball
     app_state._hit_effect_tracker = HitImpactTracker()
@@ -704,4 +711,4 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   draw_contact_sparks(pygame_mod, screen, app_state.ball, players,
                       app_state.match_elapsed, positions,
                       online=app_state.online_client is not None)
-  draw_impact_energy(pygame_mod, screen, app_state.ball)
+  draw_impact_energy(pygame_mod, screen, app_state.ball, wind_spin.popup_flags)

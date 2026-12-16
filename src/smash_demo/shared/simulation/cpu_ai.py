@@ -5,14 +5,22 @@ import random
 
 from smash_demo.shared.rules.modes import (
     BASIC_HEAL_AMOUNT,
+    DOUBLES_DAMAGE_MULTIPLIER,
 )
 from smash_demo.shared.rules.player import (
+    BASE_ATK,
     MAX_HP,
     MAX_SP,
     MAX_STAMINA,
     PLAYER_CASTLE_CORE_GAP,
 )
 from smash_demo.shared.rules.skills import (
+    DRINKER_ALCOHOL_DECAY,
+    DRINKER_ALCOHOL_MAX,
+    DRINKER_ALCOHOL_PER_BOTTLE,
+    DRINKER_DAMAGE_PER_SECOND,
+    DRINKER_DAMAGE_THRESHOLD,
+    DRINKER_SHIELD_AMOUNT,
     HEAL_AMOUNT,
 )
 
@@ -301,7 +309,21 @@ def _score_speed(ctx: CpuSkillContext) -> float | None:
 
 def _score_booom(ctx: CpuSkillContext) -> float | None:
   p = ctx.player
-  if not (ctx.threat or (ctx.index < 2 and ctx.enemy_deep)):
+  toward_enemy = ctx.ball.vx > 0 if p.side == 1 else ctx.ball.vx < 0
+  if p.cpu_level >= 3 and not toward_enemy:
+    return None
+  if ctx.index == 2 and p.cpu_level >= 3:
+    # Wait until the ball leaves our movement area and our own contact range.
+    past_own_limit = (ctx.ball.x >= p.geometry.left_move_limit if p.side == 1
+                      else ctx.ball.x <= p.geometry.right_move_limit)
+    margin = (20.0 if p.cpu_level >= 4 else 0.0) * p.scale
+    if not past_own_limit or ctx.distance <= p.radius + ctx.ball.radius + margin:
+      return None
+    if p.booom_stacks <= 0 or ctx.ball.booom_owner is not None:
+      return None
+    return 5.0
+  deep_opportunity = ctx.enemy_deep and (ctx.index < 2 or p.cpu_level >= 4)
+  if not (ctx.threat or deep_opportunity):
     return None
   if ctx.index == 2 and (p.booom_stacks <= 0 or ctx.ball.booom_owner is not None):
     return None
@@ -317,11 +339,69 @@ def _score_haste(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _drinker_emergency_defense(ctx: CpuSkillContext, alcohol_after: float) -> bool:
+  """Consider an unsafe drink only for an imminent, hard-to-stop castle hit."""
+  p, ball = ctx.player, ctx.ball
+  geom = p.geometry
+  toward_castle = ball.vx < 0 if p.side == 1 else ball.vx > 0
+  own_half = ball.x < geom.center_x if p.side == 1 else ball.x > geom.center_x
+  if not toward_castle or not own_half or alcohol_after >= DRINKER_ALCOHOL_MAX:
+    return False
+  castle_x = geom.field_left + ball.radius if p.side == 1 else geom.field_right - ball.radius
+  time_to_castle = (castle_x - ball.x) / ball.vx
+  if not 0 <= time_to_castle <= 1.5 or p.hp > p.max_hp * 0.3:
+    return False
+
+  # Estimate whether the ball passes the player before they can reach its path.
+  time_to_player = (p.x - ball.x) / ball.vx
+  behind = time_to_player <= 0
+  intercept_time = max(0.0, time_to_player)
+  top, bottom = geom.field_top + ball.radius, geom.field_bottom - ball.radius
+  height = bottom - top
+  projected = (ball.y - top + ball.vy * intercept_time) % (2 * height)
+  ball_y = top + (projected if projected <= height else 2 * height - projected)
+  needed = max(0.0, abs(ball_y - p.y) - p.radius - ball.radius)
+  hard_to_block = behind or ctx.stamina_ratio <= 0.35 or needed > p.base_speed * intercept_time
+  if not hard_to_block:
+    return False
+
+  estimated_hit = ball.base_damage + BASE_ATK
+  if ball.is_smashed:
+    estimated_hit *= 2
+  if p.doubles:
+    estimated_hit = math.ceil(estimated_hit * DOUBLES_DAMAGE_MULTIPLIER)
+  shield_room = max(0.0, p.max_hp - p.hp - p.shield_amount)
+  shield_gain = min(DRINKER_SHIELD_AMOUNT, shield_room)
+  damage_after = (max(0.0, alcohol_after - DRINKER_DAMAGE_THRESHOLD)
+                  / DRINKER_ALCOHOL_DECAY * DRINKER_DAMAGE_PER_SECOND)
+  damage_now = (max(0.0, p.alcohol - DRINKER_DAMAGE_THRESHOLD)
+                / DRINKER_ALCOHOL_DECAY * DRINKER_DAMAGE_PER_SECOND)
+  hp_after_hit = p.hp - max(0.0, estimated_hit - p.shield_amount - shield_gain)
+  return (p.hp + p.shield_amount <= estimated_hit
+          and shield_gain > damage_after - damage_now and hp_after_hit > damage_after)
+
+
 def _score_drinker(ctx: CpuSkillContext) -> float | None:
   player = ctx.player
   if ctx.index == 2:
-    if player.drinker_bottles <= 0 or player.alcohol >= 70:
+    if player.drinker_bottles <= 0:
       return None
+    alcohol_after = player.alcohol + DRINKER_ALCOHOL_PER_BOTTLE
+    if player.cpu_level >= 3:
+      if alcohol_after > DRINKER_DAMAGE_THRESHOLD:
+        if player.cpu_level >= 4 and _drinker_emergency_defense(ctx, alcohol_after):
+          return 10.0
+        return None
+    elif player.alcohol >= DRINKER_DAMAGE_THRESHOLD:
+      return None
+    if player.cpu_level >= 4:
+      toward_enemy = ctx.ball.vx > 0 if player.side == 1 else ctx.ball.vx < 0
+      attack = toward_enemy and (ctx.threat or ctx.enemy_deep)
+      shield_room = player.max_hp - player.hp - player.shield_amount
+      defense = ctx.danger and shield_room > 0
+      if not (attack or defense):
+        return None
+      return 7.0 if defense else 5.0
     if ctx.threat or ctx.hp_missing >= 12:
       return 5.0 + (2.0 if ctx.danger else 0.0)
   elif ctx.hp_missing >= 6 or player.stamina < MAX_STAMINA * 0.5:

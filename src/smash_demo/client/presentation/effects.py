@@ -1013,13 +1013,75 @@ def draw_contact_sparks(pg, screen, ball, players, elapsed, positions, online=Fa
     screen.blit(layer, (round(contact_x - margin), round(contact_y - margin)))
 
 
-def draw_spin_wake(pg, screen, ball, elapsed):
+class WindSpinTracker:
+  """Track Speed-assisted spin and its popup appearance on the client only."""
+
+  def __init__(self):
+    self.wind_spin = False
+    self.contact_wind = False
+    self.contact_pid = None
+    self.spin_active = False
+    self.last_touch = None
+    self.popups = []
+    self.trail = []
+
+  def update(self, ball, players, elapsed=0.0):
+    active = bool(ball.curve_rate)
+    previous_wind = self.wind_spin
+    seen = set()
+    entries = []
+    for x, y, damage, age in ball.damage_popups:
+      old = next((i for i, item in enumerate(self.popups)
+                  if i not in seen and item[:3] == (x, y, damage)
+                  and item[3] <= age + 0.03), None)
+      if old is None:
+        geom = ball.geometry
+        near_castle = min(abs(ball.x - geom.field_left), abs(ball.x - geom.field_right)) <= ball.radius + 50
+        wind = previous_wind and near_castle and abs(y - ball.y) <= ball.radius + 50
+      else:
+        seen.add(old)
+        wind = self.popups[old][4]
+      entries.append((x, y, damage, age, wind))
+    self.popups = entries
+
+    contacts = [p for p in players if math.hypot(ball.x - p.x, ball.y - p.y)
+                <= ball.radius + p.radius + 10 * p.scale]
+    if contacts and not active:
+      closest = min(contacts, key=lambda p: math.hypot(ball.x - p.x, ball.y - p.y))
+      self.contact_wind = closest.speed_timer > 0 or closest.dash_timer > 0
+      self.contact_pid = closest.pid
+    if active and (not self.spin_active or ball.last_touch_pid != self.last_touch):
+      owner = next((p for p in players if p.pid == ball.last_touch_pid), None)
+      self.wind_spin = ((self.contact_wind and self.contact_pid == ball.last_touch_pid)
+                        or bool(owner and (owner.speed_timer > 0 or owner.dash_timer > 0)))
+      self.contact_wind = False
+      self.contact_pid = None
+    elif not active:
+      self.wind_spin = False
+    self.spin_active = active
+    self.last_touch = ball.last_touch_pid
+    if self.trail and elapsed < self.trail[-1][2]:
+      self.trail.clear()
+    self.trail = [point for point in self.trail if elapsed - point[2] < 0.5]
+    if self.wind_spin and not previous_wind:
+      self.trail.clear()
+    if self.wind_spin and (not self.trail or elapsed - self.trail[-1][2] >= 0.025):
+      if self.trail and math.hypot(ball.x - self.trail[-1][0], ball.y - self.trail[-1][1]) > 220:
+        self.trail.clear()
+      self.trail.append((ball.x, ball.y, elapsed))
+
+  @property
+  def popup_flags(self):
+    return [item[4] for item in self.popups]
+
+
+def draw_spin_wake(pg, screen, ball, elapsed, wind=False):
   """Draw rotating arcs whose direction and speed follow the spin."""
-  if not ball.curve_rate:
+  if not ball.curve_rate or wind:
     return
   direction = 1 if ball.curve_rate > 0 else -1
   intensity = min(1.0, abs(ball.curve_rate) / 0.9)
-  margin = max(12, round(ball.radius * 1.8 + 8))
+  margin = max(12, round(ball.radius * (2.6 if wind else 1.8) + 8))
   layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
   phase = direction * ball.spin_elapsed * (3.0 + intensity * 9.0)
   orbit = ball.radius * 1.18
@@ -1028,18 +1090,32 @@ def draw_spin_wake(pg, screen, ball, elapsed):
     for segment in range(12):
       angle1 = head - direction * (12 - segment) * 0.09
       angle2 = head - direction * (11 - segment) * 0.09
-      start = (round(margin + orbit * math.cos(angle1)),
-               round(margin + orbit * math.sin(angle1)))
-      end = (round(margin + orbit * math.cos(angle2)),
-             round(margin + orbit * math.sin(angle2)))
+      r1 = orbit + (ball.radius * 0.75 * (12 - segment) / 12 if wind else 0)
+      r2 = orbit + (ball.radius * 0.75 * (11 - segment) / 12 if wind else 0)
+      start = (round(margin + r1 * math.cos(angle1)), round(margin + r1 * math.sin(angle1)))
+      end = (round(margin + r2 * math.cos(angle2)), round(margin + r2 * math.sin(angle2)))
       alpha = round((45 + segment * 16) * (0.55 + intensity * 0.45))
-      pg.draw.line(layer, (115, 220, 255, alpha), start, end,
+      pg.draw.line(layer, ((105, 245, 165, alpha) if wind else (115, 220, 255, alpha)), start, end,
                    max(1, round(ball.radius * (0.04 + intensity * 0.04))))
     tip = (round(margin + orbit * math.cos(head)),
            round(margin + orbit * math.sin(head)))
-    pg.draw.circle(layer, (225, 250, 255, 220), tip,
+    pg.draw.circle(layer, ((210, 255, 225, 220) if wind else (225, 250, 255, 220)), tip,
                    max(1, round(ball.radius * (0.04 + intensity * 0.04))))
   screen.blit(layer, (round(ball.x - margin), round(ball.y - margin)))
+
+
+def draw_wind_spin_trail(pg, screen, tracker, elapsed):
+  """Draw a fading trail along previously observed ball positions."""
+  if len(tracker.trail) < 2:
+    return
+  layer = pg.Surface(screen.get_size(), pg.SRCALPHA)
+  for first, second in zip(tracker.trail, tracker.trail[1:]):
+    fade = max(0.0, 1.0 - (elapsed - first[2]) / 0.5)
+    start = (round(first[0]), round(first[1]))
+    end = (round(second[0]), round(second[1]))
+    pg.draw.line(layer, (55, 205, 120, round(25 * fade)), start, end, 7)
+    pg.draw.line(layer, (170, 255, 200, round(65 * fade)), start, end, 2)
+  screen.blit(layer, (0, 0))
 
 
 def draw_player_energy(pg, screen, player, position, elapsed, dissolve_origin=None):
@@ -1099,12 +1175,15 @@ def impact_style(damage):
   return color, 24 + 65 * strength, 6 + round(14 * strength)
 
 
-def draw_impact_energy(pg, screen, ball):
-  for x, y, damage, age in ball.damage_popups:
+def draw_impact_energy(pg, screen, ball, wind_popups=()):
+  for index, (x, y, damage, age) in enumerate(ball.damage_popups):
     progress = min(1.0, max(0.0, age / 0.45))
     if progress >= 1:
       continue
     color, max_radius, count = impact_style(damage)
+    wind = index < len(wind_popups) and wind_popups[index]
+    if wind:
+      color = (105, 245, 155)
     # Damage popups are inset from the wall; place the flash on the castle.
     geom = ball.geometry
     wall_x = geom.field_left if x < geom.center_x else geom.field_right
@@ -1119,4 +1198,14 @@ def draw_impact_energy(pg, screen, ball):
       pg.draw.circle(layer, (255, 245, 235, round(190 * (1 - progress / 0.3))),
                      (margin, margin), max(1, round(max_radius * (0.18 - progress * 0.35))))
     draw_spark_burst(pg, layer, (margin, margin), max_radius, progress, count, color)
+    if wind:
+      for strand in range(3):
+        phase = strand * math.tau / 3 + progress * 3
+        points = []
+        for step in range(10):
+          angle = phase + step * 0.18
+          radius = max_radius * (0.18 + progress * 0.55 + step * 0.025)
+          points.append((round(margin + radius * math.cos(angle)),
+                         round(margin + radius * math.sin(angle) * 0.7)))
+        pg.draw.lines(layer, (*color, round(210 * fade)), False, points, 2)
     screen.blit(layer, (round(wall_x - margin), round(y - margin)))

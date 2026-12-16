@@ -44,9 +44,12 @@ from smash_demo.shared.rules import (
 from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash, haste_second_stage_blocked
 
 
+_DAMAGE_POPUP_SETTLE_TIME = 0.55
+
+
 def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
-  """Return HUD-only size and color for a damage popup."""
-  size = (0.78 + min(max(damage, 0.0), 150.0) / 150.0) * 0.5
+  """Return the initial HUD-only scale and color for a damage popup."""
+  size = 0.75 + min(max(damage, 0.0), 150.0) / 150.0 * 1.35
   color = (
       (255, 95, 175)
       if damage >= 100
@@ -57,6 +60,20 @@ def damage_popup_style(damage: float) -> tuple[float, tuple[int, int, int]]:
       else (245, 250, 255)
   )
   return size, color
+
+
+def _damage_popup_scale(initial_size: float, age: float) -> float:
+  """Settle every damage number to the same readable size after its impact."""
+  progress = min(1.0, max(0.0, age / _DAMAGE_POPUP_SETTLE_TIME))
+  smooth = progress * progress * (3.0 - 2.0 * progress)
+  return 0.60 + (initial_size - 0.60) * (1.0 - smooth)
+
+
+def _damage_popup_opacity(age: float) -> float:
+  """Fade out only after the number reaches its final size."""
+  remaining = (DAMAGE_POPUP_DURATION - age) / (DAMAGE_POPUP_DURATION - _DAMAGE_POPUP_SETTLE_TIME)
+  opacity = min(1.0, max(0.0, remaining))
+  return opacity * opacity * (3.0 - 2.0 * opacity)
 
 
 @lru_cache(maxsize=4)
@@ -109,19 +126,21 @@ def draw_health_bar(screen, player, x, y, width, height, pygame_mod=None):
 
 
 def draw_damage_popups(
-    screen, ball, font, geom=DEFAULT_GEOMETRY, pygame_mod=None
+    screen, ball, font, geom=DEFAULT_GEOMETRY, pygame_mod=None, wind_popups=()
 ) -> None:
   if pygame_mod is None:
     import pygame as pygame_mod
   if not ball.damage_popups:
     return
   number_font = _damage_number_font(pygame_mod)
-  for x, y, damage, age in ball.damage_popups:
+  for index, (x, y, damage, age) in enumerate(ball.damage_popups):
     progress = min(1.0, max(0.0, age / DAMAGE_POPUP_DURATION))
-    opacity = min(1.0, (1.0 - progress) / 0.3)
-    opacity = opacity * opacity * (3.0 - 2.0 * opacity)
+    opacity = _damage_popup_opacity(age)
     size, color = damage_popup_style(damage)
-    size *= 1.0 + 0.25 * max(0.0, 1.0 - age / 0.14)
+    wind = index < len(wind_popups) and wind_popups[index]
+    if wind:
+      color = (125, 255, 170)
+    size = _damage_popup_scale(size, age)
     label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
     text = number_font.render(label, True, color)
     shadow = number_font.render(label, True, (18, 12, 30))
@@ -139,7 +158,7 @@ def draw_damage_popups(
     center = (layer.get_width() // 2, layer.get_height() // 2)
     # Blur the glyphs themselves so light spills from their strokes instead of
     # sitting behind them as a separate, flat ellipse.
-    glow_color = (125, 210, 255) if damage < 35 else color
+    glow_color = (125, 210, 255) if damage < 35 and not wind else color
     glow_text = number_font.render(label, True, glow_color)
     glow_text = pygame_mod.transform.smoothscale(glow_text, dimensions)
     glow_source = pygame_mod.Surface(layer.get_size(), pygame_mod.SRCALPHA)
@@ -168,6 +187,15 @@ def draw_damage_popups(
       pygame_mod.draw.line(layer, (*color, round(155 * (1 - progress))),
                            (px - direction * length, py + length), (px, py), 1)
       pygame_mod.draw.circle(layer, (*color, round(190 * (1 - progress))), (px, py), 1)
+    if wind:
+      for direction in (-1, 1):
+        points = []
+        for step in range(9):
+          angle = direction * (step * 0.22 + progress * 2.5)
+          radius = dimensions[1] * (0.42 + step * 0.035)
+          points.append((round(center[0] + direction * dimensions[0] * 0.48 + radius * math.cos(angle)),
+                         round(center[1] + radius * math.sin(angle) * 0.65)))
+        pygame_mod.draw.lines(layer, (*color, round(160 * (1 - progress))), False, points, 1)
     for dx, dy in (
         (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0),
         (-1, 1), (0, 1), (1, 1),

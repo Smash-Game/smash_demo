@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from smash_demo.client.presentation.effects import (
-    DissolveOriginTracker, HitImpactTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
+    DissolveOriginTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
     draw_haste_ball_energy, draw_slime_aura, draw_slime_player, draw_slime_surface,
     draw_smash_lightning, draw_spark_burst, draw_spin_wake, draw_environment_reflections,
     environment_light_sources, ball_reflection_sources, gem_light_color, NEUTRAL_GEM_LIGHT, GemActivityTracker,
@@ -906,6 +906,67 @@ class SmashEffectTests(unittest.TestCase):
     draw_spin_wake(pygame, screen, ball, 1.0)
     reverse = pygame.draw.line.call_args_list[0].args[2:4]
     self.assertNotEqual(strong, reverse)
+
+  def test_speed_spin_tracks_contact_through_expiry_and_castle_impact(self):
+    tracker = WindSpinTracker()
+    geom = SimpleNamespace(field_left=60, field_right=1140)
+    player = SimpleNamespace(pid=1, x=200, y=350, radius=26, scale=1,
+                             speed_timer=1, dash_timer=0)
+    ball = SimpleNamespace(x=240, y=350, radius=32, curve_rate=0,
+                           last_touch_pid=1, damage_popups=[], geometry=geom)
+    tracker.update(ball, [player])
+    player.speed_timer = 0
+    ball.x, ball.curve_rate = 350, 0.5
+    tracker.update(ball, [player])
+    self.assertTrue(tracker.wind_spin)
+    ball.x, ball.curve_rate = 1108, 0
+    ball.damage_popups = [[1060, 350, 30, 0]]
+    tracker.update(ball, [player])
+    self.assertFalse(tracker.wind_spin)
+    self.assertEqual(tracker.popup_flags, [True])
+    ball.damage_popups[0][3] = 0.3
+    tracker.update(ball, [player])
+    self.assertEqual(tracker.popup_flags, [True])
+    ball.damage_popups.append([1060, 350, 25, 0])
+    tracker.update(ball, [player])
+    self.assertEqual(tracker.popup_flags, [True, False])
+
+  def test_wind_spin_requires_speed_assistance(self):
+    tracker = WindSpinTracker()
+    player = SimpleNamespace(pid=1, x=200, y=350, radius=26, scale=1,
+                             speed_timer=0, dash_timer=0)
+    ball = SimpleNamespace(x=240, y=350, radius=32, curve_rate=0,
+                           last_touch_pid=1, damage_popups=[],
+                           geometry=SimpleNamespace(field_left=60, field_right=1140))
+    tracker.update(ball, [player])
+    ball.x, ball.curve_rate = 350, 0.5
+    tracker.update(ball, [player])
+    self.assertFalse(tracker.wind_spin)
+    player.speed_timer = 1
+    tracker.update(ball, [player])
+    self.assertFalse(tracker.wind_spin)
+
+  def test_wind_spin_has_no_attached_arcs(self):
+    pygame = MagicMock()
+    pygame.SRCALPHA = 1
+    ball = SimpleNamespace(curve_rate=0.5, spin_elapsed=0.4, radius=32, x=0, y=0)
+    draw_spin_wake(pygame, MagicMock(), ball, 1.0, wind=True)
+    pygame.Surface.assert_not_called()
+
+  def test_wind_trail_records_and_expires_actual_positions(self):
+    tracker = WindSpinTracker()
+    player = SimpleNamespace(pid=1, x=200, y=350, radius=26, scale=1,
+                             speed_timer=1, dash_timer=0)
+    ball = SimpleNamespace(x=240, y=350, radius=32, curve_rate=0.5,
+                           last_touch_pid=1, damage_popups=[],
+                           geometry=SimpleNamespace(field_left=60, field_right=1140))
+    tracker.update(ball, [player], 1.0)
+    ball.x, ball.y = 270, 360
+    tracker.update(ball, [player], 1.1)
+    self.assertEqual([(p[0], p[1]) for p in tracker.trail], [(240, 350), (270, 360)])
+    ball.curve_rate = 0
+    tracker.update(ball, [player], 1.7)
+    self.assertEqual(tracker.trail, [])
 
 
 if __name__ == "__main__":
