@@ -27,12 +27,15 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
-  def test_power_main_cooldown_gauge_uses_twelve_seconds(self):
-    player = SimpleNamespace(fixed_team=('Speed', 'Giant', 'Power'),
-                             booom_flinch_timer=0, is_broken=False)
-    state, progress = _skill_display_state(player, None, 2, 'Power', 6)
-    self.assertEqual(state, '6.0s')
-    self.assertEqual(progress, 0.5)
+  def test_main_cooldown_gauges_use_character_duration(self):
+    for skill, cooldown in (('Giant', 12), ('Power', 14)):
+      with self.subTest(skill=skill):
+        player = SimpleNamespace(fixed_team=('Speed', 'Haste', skill),
+                                 booom_flinch_timer=0, is_broken=False)
+        remaining = cooldown / 2
+        state, progress = _skill_display_state(player, None, 2, skill, remaining)
+        self.assertEqual(state, f'{remaining:.1f}s')
+        self.assertEqual(progress, 0.5)
 
   def test_haste_second_stage_shows_sealed_only_for_own_smash(self):
     player = SimpleNamespace(pid=1, fixed_team=('Power', 'Speed', 'Haste'),
