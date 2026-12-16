@@ -134,7 +134,7 @@ def draw_damage_popups(
   if not ball.damage_popups:
     return
   number_font = _damage_number_font(pygame_mod)
-  for index, (x, y, damage, age) in enumerate(ball.damage_popups):
+  for index, (popup_x, popup_y, damage, age) in enumerate(ball.damage_popups):
     progress = min(1.0, max(0.0, age / DAMAGE_POPUP_DURATION))
     opacity = _damage_popup_opacity(age)
     size, color = damage_popup_style(damage)
@@ -264,11 +264,11 @@ def draw_damage_popups(
     layer.set_alpha(round(255 * opacity))
     center_x = max(
         layer.get_width() // 2 + 5,
-        min(geom.width - layer.get_width() // 2 - 5, x),
+        min(geom.width - layer.get_width() // 2 - 5, popup_x),
     )
     center_y = max(
         geom.field_top + layer.get_height() // 2,
-        y - 20 - 55 * progress,
+        popup_y - 20 - 55 * progress,
     )
     screen.blit(layer, layer.get_rect(center=(round(center_x), round(center_y))))
 

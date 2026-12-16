@@ -1,9 +1,11 @@
 """ダメージポップアップ・シールド処理・オンラインSnapshotの確認。"""
 import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import main
-from smash_demo.client.presentation.hud_renderer import _damage_popup_opacity, _damage_popup_scale
+from smash_demo.client.presentation.hud_renderer import _damage_popup_opacity, _damage_popup_scale, draw_damage_popups
 from smash_demo.server import snapshot as server_snapshot
 from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary
 
@@ -14,6 +16,25 @@ def player(pid):
 
 
 class DamagePopupTests(unittest.TestCase):
+  def test_damage_effects_do_not_change_popup_position(self):
+    import pygame
+    pygame.font.init()
+    styles = ((False, ()), (True, ()), (False, ('power',)),
+              (False, ('booom',)), (False, ('drinker',)),
+              (False, ('smash',)), (True, ('power', 'booom', 'drinker', 'smash')))
+    for popup_x in (140, 1060):
+      for popup_y in (240, 400):
+        positions = []
+        for haste, skills in styles:
+          with self.subTest(x=popup_x, y=popup_y, haste=haste, skills=skills):
+            screen = Mock()
+            ball = SimpleNamespace(damage_popups=[[popup_x, popup_y, 70, 0.2]])
+            draw_damage_popups(screen, ball, None, pygame_mod=pygame,
+                               haste_popups=[haste], skill_popups=[skills])
+            positions.append(screen.blit.call_args.args[1].center)
+        self.assertTrue(all(position == positions[0] for position in positions))
+        self.assertEqual(positions[0], (popup_x, popup_y - 31))
+
   def test_own_smash_deals_smash_damage_to_either_castle(self):
     for side in (1, 2):
       for doubles in (False, True):
