@@ -1077,11 +1077,11 @@ class WindSpinTracker:
 
 def draw_spin_wake(pg, screen, ball, elapsed, wind=False):
   """Draw rotating arcs whose direction and speed follow the spin."""
-  if not ball.curve_rate or wind:
+  if not ball.curve_rate:
     return
   direction = 1 if ball.curve_rate > 0 else -1
   intensity = min(1.0, abs(ball.curve_rate) / 0.9)
-  margin = max(12, round(ball.radius * (2.6 if wind else 1.8) + 8))
+  margin = max(12, round(ball.radius * 1.8 + 8))
   layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
   phase = direction * ball.spin_elapsed * (3.0 + intensity * 9.0)
   orbit = ball.radius * 1.18
@@ -1090,16 +1090,17 @@ def draw_spin_wake(pg, screen, ball, elapsed, wind=False):
     for segment in range(12):
       angle1 = head - direction * (12 - segment) * 0.09
       angle2 = head - direction * (11 - segment) * 0.09
-      r1 = orbit + (ball.radius * 0.75 * (12 - segment) / 12 if wind else 0)
-      r2 = orbit + (ball.radius * 0.75 * (11 - segment) / 12 if wind else 0)
+      r1 = r2 = orbit
       start = (round(margin + r1 * math.cos(angle1)), round(margin + r1 * math.sin(angle1)))
       end = (round(margin + r2 * math.cos(angle2)), round(margin + r2 * math.sin(angle2)))
       alpha = round((45 + segment * 16) * (0.55 + intensity * 0.45))
+      if wind:
+        alpha = round(alpha * 0.55)
       pg.draw.line(layer, ((105, 245, 165, alpha) if wind else (115, 220, 255, alpha)), start, end,
                    max(1, round(ball.radius * (0.04 + intensity * 0.04))))
     tip = (round(margin + orbit * math.cos(head)),
            round(margin + orbit * math.sin(head)))
-    pg.draw.circle(layer, ((210, 255, 225, 220) if wind else (225, 250, 255, 220)), tip,
+    pg.draw.circle(layer, ((210, 255, 225, 120) if wind else (225, 250, 255, 220)), tip,
                    max(1, round(ball.radius * (0.04 + intensity * 0.04))))
   screen.blit(layer, (round(ball.x - margin), round(ball.y - margin)))
 

@@ -946,12 +946,12 @@ class SmashEffectTests(unittest.TestCase):
     tracker.update(ball, [player])
     self.assertFalse(tracker.wind_spin)
 
-  def test_wind_spin_has_no_attached_arcs(self):
+  def test_wind_spin_has_green_rotating_arcs(self):
     pygame = MagicMock()
     pygame.SRCALPHA = 1
     ball = SimpleNamespace(curve_rate=0.5, spin_elapsed=0.4, radius=32, x=0, y=0)
     draw_spin_wake(pygame, MagicMock(), ball, 1.0, wind=True)
-    pygame.Surface.assert_not_called()
+    self.assertEqual(pygame.draw.line.call_args_list[0].args[1][:3], (105, 245, 165))
 
   def test_wind_trail_records_and_expires_actual_positions(self):
     tracker = WindSpinTracker()
