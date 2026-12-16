@@ -4,7 +4,7 @@ from smash_demo.shared.rules.player import (
     CORROSION_FLASH_DURATION,
     PLAYER_RADIUS,
 )
-from smash_demo.shared.rules.skills import HEAL_AMOUNT
+from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER, HEAL_AMOUNT
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
 from smash_demo.shared.simulation.abilities.drinker import advance_drinker
 
@@ -28,7 +28,7 @@ def advance_player_timers(player, dt):
       player.haste_warp_trail = None
   player.giant_timer = max(0.0, player.giant_timer - dt)
   player.radius = max(
-      1, round(PLAYER_RADIUS * player.scale * (3 if player.giant_timer > 0 else 1))
+      1, round(PLAYER_RADIUS * player.scale * (GIANT_AURA_MULTIPLIER if player.giant_timer > 0 else 1))
   )
   if player.heal_timer > 0:
     heal_dt = min(dt, player.heal_timer)

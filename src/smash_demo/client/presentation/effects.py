@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from smash_demo.client.presentation.theme import GRAY, SKILL_COLORS
 from smash_demo.shared.rules.player import PLAYER_CORE_RADIUS, PLAYER_RADIUS
-from smash_demo.shared.rules.skills import BOOOM_BLAST_DURATION, DRINKER_ALCOHOL_MAX
+from smash_demo.shared.rules.skills import BOOOM_BLAST_DURATION, DRINKER_ALCOHOL_MAX, GIANT_AURA_MULTIPLIER
 
 NEUTRAL_GEM_LIGHT = (185, 195, 210)
 SMASH_LIGHT_COLOR = (190, 105, 245)
@@ -170,7 +170,7 @@ def prepare_slime_textures(pg):
   _gem_halo_falloff()
   for color in (NEUTRAL_GEM_LIGHT, GRAY):
     _gem_texture(pg, color, color != GRAY, 0)
-  for radius in (PLAYER_RADIUS, PLAYER_RADIUS * 3):
+  for radius in (PLAYER_RADIUS, round(PLAYER_RADIUS * GIANT_AURA_MULTIPLIER)):
     _scattered_light(pg, radius, PLAYER_CORE_RADIUS, NEUTRAL_GEM_LIGHT)
 
 

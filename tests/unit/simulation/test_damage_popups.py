@@ -2,7 +2,7 @@
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import main
 from smash_demo.client.presentation.hud_renderer import _damage_popup_opacity, _damage_popup_scale, draw_damage_popups
@@ -16,6 +16,15 @@ def player(pid):
 
 
 class DamagePopupTests(unittest.TestCase):
+  def test_smash_alone_keeps_damage_number_color(self):
+    import pygame
+    pygame.font.init()
+    font = Mock(wraps=pygame.font.Font(None, 48))
+    ball = SimpleNamespace(damage_popups=[[1060, 350, 70, 0.2]])
+    with patch('smash_demo.client.presentation.hud_renderer._damage_number_font', return_value=font):
+      draw_damage_popups(Mock(), ball, None, pygame_mod=pygame, skill_popups=[('smash',)])
+    self.assertEqual(font.render.call_args_list[0].args[2], main.damage_popup_style(70)[1])
+
   def test_damage_effects_do_not_change_popup_position(self):
     import pygame
     pygame.font.init()

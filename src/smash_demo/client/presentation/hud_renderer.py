@@ -38,6 +38,7 @@ from smash_demo.shared.rules import (
     MAX_SMASH_STOCK,
     MAX_SP,
     MAX_STAMINA,
+    POWER_MAIN_COOLDOWN,
     SKILL_COOLDOWN,
     SP_READY_FLASH_DURATION,
 )
@@ -150,8 +151,6 @@ def draw_damage_popups(
       color = (255, 145, 65)
     elif 'drinker' in skills:
       color = (255, 215, 130)
-    elif 'smash' in skills:
-      color = (210, 160, 255)
     size = _damage_popup_scale(size, age)
     label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
     text = number_font.render(label, True, color)
@@ -595,6 +594,8 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
     return "OUT", 0.0
   if cooldown > 0:
     duration = FIXED_COOLDOWNS[index] if getattr(player, 'fixed_team', None) and index < 3 else SKILL_COOLDOWN
+    if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Power':
+      duration = POWER_MAIN_COOLDOWN
     return f"{cooldown:.1f}s", max(0.0, min(1.0, 1 - cooldown / duration))
   if _haste_second_stage(player, index, skill, cooldown) and haste_second_stage_blocked(player, ball):
     return "SEALED", 0.0
