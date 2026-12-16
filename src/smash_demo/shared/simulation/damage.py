@@ -18,7 +18,7 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
   if ball.castle_damage_cooldowns[target_player.pid] > 0:
     return
   dmg = ball.base_damage + attacker.current_atk
-  if ball.smash_owner == attacker.pid:
+  if ball.is_smashed:
     dmg *= 2
     dmg += ball.smash_mag_bonus
   dmg *= 1.0 + HASTE_DAMAGE_BONUS * ball.haste_strength()

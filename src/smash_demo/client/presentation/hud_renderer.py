@@ -126,7 +126,8 @@ def draw_health_bar(screen, player, x, y, width, height, pygame_mod=None):
 
 
 def draw_damage_popups(
-    screen, ball, font, geom=DEFAULT_GEOMETRY, pygame_mod=None, wind_popups=()
+    screen, ball, font, geom=DEFAULT_GEOMETRY, pygame_mod=None, wind_popups=(), haste_popups=(),
+    skill_popups=()
 ) -> None:
   if pygame_mod is None:
     import pygame as pygame_mod
@@ -138,8 +139,19 @@ def draw_damage_popups(
     opacity = _damage_popup_opacity(age)
     size, color = damage_popup_style(damage)
     wind = index < len(wind_popups) and wind_popups[index]
-    if wind:
+    haste = index < len(haste_popups) and haste_popups[index]
+    skills = skill_popups[index] if index < len(skill_popups) else ()
+    if haste:
+      color = (35, 12, 60)
+      wind = False
+    elif wind:
       color = (125, 255, 170)
+    elif 'booom' in skills or 'power' in skills:
+      color = (255, 145, 65)
+    elif 'drinker' in skills:
+      color = (255, 215, 130)
+    elif 'smash' in skills:
+      color = (210, 160, 255)
     size = _damage_popup_scale(size, age)
     label = str(int(damage)) if float(damage).is_integer() else f"{damage:.1f}"
     text = number_font.render(label, True, color)
@@ -158,7 +170,8 @@ def draw_damage_popups(
     center = (layer.get_width() // 2, layer.get_height() // 2)
     # Blur the glyphs themselves so light spills from their strokes instead of
     # sitting behind them as a separate, flat ellipse.
-    glow_color = (125, 210, 255) if damage < 35 and not wind else color
+    glow_color = ((165, 85, 245) if haste else
+                  (125, 210, 255) if damage < 35 and not wind else color)
     glow_text = number_font.render(label, True, glow_color)
     glow_text = pygame_mod.transform.smoothscale(glow_text, dimensions)
     glow_source = pygame_mod.Surface(layer.get_size(), pygame_mod.SRCALPHA)
@@ -196,11 +209,57 @@ def draw_damage_popups(
           points.append((round(center[0] + direction * dimensions[0] * 0.48 + radius * math.cos(angle)),
                          round(center[1] + radius * math.sin(angle) * 0.65)))
         pygame_mod.draw.lines(layer, (*color, round(160 * (1 - progress))), False, points, 1)
+    if haste:
+      for direction in (-1, 1):
+        x = center[0] + direction * (dimensions[0] // 2 + 15)
+        y = center[1] + direction * 5 - round(progress * 8)
+        height = 11 + round(4 * strength)
+        fissure = [(x, y - height), (x + 3, y - 3), (x + 1, y + 1),
+                   (x, y + height), (x - 3, y + 3), (x - 1, y - 2)]
+        pygame_mod.draw.polygon(layer, (18, 8, 35, round(210 * (1 - progress))), fissure)
+        pygame_mod.draw.lines(layer, (185, 120, 255, round(180 * (1 - progress))),
+                              True, fissure, 1)
+    # Accents stay outside the glyphs so combined skills remain readable.
+    if 'power' in skills or 'booom' in skills:
+      for direction in (-1, 1):
+        x = center[0] + direction * (dimensions[0] // 2 + 12)
+        y = center[1] + 5 - round(progress * 12)
+        flame = [(x - 5, y + 7), (x - 3, y - 4), (x + direction * 3, y - 13),
+                 (x + 5, y + 4), (x, y + 9)]
+        pygame_mod.draw.polygon(layer, (255, 95, 30, round(190 * (1 - progress))), flame)
+        pygame_mod.draw.line(layer, (255, 225, 130, round(200 * (1 - progress))),
+                             (x, y + 5), (x + direction * 2, y - 5), 2)
+    if 'booom' in skills:
+      for direction in (-1, 1):
+        x = center[0] + direction * (dimensions[0] // 2 + 22)
+        y = center[1] - 12 - round(progress * 8)
+        pygame_mod.draw.line(layer, (255, 225, 120, round(210 * (1 - progress))),
+                             (x - 3, y - 3), (x + 3, y + 3), 2)
+        pygame_mod.draw.line(layer, (255, 170, 65, round(210 * (1 - progress))),
+                             (x - 3, y + 3), (x + 3, y - 3), 2)
+    if 'drinker' in skills:
+      for bubble in range(3):
+        x = center[0] + dimensions[0] // 2 + 9 + bubble * 6
+        y = center[1] + 12 - round(progress * 18) - bubble * 6
+        pygame_mod.draw.circle(layer, (255, 215, 135, round(170 * (1 - progress))),
+                               (x, y), 2 + bubble % 2, 1)
+    if 'smash' in skills:
+      for direction in (-1, 1):
+        x = center[0] + direction * (dimensions[0] // 2 + 7)
+        y = center[1] - 12
+        pygame_mod.draw.line(layer, (210, 155, 255, round(190 * (1 - progress))),
+                             (x, y), (x + direction * 11, y - 9), 2)
     for dx, dy in (
         (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0),
         (-1, 1), (0, 1), (1, 1),
     ):
       layer.blit(shadow, (padding + dx, padding + dy))
+    if haste:
+      edge = number_font.render(label, True, (185, 120, 255))
+      edge = pygame_mod.transform.smoothscale(edge, dimensions)
+      for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2),
+                     (-1, -1), (1, -1), (-1, 1), (1, 1)):
+        layer.blit(edge, (padding + dx, padding + dy))
     layer.blit(text, (padding, padding))
     layer.set_alpha(round(255 * opacity))
     center_x = max(

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from smash_demo.client.presentation.effects import (
-    DissolveOriginTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
+    DamageSkillTracker, DissolveOriginTracker, HasteVisualTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks, draw_gem_core, draw_gem_light,
     draw_haste_ball_energy, draw_slime_aura, draw_slime_player, draw_slime_surface,
     draw_smash_lightning, draw_spark_burst, draw_spin_wake, draw_environment_reflections,
     environment_light_sources, ball_reflection_sources, gem_light_color, NEUTRAL_GEM_LIGHT, GemActivityTracker,
@@ -930,6 +930,65 @@ class SmashEffectTests(unittest.TestCase):
     ball.damage_popups.append([1060, 350, 25, 0])
     tracker.update(ball, [player])
     self.assertEqual(tracker.popup_flags, [True, False])
+
+  def test_haste_visual_lingers_after_boost_until_contact_and_marks_hit(self):
+    tracker = HasteVisualTracker()
+    player = SimpleNamespace(haste_smash_sealed=True)
+    ball = SimpleNamespace(x=500, y=350, radius=32, haste_boost=0.8,
+                           damage_popups=[],
+                           geometry=SimpleNamespace(field_left=60, field_right=1140))
+    tracker.update(ball, [player])
+    self.assertTrue(tracker.active)
+    ball.haste_boost = 0
+    tracker.update(ball, [player])
+    self.assertTrue(tracker.active)
+    ball.x = 1108
+    ball.damage_popups = [[1060, 350, 30, 0]]
+    player.haste_smash_sealed = False
+    tracker.update(ball, [player])
+    self.assertFalse(tracker.active)
+    self.assertEqual(tracker.popup_flags, [True])
+    ball.damage_popups[0][3] = 0.2
+    tracker.update(ball, [player])
+    self.assertEqual(tracker.popup_flags, [True])
+
+  def test_haste_visual_not_started_by_missed_slash(self):
+    tracker = HasteVisualTracker()
+    player = SimpleNamespace(haste_smash_sealed=True)
+    ball = SimpleNamespace(x=500, y=350, radius=32, haste_boost=0,
+                           damage_popups=[],
+                           geometry=SimpleNamespace(field_left=60, field_right=1140))
+    tracker.update(ball, [player])
+    self.assertFalse(tracker.active)
+
+  def test_damage_accents_track_attacker_and_survive_smash_reset(self):
+    tracker = DamageSkillTracker()
+    left = SimpleNamespace(pid=1, side=1, power_timer=3, basic_power_timer=0, alcohol=20)
+    right = SimpleNamespace(pid=2, side=2, power_timer=0, basic_power_timer=0, alcohol=0)
+    ball = SimpleNamespace(x=900, y=350, radius=32, last_touch_pid=1,
+                           is_smashed=True, booom_blast=None, damage_popups=[],
+                           geometry=SimpleNamespace(center_x=600, field_left=60, field_right=1140))
+    tracker.update(ball, [left, right])
+    ball.x, ball.is_smashed = 1108, False
+    ball.damage_popups = [[1060, 350, 70, 0]]
+    tracker.update(ball, [left, right])
+    self.assertEqual(tracker.popup_styles, [frozenset(('power', 'drinker', 'smash'))])
+    left.power_timer, left.alcohol = 0, 0
+    ball.damage_popups[0][3] = 0.3
+    tracker.update(ball, [left, right])
+    self.assertEqual(tracker.popup_styles, [frozenset(('power', 'drinker', 'smash'))])
+
+  def test_booom_and_normal_damage_at_same_castle_are_distinguished(self):
+    tracker = DamageSkillTracker()
+    left = SimpleNamespace(pid=1, side=1, power_timer=0, basic_power_timer=0, alcohol=0)
+    right = SimpleNamespace(pid=2, side=2, power_timer=0, basic_power_timer=0, alcohol=0)
+    from smash_demo.shared.rules.skills import BOOOM_BLAST_DURATION
+    ball = SimpleNamespace(x=1108, y=350, radius=32, last_touch_pid=1,
+                           is_smashed=False, booom_blast=[1108, 350, 100, BOOOM_BLAST_DURATION],
+                           damage_popups=[[1060, 350, 15, 0], [1060, 350, 30, 0]],
+                           geometry=SimpleNamespace(center_x=600, field_left=60, field_right=1140))
+    tracker.update(ball, [left, right])
+    self.assertEqual(tracker.popup_styles, [frozenset(('booom',)), frozenset()])
 
   def test_wind_spin_requires_speed_assistance(self):
     tracker = WindSpinTracker()

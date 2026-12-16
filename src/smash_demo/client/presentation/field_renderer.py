@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
-    DissolveOriginTracker, GemActivityTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
+    DamageSkillTracker, DissolveOriginTracker, GemActivityTracker, HasteVisualTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
     draw_impact_energy, draw_player_energy, draw_slime_ball, draw_slime_player, draw_spark_burst,
     draw_smash_lightning, draw_spin_wake, draw_wind_spin_trail, environment_light_sources, ball_reflection_sources,
@@ -406,10 +406,10 @@ def _draw_haste_effects(pygame_mod, screen, geom, p, elapsed=0.0) -> None:
 
 
 def _draw_ball(pygame_mod, screen, ball, players, match_elapsed: float, lights=(), power_origin=None,
-               wind_spin=False) -> None:
+               wind_spin=False, haste_visual=False) -> None:
   b_pos = (int(ball.x), int(ball.y))
   draw_ball_energy(pygame_mod, screen, ball, match_elapsed)
-  draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed)
+  draw_haste_ball_energy(pygame_mod, screen, ball, match_elapsed, lingering=haste_visual)
   if ball.haste_strength() > 0:
     haste_color = YELLOW if ball.haste_boost >= 0.999 else SKILL_COLORS["Haste"]
     pygame_mod.draw.circle(screen, haste_color, b_pos, ball.radius + 9, 3)
@@ -615,6 +615,15 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
     app_state._wind_spin_tracker = WindSpinTracker()
   wind_spin = app_state._wind_spin_tracker
   wind_spin.update(app_state.ball, players, app_state.match_elapsed)
+  if getattr(app_state, '_haste_visual_ball', None) is not app_state.ball:
+    app_state._haste_visual_ball = app_state.ball
+    app_state._haste_visual_tracker = HasteVisualTracker()
+  haste_visual = app_state._haste_visual_tracker
+  haste_visual.update(app_state.ball, players)
+  if getattr(app_state, '_damage_skill_ball', None) is not app_state.ball:
+    app_state._damage_skill_ball = app_state.ball
+    app_state._damage_skill_tracker = DamageSkillTracker()
+  app_state._damage_skill_tracker.update(app_state.ball, players)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
   lights = environment_light_sources(app_state.ball, players)
   lights.extend(_castle_light_sources(geom, app_state))
@@ -701,7 +710,7 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   draw_wind_spin_trail(pygame_mod, screen, wind_spin, app_state.match_elapsed)
   if not movement_practice:
     _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
-               ball_power_origin, wind_spin.wind_spin)
+               ball_power_origin, wind_spin.wind_spin, haste_visual.active)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball
     app_state._hit_effect_tracker = HitImpactTracker()
@@ -711,4 +720,4 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   draw_contact_sparks(pygame_mod, screen, app_state.ball, players,
                       app_state.match_elapsed, positions,
                       online=app_state.online_client is not None)
-  draw_impact_energy(pygame_mod, screen, app_state.ball, wind_spin.popup_flags)
+  draw_impact_energy(pygame_mod, screen, app_state.ball, wind_spin.popup_flags, haste_visual.popup_flags)

@@ -5,6 +5,7 @@ import unittest
 import main
 from smash_demo.client.presentation.hud_renderer import _damage_popup_opacity, _damage_popup_scale
 from smash_demo.server import snapshot as server_snapshot
+from smash_demo.shared.simulation.ball_boundaries import resolve_horizontal_boundary
 
 
 def player(pid):
@@ -13,6 +14,41 @@ def player(pid):
 
 
 class DamagePopupTests(unittest.TestCase):
+  def test_own_smash_deals_smash_damage_to_either_castle(self):
+    for side in (1, 2):
+      for doubles in (False, True):
+        with self.subTest(side=side, doubles=doubles):
+          left, right = player(1), player(2)
+          target = left if side == 1 else right
+          target.doubles = doubles
+          ball = main.Ball(None)
+          ball.activate_smash(target.pid, mag=10)
+          ball.x = ball.geometry.field_left if side == 1 else ball.geometry.field_right
+          resolve_horizontal_boundary(ball, (left, right), left, right)
+          expected = 88 if doubles else 70
+          self.assertEqual(target.hp, main.MAX_HP - expected)
+          self.assertEqual(ball.damage_popups[0][2], expected)
+          self.assertFalse(ball.is_smashed)
+
+  def test_own_smash_damage_is_absorbed_by_shield(self):
+    left, right = player(1), player(2)
+    left.hp = 90
+    left.add_shield(20, 7)
+    ball = main.Ball(None)
+    ball.activate_smash(left.pid)
+    ball.x = ball.geometry.field_left
+    resolve_horizontal_boundary(ball, (left, right), left, right)
+    self.assertEqual(left.hp, 50)
+    self.assertEqual(ball.damage_popups[0][2], 40)
+
+  def test_own_goal_without_smash_keeps_normal_damage(self):
+    left, right = player(1), player(2)
+    ball = main.Ball(None)
+    ball.last_touch_pid = left.pid
+    ball.x = ball.geometry.field_left
+    resolve_horizontal_boundary(ball, (left, right), left, right)
+    self.assertEqual(left.hp, main.MAX_HP - 30)
+
   def test_ball_damage_growth_combines_with_attack_before_smash(self):
     attacker, defender = player(1), player(2)
     ball = main.Ball(None)

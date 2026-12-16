@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from smash_demo.client.presentation.theme import GRAY, SKILL_COLORS
 from smash_demo.shared.rules.player import PLAYER_CORE_RADIUS, PLAYER_RADIUS
-from smash_demo.shared.rules.skills import DRINKER_ALCOHOL_MAX
+from smash_demo.shared.rules.skills import BOOOM_BLAST_DURATION, DRINKER_ALCOHOL_MAX
 
 NEUTRAL_GEM_LIGHT = (185, 195, 210)
 SMASH_LIGHT_COLOR = (190, 105, 245)
@@ -916,9 +916,11 @@ def draw_ball_energy(pg, screen, ball, elapsed):
   _glow(pg, screen, (ball.x, ball.y), ball.radius * 1.55, (185, 45, 205), 0.65)
 
 
-def draw_haste_ball_energy(pg, screen, ball, elapsed):
+def draw_haste_ball_energy(pg, screen, ball, elapsed, lingering=False):
   """Show the fading Haste boost without changing the ball's hit area."""
   strength = max(0.0, min(1.0, ball.haste_strength()))
+  if lingering:
+    strength = max(strength, 0.25)
   if strength <= 0:
     return
   perfect = ball.haste_boost >= 0.999
@@ -985,22 +987,22 @@ def draw_contact_sparks(pg, screen, ball, players, elapsed, positions, online=Fa
     intensity = min(1.0, abs(tangent_speed) / (600.0 * player.scale))
     if abs(tangent_speed) < 15 * player.scale:
       continue
-    brightness = 0.55 + 0.45 * intensity
+    brightness = 0.7 + 0.3 * intensity
     # Position at the edge of the ball facing the player, and eject sparks
     # along the relative direction of the sliding contact.
     contact_x = ball.x - nx * ball.radius
     contact_y = ball.y - ny * ball.radius
     sign = 1 if tangent_speed > 0 else -1
     tx, ty = -ny * sign, nx * sign
-    margin = max(12, round(90 * player.scale))
+    margin = max(12, round(140 * player.scale))
     layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
-    for index in range(5 + round(15 * intensity)):
-      phase = (elapsed * (2.5 + index * 0.22) + index * 0.31) % 1.0
-      spread = math.sin(index * 8.7) * (0.5 + 0.6 * intensity)
-      travel = (4 + (20 + 45 * intensity) * phase) * player.scale
+    for index in range(9 + round(22 * intensity)):
+      phase = (elapsed * (3.2 + index * 0.22) + index * 0.31) % 1.0
+      spread = math.sin(index * 8.7) * (0.6 + 0.6 * intensity)
+      travel = (4 + (30 + 65 * intensity) * phase) * player.scale
       sx = margin + (tx + nx * spread) * travel
       sy = margin + (ty + ny * spread) * travel + 8 * phase * phase * player.scale
-      length = (4 + (5 + 9 * intensity) * (1 - phase)) * player.scale
+      length = (5 + (7 + 12 * intensity) * (1 - phase)) * player.scale
       end = (round(sx - tx * length), round(sy - ty * length))
       alpha = round(240 * brightness * (1 - phase * 0.7))
       color = (255, round(165 + 70 * intensity), round(55 + 145 * intensity), alpha)
@@ -1011,6 +1013,88 @@ def draw_contact_sparks(pg, screen, ball, players, elapsed, positions, online=Fa
     pg.draw.circle(layer, (255, 235, 180, round(230 * brightness)),
                    (margin, margin), max(2, round(3 * player.scale)))
     screen.blit(layer, (round(contact_x - margin), round(contact_y - margin)))
+
+
+class DamageSkillTracker:
+  """Infer cosmetic damage accents from the most recent visible game state."""
+
+  def __init__(self):
+    self.popups = []
+    self.previous_smash = False
+    self.previous_touch = None
+
+  def update(self, ball, players):
+    entries, seen = [], set()
+    blast = getattr(ball, 'booom_blast', None)
+    blast_used = False
+    for x, y, damage, age in ball.damage_popups:
+      old = next((i for i, item in enumerate(self.popups)
+                  if i not in seen and item[:3] == (x, y, damage)
+                  and item[3] <= age + 0.03), None)
+      if old is not None:
+        seen.add(old)
+        entries.append((x, y, damage, age, self.popups[old][4]))
+        continue
+      side = 1 if x < ball.geometry.center_x else 2
+      opponents = [p for p in players if p.side != side]
+      attacker = next((p for p in opponents if p.pid == self.previous_touch),
+                      opponents[0] if opponents else None)
+      near_castle = min(abs(ball.x - ball.geometry.field_left),
+                        abs(ball.x - ball.geometry.field_right)) <= ball.radius + 50
+      castle_hit = near_castle and abs(y - ball.y) <= ball.radius + 50
+      blast_hit = bool(blast and not blast_used and abs(blast[1] - y) <= ball.radius + 50
+                       and abs(age - (BOOOM_BLAST_DURATION - blast[3])) <= 0.12
+                       and abs((ball.geometry.field_left if side == 1 else ball.geometry.field_right)
+                               - blast[0]) <= blast[2])
+      if blast_hit:
+        blast_used = True
+      flags = frozenset(name for name, enabled in (
+          ('booom', blast_hit),
+          ('power', bool(attacker and (attacker.power_timer > 0 or attacker.basic_power_timer > 0)
+                         and (castle_hit or blast_hit))),
+          ('drinker', bool(attacker and attacker.alcohol >= 10 and (castle_hit or blast_hit))),
+          ('smash', bool(castle_hit and not blast_hit and self.previous_smash)),
+      ) if enabled)
+      entries.append((x, y, damage, age, flags))
+    self.popups = entries
+    self.previous_smash = bool(ball.is_smashed)
+    self.previous_touch = ball.last_touch_pid
+
+  @property
+  def popup_styles(self):
+    return [item[4] for item in self.popups]
+
+
+class HasteVisualTracker:
+  """Keep the slash's appearance until the ball contacts a player or castle."""
+
+  def __init__(self):
+    self.active = False
+    self.popups = []
+
+  def update(self, ball, players):
+    previous_active = self.active
+    seen = set()
+    entries = []
+    for x, y, damage, age in ball.damage_popups:
+      old = next((i for i, item in enumerate(self.popups)
+                  if i not in seen and item[:3] == (x, y, damage)
+                  and item[3] <= age + 0.03), None)
+      if old is None:
+        near_castle = min(abs(ball.x - ball.geometry.field_left),
+                          abs(ball.x - ball.geometry.field_right)) <= ball.radius + 50
+        haste = previous_active and near_castle and abs(y - ball.y) <= ball.radius + 50
+      else:
+        seen.add(old)
+        haste = self.popups[old][4]
+      entries.append((x, y, damage, age, haste))
+    self.popups = entries
+    sealed = any(getattr(player, 'haste_smash_sealed', False) for player in players)
+    self.active = bool(ball.haste_boost > 0 or (previous_active and sealed))
+
+  @property
+  def popup_flags(self):
+    return [item[4] for item in self.popups]
 
 
 class WindSpinTracker:
@@ -1176,15 +1260,19 @@ def impact_style(damage):
   return color, 24 + 65 * strength, 6 + round(14 * strength)
 
 
-def draw_impact_energy(pg, screen, ball, wind_popups=()):
+def draw_impact_energy(pg, screen, ball, wind_popups=(), haste_popups=()):
   for index, (x, y, damage, age) in enumerate(ball.damage_popups):
     progress = min(1.0, max(0.0, age / 0.45))
     if progress >= 1:
       continue
     color, max_radius, count = impact_style(damage)
     wind = index < len(wind_popups) and wind_popups[index]
-    if wind:
+    haste = index < len(haste_popups) and haste_popups[index]
+    if haste:
+      color = (155, 65, 255)
+    elif wind:
       color = (105, 245, 155)
+    wind = wind and not haste
     # Damage popups are inset from the wall; place the flash on the castle.
     geom = ball.geometry
     wall_x = geom.field_left if x < geom.center_x else geom.field_right
@@ -1196,9 +1284,18 @@ def draw_impact_energy(pg, screen, ball, wind_popups=()):
     pg.draw.circle(layer, (*color, round(200 * fade)),
                    (margin, margin), max(1, radius), min(4, max(1, round(1 + damage / 55))))
     if progress < 0.3:
-      pg.draw.circle(layer, (255, 245, 235, round(190 * (1 - progress / 0.3))),
+      flash_color = (35, 12, 60) if haste else (255, 245, 235)
+      pg.draw.circle(layer, (*flash_color, round(190 * (1 - progress / 0.3))),
                      (margin, margin), max(1, round(max_radius * (0.18 - progress * 0.35))))
     draw_spark_burst(pg, layer, (margin, margin), max_radius, progress, count, color)
+    if haste:
+      size = max_radius * (0.25 + progress * 0.22)
+      fissure = [(margin, round(margin - size)),
+                 (round(margin + size * 0.2), margin),
+                 (margin, round(margin + size)),
+                 (round(margin - size * 0.2), margin)]
+      pg.draw.polygon(layer, (18, 8, 35, round(220 * fade)), fissure)
+      pg.draw.lines(layer, (185, 120, 255, round(190 * fade)), True, fissure, 2)
     if wind:
       for strand in range(3):
         phase = strand * math.tau / 3 + progress * 3

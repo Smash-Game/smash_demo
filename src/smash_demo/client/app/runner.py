@@ -295,6 +295,8 @@ async def main() -> None:
       draw_damage_popups(
           screen, app_state.ball, assets.font_l, active_geom, pygame_mod=pygame_mod,
           wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
+          haste_popups=getattr(getattr(app_state, '_haste_visual_tracker', None), 'popup_flags', ()),
+          skill_popups=getattr(getattr(app_state, '_damage_skill_tracker', None), 'popup_styles', ()),
       )
 
     display = pygame_mod.display.get_surface()

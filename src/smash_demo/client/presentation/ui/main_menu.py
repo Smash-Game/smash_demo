@@ -1,6 +1,7 @@
 """ユーザー名入力・タイトル・ローカル編成画面。"""
 import math
 import time
+from functools import lru_cache
 
 from smash_demo.client.app.state import (
     SETUP_DUPLICATE_MESSAGE_DURATION,
@@ -9,7 +10,8 @@ from smash_demo.client.app.state import (
     lobby_leave_choices,
     menu_choices,
 )
-from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW
+from smash_demo.client.presentation.hud_renderer import _skill_motif
 from smash_demo.client.presentation.ui.menu_common import _make_overlay
 from smash_demo.shared.rules import (
     CHARACTERS,
@@ -256,15 +258,20 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     for row in range(5):
       rect = pygame_mod.Rect(slot_x, 151 + row * 34, slot_width, 30)
       selected = mode == "top" and cursor == row and not ready
-      pygame_mod.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=5)
-      pygame_mod.draw.rect(screen, CYAN if selected else GRAY, rect, 2, border_radius=5)
       value = labels[row]
+      character = None
       if 1 <= row <= 3:
         slot = SETUP_ORDER[row - 1]
         character = app_state.teams[player_index][slot]
         if mode == "quick":
           character = picks[row - 1] if len(picks) >= row else "---"
         value += "   " + character
+      color = SKILL_COLORS.get(character)
+      pygame_mod.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=5)
+      pygame_mod.draw.rect(screen, CYAN if selected else GRAY, rect, 2, border_radius=5)
+      if color:
+        icon = _setup_skill_icon(pygame_mod, character, 22, colored=True)
+        screen.blit(icon, icon.get_rect(center=(rect.right - 25, rect.centery)))
       rendered = assets.font_s.render(value, True, WHITE)
       screen.blit(rendered, rendered.get_rect(midleft=(rect.x + 12, rect.centery)))
     grid_y = 365
@@ -286,13 +293,22 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
                      - SETUP_DUPLICATE_MESSAGE_DURATION + SETUP_DUPLICATE_SHAKE_DURATION)
       shake = int(5 * math.sin(now * 45)) if selected and now < shake_until else 0
       rect = pygame_mod.Rect(panel_x + (index % 4) * (cell_w + 6) + shake, grid_y + (index // 4) * 67, cell_w, 60)
-      pygame_mod.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=6)
-      pygame_mod.draw.rect(screen, RED if duplicate else CYAN if selected else GRAY, rect, 3 if selected else 2, border_radius=6)
+      color = SKILL_COLORS[character]
+      shade = 0.12 if duplicate else 0.26 if selected else 0.18
+      background = tuple(min(255, round(18 + channel * shade)) for channel in color)
+      pygame_mod.draw.rect(screen, background, rect, border_radius=6)
+      pygame_mod.draw.rect(screen, RED if duplicate else CYAN if selected else color, rect, 3 if selected else 2, border_radius=6)
+      icon = _setup_skill_icon(pygame_mod, character, 28)
+      screen.blit(icon, icon.get_rect(center=(rect.right - 22, rect.y + 29)))
       text = assets.font_s.render(character, True, RED if duplicate else WHITE)
-      screen.blit(text, text.get_rect(center=(rect.centerx, rect.y + 19)))
+      if text.get_width() > rect.width - 46:
+        text = pygame_mod.transform.smoothscale(
+            text, (rect.width - 46, max(1, round(text.get_height() * (rect.width - 46) / text.get_width())))
+        )
+      screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + (19 if duplicate else 30))))
       if duplicate:
-        text = assets.font_s.render("SELECTED", True, RED)
-        screen.blit(text, text.get_rect(center=(rect.centerx, rect.y + 43)))
+        text = assets.font_s.render(labels[picks.index(character) + 1], True, RED)
+        screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + 43)))
     if mode != "top":
       character = CHARACTERS[app_state.setup_grid[player_index]]
       role = (len(picks) == 0) if mode == "quick" else cursor == 1
@@ -355,5 +371,13 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     )
     m_hint_txt = assets.font_s.render(modal_hint, True, YELLOW)
     screen.blit(m_hint_txt, m_hint_txt.get_rect(center=(cx, cy + 80)))
+
+
+@lru_cache(maxsize=32)
+def _setup_skill_icon(pygame_mod, character, size, colored=False):
+  icon = pygame_mod.transform.smoothscale(_skill_motif(pygame_mod, character), (size, size))
+  if colored:
+    icon.fill((*SKILL_COLORS[character], 255), special_flags=pygame_mod.BLEND_RGBA_MULT)
+  return icon
 
 
