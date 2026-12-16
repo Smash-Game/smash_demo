@@ -23,19 +23,20 @@ class GiantTests(unittest.TestCase):
         self.assertEqual(player.radius, game.PLAYER_RADIUS)
         self.assertEqual(player.core_radius, core_radius)
 
-  def test_power_main_cooldown_is_twelve_seconds(self):
+  def test_main_cooldowns_giant_twelve_power_fourteen(self):
     for doubles in (False, True):
-      with self.subTest(doubles=doubles):
-        player = game.Player(1, 200, 350, (0, 0, 0), {}, [], None,
-                             fixed_team=['Speed', 'Giant', 'Power'])
-        player.doubles = doubles
-        ball = game.Ball(None)
-        player.use_skill(2, ball)
-        self.assertEqual(player.slot_cooldowns[2], 12)
-        player.update(11.9, None, ball, move_override=(0, 0))
-        self.assertGreater(player.slot_cooldowns[2], 0)
-        player.update(0.2, None, ball, move_override=(0, 0))
-        self.assertEqual(player.slot_cooldowns[2], 0)
+      for skill, cooldown in (('Giant', 12), ('Power', 14)):
+        with self.subTest(doubles=doubles, skill=skill):
+          player = game.Player(1, 200, 350, (0, 0, 0), {}, [], None,
+                               fixed_team=['Speed', 'Haste', skill])
+          player.doubles = doubles
+          ball = game.Ball(None)
+          player.use_skill(2, ball)
+          self.assertEqual(player.slot_cooldowns[2], cooldown)
+          player.update(cooldown - 0.1, None, ball, move_override=(0, 0))
+          self.assertGreater(player.slot_cooldowns[2], 0)
+          player.update(0.2, None, ball, move_override=(0, 0))
+          self.assertEqual(player.slot_cooldowns[2], 0)
 
 
 if __name__ == '__main__':
