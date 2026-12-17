@@ -21,7 +21,7 @@ class CharacterStats:
 # メインキャラクターごとに独立して調整する。カードモードは共通値を使う。
 CHARACTER_STATS = {
     "Power": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
-    "Rainbless": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
+    "Rainbless": CharacterStats(atk=20, defense=6, mag=10, max_hp=140, max_stamina=50, speed=370),
     "Speed": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
     "Giant": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
     "Haste": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
