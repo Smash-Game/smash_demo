@@ -2,12 +2,14 @@
 import math
 
 from smash_demo.shared.rules.player import (
+    PLAYER_BASE_SPEED,
     PLAYER_SPEED_GROWTH_RATIO,
     PLAYER_SPEED_MARGIN,
     PLAYER_SPEED_MIN_MARGIN,
 )
 from smash_demo.shared.rules.skills import BOOOM_BASIC_DURATION
 from smash_demo.shared.simulation.ball_timers import advance_blast_lifetime
+from smash_demo.shared.simulation import player_stats
 
 
 def prepare_ball_tick(ball, dt, players) -> float:
@@ -34,5 +36,6 @@ def prepare_ball_tick(ball, dt, players) -> float:
     shrinking_margin = PLAYER_SPEED_MARGIN - PLAYER_SPEED_MIN_MARGIN
     convergence_scale = shrinking_margin / (1.0 - PLAYER_SPEED_GROWTH_RATIO)
     speed_margin = PLAYER_SPEED_MIN_MARGIN + shrinking_margin * math.exp(-growth / convergence_scale)
-    player.base_speed = (normal_speed / ball.scale + speed_margin) * player.scale
+    offset = player_stats.base_stats(player).speed - PLAYER_BASE_SPEED
+    player.base_speed = (normal_speed / ball.scale + speed_margin + offset) * player.scale
   return normal_speed

@@ -1,5 +1,5 @@
 """カードモードのスキル効果処理。"""
-from smash_demo.shared.rules.player import MAX_SP, MAX_STAMINA
+from smash_demo.shared.rules.player import MAX_SP
 from smash_demo.shared.rules.skills import (
     HEAL_AMOUNT,
     POWER_DURATION,
@@ -24,7 +24,7 @@ def _card_power(player, _ball) -> tuple[bool, float, bool]:
 
 def _card_speed(player, _ball) -> tuple[bool, float, bool]:
   player.break_timer = 0.0
-  player.stamina = MAX_STAMINA
+  player.stamina = player.max_stamina
   player.speed_timer = SPEED_DURATION
   player.deck.extend(["heal", "speed"])
   return True, SKILL_COOLDOWN, True

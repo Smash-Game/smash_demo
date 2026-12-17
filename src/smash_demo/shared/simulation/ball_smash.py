@@ -12,7 +12,7 @@ def activate_smash(ball, owner_pid, mag=BASE_MAG) -> None:
     ball.vx *= 2.0
     ball.vy *= 2.0
   ball.smash_owner = owner_pid
-  ball.smash_mag_bonus = max(0, mag - BASE_MAG)
+  ball.smash_mag_bonus = max(0, mag) - BASE_MAG
   ball.last_touch_pid = owner_pid
 
 

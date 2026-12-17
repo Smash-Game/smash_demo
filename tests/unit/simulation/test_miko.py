@@ -1,4 +1,4 @@
-"""神子の加護・基礎ステータスとダメージ境界。"""
+"""Mikoの加護・基礎ステータスとダメージ境界。"""
 import unittest
 from unittest.mock import patch
 
@@ -15,15 +15,15 @@ def player(team, pid=1):
 
 class MikoTests(unittest.TestCase):
   def test_stats_depend_on_main_character(self):
-    main = player(['Power', 'Speed', '神子'])
-    sub = player(['神子', 'Speed', 'Power'])
+    main = player(['Power', 'Speed', 'Shrine Maiden'])
+    sub = player(['Shrine Maiden', 'Speed', 'Power'])
     self.assertEqual((main.current_atk, main.current_def, main.current_mag), (15, 7, 18))
     self.assertEqual((sub.current_atk, sub.current_def, sub.current_mag), (20, 10, 10))
 
   def test_main_uses_displayed_blessing_then_rolls_next(self):
     for blessing in range(3):
       with self.subTest(blessing=blessing):
-        p = player(['Power', 'Speed', '神子'])
+        p = player(['Power', 'Speed', 'Shrine Maiden'])
         p.miko_next = blessing
         with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', return_value=0):
           p.use_skill(2, game.Ball(None))
@@ -35,7 +35,7 @@ class MikoTests(unittest.TestCase):
 
   def test_sub_roll_and_duration(self):
     for blessing in range(3):
-      p = player(['神子', 'Speed', 'Power'])
+      p = player(['Shrine Maiden', 'Speed', 'Power'])
       with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', return_value=blessing):
         p.use_skill(0, game.Ball(None))
       self.assertEqual(p.miko_timers[blessing], 8)
@@ -54,7 +54,7 @@ class MikoTests(unittest.TestCase):
     for first in range(3):
       for roll in (0, 1):
         with self.subTest(first=first, roll=roll):
-          p = player(['神子', 'Speed', 'Power'])
+          p = player(['Shrine Maiden', 'Speed', 'Power'])
           with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', side_effect=[first, roll]):
             p.use_skill(0, game.Ball(None))
             advance_player_timers(p, 8)
@@ -63,7 +63,7 @@ class MikoTests(unittest.TestCase):
           self.assertEqual(p.miko_timers[p.miko_last_sub], 8)
 
   def test_healing_is_percent_of_current_max_and_stops_at_expiry(self):
-    p = player(['Power', 'Speed', '神子'])
+    p = player(['Power', 'Speed', 'Shrine Maiden'])
     p.hp = 40
     p.max_hp = 100
     p.miko_timers[2] = 1.5
@@ -72,15 +72,15 @@ class MikoTests(unittest.TestCase):
     self.assertEqual(p.miko_timers[2], 0)
 
   def test_guard_prevents_negative_attack_but_not_ball_base_damage(self):
-    attacker = player(['Power', 'Speed', '神子'])
-    defender = player(['Speed', 'Power', '神子'], 2)
+    attacker = player(['Power', 'Speed', 'Shrine Maiden'])
+    defender = player(['Speed', 'Power', 'Shrine Maiden'], 2)
     defender.miko_timers[1] = 15
     ball = game.Ball(None)
     ball._damage_castle(defender, attacker)
     self.assertEqual(defender.hp, game.MAX_HP - ball.base_damage)
 
   def test_server_snapshot_preserves_blessing_state(self):
-    p = player(['Power', 'Speed', '神子'])
+    p = player(['Power', 'Speed', 'Shrine Maiden'])
     p.miko_next, p.miko_timers = 1, [3.0, 5.0, 0.0]
     state = SnapshotManager.player_state(p, 1)
     self.assertEqual(state['miko_next'], 1)

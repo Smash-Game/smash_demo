@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import math
 
-from smash_demo.shared.rules import CHARACTERS, MAX_SP, MAX_STAMINA
+from smash_demo.shared.rules import CHARACTERS, MAX_SP
 from smash_demo.shared.simulation import determine_winner
 
 @dataclass
@@ -177,7 +177,7 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   if kind == "subs":
     # Leave room for both the Rainbless heal and its temporary shield.
     app.p1.hp = app.p1.max_hp - 50
-  elif character in ("Rainbless", "Drinker", "神子"):
+  elif character in ("Rainbless", "Drinker", "Shrine Maiden"):
     app.p1.hp = app.p1.max_hp - 30
   if character in ("Speed", "Giant", "Drinker"):
     app.p1.stamina = 25
@@ -279,7 +279,7 @@ def recover_practice_health(app, dt):
   for player in (app.p1, app.p2):
     if (player is app.p2 and kind == "goal") or (player is app.p1 and kind == "lose"):
       continue
-    if player is app.p1 and (kind in ("subs", "defend") or character in ("Rainbless", "神子") or (kind == "sub" and character == "Drinker")):
+    if player is app.p1 and (kind in ("subs", "defend") or character in ("Rainbless", "Shrine Maiden") or (kind == "sub" and character == "Drinker")):
       player.hp = max(1.0, player.hp)
     else:
       player.hp = min(player.max_hp, max(1.0, player.hp) + 18.0 * dt)
@@ -313,7 +313,7 @@ def observe_tutorial(app):
   elif kind == "break":
     if t.phase == 0 and p.is_broken:
       t.phase = 1
-    done = t.phase == 1 and not p.is_broken and p.stamina >= MAX_STAMINA
+    done = t.phase == 1 and not p.is_broken and p.stamina >= p.max_stamina
   elif kind == "sp":
     done = p.sp >= MAX_SP and ball.last_touch_pid == p.pid
   elif kind == "smash":
@@ -363,7 +363,7 @@ def observe_tutorial(app):
         t.absorbed = t.last_shield - p.shield_amount
     elif character in ("Giant", "Drinker"):
       done = p.stamina > t.last_stamina + (8 if character == "Giant" else 5) and p.slot_cooldowns[0] > 0
-    elif character == "神子":
+    elif character == "Shrine Maiden":
       done = any(timer > 0 for timer in p.miko_timers)
     elif character == "Speed":
       if t.phase == 0 and p.dash_timer > 0:

@@ -7,7 +7,6 @@ from smash_demo.shared.rules.player import (
     HIT_COOLDOWN,
     MAX_SMASH_STOCK,
     MAX_SP,
-    MAX_STAMINA,
     SP_READY_FLASH_DURATION,
     STAMINA_REGEN_RATIO_PER_SEC,
     STAMINA_COST_ON_HIT,
@@ -59,9 +58,9 @@ def advance_stamina(player, dt, forced_delay):
     player.break_timer -= dt
     if player.break_timer <= 0:
       player.break_timer = 0.0
-      player.stamina = MAX_STAMINA
+      player.stamina = player.max_stamina
       finish_drinker_break(player)
-  elif player.stamina < MAX_STAMINA:
+  elif player.stamina < player.max_stamina:
     player.stamina = min(
-        MAX_STAMINA, player.stamina + MAX_STAMINA * STAMINA_REGEN_RATIO_PER_SEC * regen_dt
+        player.max_stamina, player.stamina + player.max_stamina * STAMINA_REGEN_RATIO_PER_SEC * regen_dt
     )

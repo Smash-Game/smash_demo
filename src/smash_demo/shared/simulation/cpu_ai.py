@@ -10,9 +10,7 @@ from smash_demo.shared.rules.modes import (
 from smash_demo.shared.rules.player import (
     BASE_ATK,
     BASE_MAG,
-    MAX_HP,
     MAX_SP,
-    MAX_STAMINA,
     PLAYER_CASTLE_CORE_GAP,
 )
 from smash_demo.shared.rules.skills import (
@@ -63,7 +61,7 @@ def compute_cpu_move(player, ball) -> tuple[float, float]:
 
 def formation_score(player, ball) -> float:
   geom = player.geometry
-  stamina = player.stamina / MAX_STAMINA
+  stamina = player.stamina / player.max_stamina
   score = stamina * 1.5 - (3.0 if player.is_broken else 0.0)
   score += 0.25 if player.sp >= MAX_SP else 0.0
   score += (
@@ -85,12 +83,12 @@ def formation_score(player, ball) -> float:
           else 0.3
       )
       score += preferences.get(skill, 0) * readiness * (1.0 if index == 2 else 0.4)
-    if player.hp < MAX_HP * 0.5 and "Rainbless" in player.fixed_team:
+    if player.hp < player.max_hp * 0.5 and "Rainbless" in player.fixed_team:
       score -= 0.15
   own_front = player.x if player.side == 1 else geom.width - player.x
   score += (own_front - geom.field_left) / (geom.center_x - geom.field_left) * 0.3
   score -= abs(player.y - ball.y) / geom.field_height * 0.2
-  if player.hp < MAX_HP * 0.3:
+  if player.hp < player.max_hp * 0.3:
     score -= 0.1 * (1.0 - stamina)
   return score
 
@@ -120,7 +118,7 @@ def update_doubles_formation(player, dt: float, ball) -> None:
     )
     if teammate_depth > half_width * 0.6:
       player.formation_front = False
-    elif teammate_depth < half_width * 0.3 and player.stamina > MAX_STAMINA * 0.3:
+    elif teammate_depth < half_width * 0.3 and player.stamina > player.max_stamina * 0.3:
       player.formation_front = True
 
 
@@ -178,7 +176,7 @@ def compute_doubles_cpu_move(player, ball) -> tuple[float, float]:
 
 def conserve_stamina(player, ball, dx, dy):
   """Bias CPU movement away from an incoming Ball at low stamina."""
-  if player.cpu_level < 3 or player.stamina >= MAX_STAMINA * 0.5:
+  if player.cpu_level < 3 or player.stamina >= player.max_stamina * 0.5:
     return dx, dy
   moving_away = ball.vx > 0 if player.side == 1 else ball.vx < 0
   if not moving_away:
@@ -241,7 +239,7 @@ def update_cpu_skills(player, dt: float, ball) -> None:
         return
     return
 
-  if player.hp <= MAX_HP - HEAL_AMOUNT:
+  if player.hp <= player.max_hp - HEAL_AMOUNT:
     for i, sk in enumerate(player.slots):
       if sk == "heal":
         player.use_skill(i, ball)
@@ -251,9 +249,9 @@ def update_cpu_skills(player, dt: float, ball) -> None:
   valid_indices = [
       i
       for i, sk in enumerate(player.slots[:3])
-      if (sk == "heal" and player.hp <= MAX_HP - HEAL_AMOUNT)
+      if (sk == "heal" and player.hp <= player.max_hp - HEAL_AMOUNT)
       or (sk == "power" and distance < 190 and player.power_timer <= 0)
-      or (sk == "speed" and player.stamina < MAX_STAMINA * 0.55)
+      or (sk == "speed" and player.stamina < player.max_stamina * 0.55)
   ]
   if valid_indices:
     player.use_skill(random.choice(valid_indices), ball)
@@ -274,16 +272,16 @@ class CpuSkillContext:
 
 def _score_rainbless(ctx: CpuSkillContext) -> float | None:
   p = ctx.player
-  if p.hp > MAX_HP - (BASIC_HEAL_AMOUNT if ctx.index < 2 else 25):
+  if p.hp > p.max_hp - (BASIC_HEAL_AMOUNT if ctx.index < 2 else 25):
     return None
   if ctx.index == 2 and p.heal_timer > 0:
     return None
-  return 5.0 + ctx.hp_missing / MAX_HP * 5.0 + (0.5 if ctx.index == 2 else 0.0)
+  return 5.0 + ctx.hp_missing / max(1, p.max_hp) * 5.0 + (0.5 if ctx.index == 2 else 0.0)
 
 
 def _score_giant(ctx: CpuSkillContext) -> float | None:
   p = ctx.player
-  if ctx.index < 2 and p.stamina < MAX_STAMINA * 0.55:
+  if ctx.index < 2 and p.stamina < p.max_stamina * 0.55:
     return 6.0 + (1.0 - ctx.stamina_ratio) * 4.0
   if ctx.index == 2 and ctx.threat:
     return 7.5 if ctx.danger else 4.0
@@ -405,7 +403,7 @@ def _score_drinker(ctx: CpuSkillContext) -> float | None:
       return 7.0 if defense else 5.0
     if ctx.threat or ctx.hp_missing >= 12:
       return 5.0 + (2.0 if ctx.danger else 0.0)
-  elif ctx.hp_missing >= 6 or player.stamina < MAX_STAMINA * 0.5:
+  elif ctx.hp_missing >= 6 or player.stamina < player.max_stamina * 0.5:
     return 5.5
   return None
 
@@ -426,7 +424,7 @@ _CPU_SKILL_SCORERS = {
     "Haste": _score_haste,
     "Booom": _score_booom,
     "Drinker": _score_drinker,
-    "神子": _score_miko,
+    "Shrine Maiden": _score_miko,
 }
 
 
@@ -443,8 +441,8 @@ def update_doubles_cpu_skills(player, dt: float, ball) -> None:
   distance = math.hypot(ball.x - player.x, ball.y - player.y)
   threat = distance < 190 * player.scale
   choices = []
-  hp_missing = MAX_HP - player.hp
-  stamina_ratio = player.stamina / MAX_STAMINA
+  hp_missing = player.max_hp - player.hp
+  stamina_ratio = player.stamina / player.max_stamina
   enemy_deep = player.cpu_level >= 3 and (
       ball.x >= (geom.right_move_limit + geom.field_right) / 2
       if player.side == 1

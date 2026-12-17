@@ -1,7 +1,7 @@
 """Drinkerの酒瓶、酔い、シールド、千鳥足。"""
 import math
 
-from smash_demo.shared.rules.player import BREAK_DURATION, MAX_STAMINA
+from smash_demo.shared.rules.player import BREAK_DURATION
 from smash_demo.shared.rules.skills import (
     DRINKER_ALCOHOL_DECAY, DRINKER_ALCOHOL_MAX, DRINKER_ALCOHOL_PER_BOTTLE,
     DRINKER_BOTTLE_INTERVAL, DRINKER_DAMAGE_PER_SECOND, DRINKER_DAMAGE_THRESHOLD,
@@ -14,7 +14,7 @@ from smash_demo.shared.rules.skills import (
 
 def apply_drinker_skill(player, special, _ball):
   if not special:
-    player.stamina = min(MAX_STAMINA, player.stamina + DRINKER_WATER_STAMINA)
+    player.stamina = min(player.max_stamina, player.stamina + DRINKER_WATER_STAMINA)
     player.restore_hp(DRINKER_WATER_HEAL)
     return True, None
   if player.drinker_bottles <= 0:

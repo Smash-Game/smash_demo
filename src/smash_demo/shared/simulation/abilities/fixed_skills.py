@@ -19,7 +19,7 @@ _FIXED_SKILL_EFFECTS = {
     "Haste": apply_haste_skill,
     "Booom": apply_booom_skill,
     "Drinker": apply_drinker_skill,
-    "神子": apply_miko_skill,
+    "Shrine Maiden": apply_miko_skill,
 }
 
 

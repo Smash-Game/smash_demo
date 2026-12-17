@@ -5,7 +5,7 @@ from typing import Any, Mapping
 
 from smash_demo.shared.rules.characters import CHARACTERS
 
-PROTOCOL_VERSION = 0x0500
+PROTOCOL_VERSION = 0x0700
 PROTOCOL_MAJOR = PROTOCOL_VERSION >> 8
 MAX_DATAGRAM_SIZE = 1200
 UINT32_MAX = (1 << 32) - 1
@@ -118,5 +118,5 @@ PLAYER_TIMERS = frozenset((
 ))
 BALL_NONNEGATIVE_FIELDS = frozenset((
     "elapsed", "spin_elapsed", "speed_hit_credit",
-    "smash_mag_bonus", "haste_boost", "haste_distance",
+    "haste_boost", "haste_distance",
 ))

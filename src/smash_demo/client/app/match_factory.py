@@ -89,6 +89,11 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
         double_players[3],
         double_players[2],
     )
+    for first, second in ((double_players[0], double_players[1]),
+                          (double_players[2], double_players[3])):
+      maximum = first.initial_max_hp + second.initial_max_hp
+      first.initial_max_hp = second.initial_max_hp = maximum
+      first.max_hp = first.hp = maximum
     app_state.p1, app_state.p2 = double_players[0], double_players[2]
     app_state.extra_players = [double_players[1], double_players[3]]
     diameter = max(2, round(BALL_RADIUS * 2 * DOUBLES_SCALE))

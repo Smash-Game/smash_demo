@@ -98,6 +98,15 @@ def sample_snapshot():
 
 
 class ProtocolTests(unittest.TestCase):
+  def test_miko_character_id_and_previous_protocol_version(self):
+    message = sample_snapshot()
+    message.payload['players'][0]['fixed_team'] = ['Power', 'Speed', 'Shrine Maiden']
+    message.payload['players'][0]['slots'] = ['Power', 'Speed', 'Shrine Maiden', 'Smash Ball']
+    decoded = decode_message(encode_message(message))
+    self.assertEqual(decoded.payload['players'][0]['fixed_team'][2], 'Shrine Maiden')
+    with self.assertRaises(ProtocolError):
+      encode_message(replace(message, protocol_version=0x0500))
+
   def test_haste_smash_seal_round_trip_and_type_validation(self):
     message = sample_snapshot()
     state = message.payload["players"][0]

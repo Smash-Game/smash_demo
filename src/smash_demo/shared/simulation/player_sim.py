@@ -3,7 +3,6 @@ import random
 
 from smash_demo.shared.rules.player import (
     MAX_HP,
-    MAX_STAMINA,
     PLAYER_BASE_SPEED,
     PLAYER_CORE_RADIUS,
     PLAYER_RADIUS,
@@ -84,6 +83,10 @@ class Player:
     self.img = img
     self.is_cpu = is_cpu
     self.fixed_team = tuple(fixed_team) if fixed_team else None
+    self.base_speed = player_stats.base_stats(self).speed * scale
+    self.initial_max_hp = player_stats.base_stats(self).max_hp
+    if health_limit is None:
+      self.health_limit[0] = self.initial_max_hp
     self.slot_cooldowns = [0.0, 0.0, 0.0]
     self.basic_uses = [BASIC_SKILL_USES, BASIC_SKILL_USES]
     self.move_input = (0.0, 0.0)
@@ -95,7 +98,7 @@ class Player:
     self.haste_slash = None
     self.haste_smash_sealed = False
     self.haste_warp_trail = None
-    self.miko_next = random.randrange(3) if self.fixed_team and self.fixed_team[2] == '神子' else 0
+    self.miko_next = random.randrange(3) if self.fixed_team and self.fixed_team[2] == 'Shrine Maiden' else 0
     self.miko_last_sub = None
     self.miko_timers = [0.0, 0.0, 0.0]
     self.heal_timer = 0.0
@@ -112,8 +115,9 @@ class Player:
     self.drinker_charge = 0.0
     self.drinker_phase = 0.0
 
-    self.hp = MAX_HP
-    self.stamina = MAX_STAMINA
+    if health is None:
+      self.hp = self.initial_max_hp
+    self.stamina = self.max_stamina
     self.stamina_regen_delay = 0.0
     self.break_timer = 0.0
     self.hit_cooldown_timer = 0.0
@@ -137,6 +141,10 @@ class Player:
     self.cpu_move = (0.0, 0.0)
 
   @property
+  def max_stamina(self):
+    return player_stats.base_stats(self).max_stamina
+
+  @property
   def hp(self):
     return self.health[0]
 
@@ -150,7 +158,7 @@ class Player:
 
   @max_hp.setter
   def max_hp(self, value):
-    self.health_limit[0] = max(0.0, min(MAX_HP, value))
+    self.health_limit[0] = max(0.0, min(self.initial_max_hp, value))
 
   def apply_corrosion(self, amount, flash=False):
     return player_health.apply_corrosion(self, amount, flash)

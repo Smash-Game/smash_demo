@@ -56,7 +56,7 @@ def draw_miko_blessings(pg, screen, player, position, elapsed):
     if remaining <= 0 or index >= 3:
       continue
     color = ((255, 203, 105), (135, 208, 255), (255, 177, 211))[index]
-    fade = visual_effect_fade(remaining, '神子') * (0.55 if index == 1 else 0.8)
+    fade = visual_effect_fade(remaining, 'Shrine Maiden') * (0.55 if index == 1 else 0.8)
     scale = player.scale
     margin = round(player.radius + 78 * scale)
     layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)

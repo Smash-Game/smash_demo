@@ -33,6 +33,10 @@ class SmashEffectTests(unittest.TestCase):
     for skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
       with self.subTest(skill=skill):
         motif = _skill_motif(pygame, skill)
+        pixels = [motif.get_at((x, y)) for y in range(64) for x in range(64)
+                  if motif.get_at((x, y)).a > 0]
+        self.assertTrue(pixels)
+        self.assertTrue(all(pixel.r == pixel.g == pixel.b for pixel in pixels))
         for point in ((7, 7), (56, 7), (7, 56), (56, 56)):
           self.assertEqual(motif.get_at(point).a, 0)
         screen = pygame.Surface((180, 140), pygame.SRCALPHA)
@@ -46,9 +50,9 @@ class SmashEffectTests(unittest.TestCase):
     import pygame
     pygame.font.init()
     player = SimpleNamespace(miko_timers=[0, 0, 0], miko_next=1, radius=26, scale=1)
-    self.assertEqual(_slot_skill_label(player, 2, '神子', 0, False, use_jp=False), 'Shrine Maiden')
-    self.assertEqual(_slot_skill_label(player, 2, '神子', 0, False, use_jp=True), 'Shrine Maiden')
-    self.assertEqual(_slot_skill_label(player, 0, '神子', 0, False), 'Shrine Maiden')
+    self.assertEqual(_slot_skill_label(player, 2, 'Shrine Maiden', 0, False, use_jp=False), 'Shrine Maiden')
+    self.assertEqual(_slot_skill_label(player, 2, 'Shrine Maiden', 0, False, use_jp=True), 'Shrine Maiden')
+    self.assertEqual(_slot_skill_label(player, 0, 'Shrine Maiden', 0, False), 'Shrine Maiden')
     surfaces = []
     for index in range(3):
       player.miko_timers = [8 if n == index else 0 for n in range(3)]

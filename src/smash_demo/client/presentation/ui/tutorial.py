@@ -18,7 +18,7 @@ DESCRIPTIONS = {
     "Haste": ("裂け目を設置し、再発動で帰還・斬撃", "スマッシュダメージを強化"),
     "Booom": ("ボールに爆弾を付け、再発動で起爆", "相手のST回復待ちを延長"),
     "Drinker": ("酒を飲み、シールドを獲得", "水を飲み、HPとSTを回復"),
-    "神子": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
+    "Shrine Maiden": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
 }
 DESCRIPTIONS_EN = {
     "Power": ("Boost attack and enemy stamina drain", "Temporarily boost attack"),
@@ -28,7 +28,7 @@ DESCRIPTIONS_EN = {
     "Haste": ("Place a rift; activate again to return and slash", "Boost smash damage"),
     "Booom": ("Attach a bomb; activate again to detonate", "Delay enemy stamina recovery"),
     "Drinker": ("Drink alcohol and gain a shield", "Drink water to restore HP and stamina"),
-    "神子": ("Use the shown blessing for 15 seconds", "Gain a random blessing for 8 seconds"),
+    "Shrine Maiden": ("Use the shown blessing for 15 seconds", "Gain a random blessing for 8 seconds"),
 }
 
 INTRO_JP = {
@@ -57,8 +57,8 @@ INTRO_JP = {
     ("sub", "Booom"): ("サブは相手のスタミナ回復までの待ち時間を延ばす。", "発動して相手への効果を確認しよう。"),
     ("main", "Drinker"): ("飲酒でシールドを得るが、酔いすぎには注意。", "酒を飲んでシールドをまとい、ボールを返そう。"),
     ("sub", "Drinker"): ("水を飲むとHPとスタミナを回復する。", "減ったスタミナを水で回復しよう。"),
-    ("main", "神子"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
-    ("sub", "神子"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
+    ("main", "Shrine Maiden"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
+    ("sub", "Shrine Maiden"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
 }
 
 BASIC_INSIGHTS = {
@@ -189,8 +189,8 @@ COMPARISON_NOTES = {
     ("sub", "Booom"): ("4秒間、相手のST回復待ちを2.5倍にする。",),
     ("main", "Drinker"): ("飲酒でシールドと攻撃力を得る。70超で継続ダメージ。", "100に達するとBreakする。"),
     ("sub", "Drinker"): ("水でHP+6・ST+10。自然回復との違いを比べる。",),
-    ("main", "神子"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
-    ("sub", "神子"): ("発動時に加護を抽選し、8秒間効果を得る。",),
+    ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
+    ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
 }
 
 

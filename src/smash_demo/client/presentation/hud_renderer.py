@@ -35,10 +35,8 @@ from smash_demo.shared.rules import (
     DRINKER_DAMAGE_THRESHOLD,
     DRINKER_MAX_BOTTLES,
     FIXED_COOLDOWNS,
-    MAX_HP,
     MAX_SMASH_STOCK,
     MAX_SP,
-    MAX_STAMINA,
     MIKO_MAIN_DURATION,
     GIANT_MAIN_COOLDOWN,
     SKILL_COOLDOWN,
@@ -105,21 +103,21 @@ def draw_health_bar(screen, player, x, y, width, height, pygame_mod=None):
     import pygame as pygame_mod
   hp = max(0.0, min(player.max_hp, player.hp))
   total = min(player.max_hp, hp + player.shield_amount)
-  hp_width = round(width * hp / MAX_HP)
-  total_width = round(width * total / MAX_HP)
-  cap_width = round(width * player.max_hp / MAX_HP)
+  hp_width = round(width * hp / player.initial_max_hp)
+  total_width = round(width * total / player.initial_max_hp)
+  cap_width = round(width * player.max_hp / player.initial_max_hp)
   pygame_mod.draw.rect(screen, DARK_GRAY, (x, y, width, height))
   if cap_width < width:
     pygame_mod.draw.rect(
         screen, (155, 35, 48), (x + cap_width, y, width - cap_width, height)
     )
   pygame_mod.draw.rect(
-      screen, (30, 215, 105) if hp / MAX_HP > 0.3 else (240, 55, 65), (x, y, hp_width, height)
+      screen, (30, 215, 105) if hp / player.initial_max_hp > 0.3 else (240, 55, 65), (x, y, hp_width, height)
   )
   if hp_width > 0:
-    pygame_mod.draw.rect(screen, (185, 245, 215) if hp / MAX_HP > 0.3 else (255, 175, 175),
+    pygame_mod.draw.rect(screen, (185, 245, 215) if hp / player.initial_max_hp > 0.3 else (255, 175, 175),
                          (x, y, hp_width, 2))
-    pygame_mod.draw.rect(screen, (20, 85, 75) if hp / MAX_HP > 0.3 else (95, 30, 42),
+    pygame_mod.draw.rect(screen, (20, 85, 75) if hp / player.initial_max_hp > 0.3 else (95, 30, 42),
                          (x, y + height - 3, hp_width, 3))
   if total_width > hp_width:
     pygame_mod.draw.rect(
@@ -275,14 +273,14 @@ def draw_damage_popups(
 
 
 def draw_doubles_stamina(pygame_mod, screen, player, geom) -> None:
-  if player.stamina >= MAX_STAMINA:
+  if player.stamina >= player.max_stamina:
     return
   width, height = 6, 38
   x = max(0, min(geom.width - width, round(player.x + player.radius + 5)))
   y = max(geom.field_top + 2, round(player.y - player.radius - 5))
   rect = pygame_mod.Rect(x, y, width, height)
   pygame_mod.draw.rect(screen, BLACK, rect, border_radius=2)
-  fill = max(0, min(height - 2, round((height - 2) * player.stamina / MAX_STAMINA)))
+  fill = max(0, min(height - 2, round((height - 2) * player.stamina / player.max_stamina)))
   pygame_mod.draw.rect(
       screen,
       RED if player.is_broken else CYAN,
@@ -465,7 +463,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
     screen.blit(speed, (bx, 72))
     return
 
-  st_ratio = p.stamina / MAX_STAMINA
+  st_ratio = p.stamina / p.max_stamina
   pygame_mod.draw.rect(screen, DARK_GRAY, (bx, 46, bar_w, 16))
   pygame_mod.draw.rect(
       screen,
@@ -478,7 +476,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   if stamina_effect:
     _draw_gauge_glint(pygame_mod, screen, (bx, 46, bar_w, 16), stamina_effect, now)
   _draw_readable_gauge_text(screen, assets.font_s,
-                            f"ST: {int(p.stamina)}/{int(MAX_STAMINA)}", (bx, 45))
+                            f"ST: {int(p.stamina)}/{int(p.max_stamina)}", (bx, 45))
 
   stock_limit = (
       app_state.online_stock_limit
@@ -551,7 +549,7 @@ def _haste_second_stage(player, slot_idx, skill, cooldown):
 
 
 def _slot_motif(player, slot_idx, skill, cooldown):
-  if skill == '神子' and slot_idx == 2:
+  if skill == 'Shrine Maiden' and slot_idx == 2:
     return ('MikoPower', 'MikoGuard', 'MikoHeal')[player.miko_next]
   return "HasteSlash" if _haste_second_stage(player, slot_idx, skill, cooldown) else skill
 
@@ -599,7 +597,7 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
     return "OUT", 0.0
   if cooldown > 0:
     duration = FIXED_COOLDOWNS[index] if getattr(player, 'fixed_team', None) and index < 3 else SKILL_COOLDOWN
-    if getattr(player, 'fixed_team', None) and index == 2 and skill == '神子':
+    if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Shrine Maiden':
       duration = MIKO_MAIN_DURATION
     if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Giant':
       duration = GIANT_MAIN_COOLDOWN
@@ -776,7 +774,7 @@ def _skill_motif(pygame_mod, skill):
       draw.circle(layer, soft, pos, 4, 3)
   elif skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
     index = ('MikoPower', 'MikoGuard', 'MikoHeal').index(skill)
-    color = ((255, 215, 145), (180, 225, 255), (175, 255, 190))[index]
+    color = (245, 245, 245)
     if not pygame_mod.font.get_init():
       pygame_mod.font.init()
     path = next((path for name in ('HGS行書体', 'HG行書体', 'uddigikyokashon', 'yumincho', 'msmincho', 'notoserifjp', 'meiryo')
@@ -790,7 +788,7 @@ def _skill_motif(pygame_mod, skill):
     glyph = pygame_mod.transform.smoothscale(glyph, (max(1, round(glyph.get_width() * ratio)),
                                                        max(1, round(glyph.get_height() * ratio))))
     layer.blit(glyph, glyph.get_rect(center=(32, 32)))
-  elif skill == '神子':
+  elif skill == 'Shrine Maiden':
     draw.circle(layer, soft, (32, 32), 23, 4)
     draw.polygon(layer, ink, [(32, 7), (37, 25), (55, 32), (37, 38),
                               (32, 57), (27, 38), (9, 32), (27, 25)], 4)
@@ -826,6 +824,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   slash = skill == 'HasteSlash'
   blast = skill == 'Booom'
   beer = skill == 'Drinker'
+  blessing = skill in ('MikoPower', 'MikoGuard', 'MikoHeal')
+  leak_scale = 0.8 if blessing else 1.0
   blast_level = (max(0.0, min(1.0, (stacks - 1) / max(1, BOOOM_MAX_STACKS - 1)))
                  if blast and stacks is not None else 0.5)
   glow = ((245, 45, 15) if fire else (35, 150, 225) if water and skill == 'Rainbless' else (35, 210, 165) if water else
@@ -834,8 +834,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   hot = ((255, 110, 30) if fire else (255, 155, 30) if blast else
          (85, 200, 255) if water and skill == 'Rainbless' else (75, 245, 190) if water else (95, 250, 155) if wind else
          (250, 195, 65) if beer else tuple(min(255, round(c * 0.9 + 20)) for c in color))
-  if skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
-    glow, hot = (225, 230, 235), (255, 255, 255)
+  if blessing:
+    glow, hot = (230, 230, 230), (255, 255, 255)
   for index, (sx, sy) in enumerate(_motif_line_points(pygame_mod, skill)):
     if skill == 'MikoHeal' and index % 3:
       continue
@@ -845,41 +845,43 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
              + index * 0.371) % 1.0
     wave = math.sin(elapsed * 3 + index * 1.7)
     base_glow = (0.65 + 0.35 * blast_level) if blast else 1.0
-    pygame_mod.draw.circle(haze, (*glow, round(75 * intensity * base_glow)), (px, py), max(3, size // 12))
+    haze_radius = max(2, round(size / 12 * leak_scale)) if blessing else max(3, size // 12)
+    pygame_mod.draw.circle(haze, (*glow, round(75 * intensity * base_glow)), (px, py), haze_radius)
     if fire:
-      length = size * (0.12 + 0.22 * phase)
-      tip = (round(px + wave * size * 0.08), round(py - length))
+      length = size * (0.12 + 0.22 * phase) * leak_scale
+      tip = (round(px + wave * size * 0.08 * leak_scale), round(py - length))
       pygame_mod.draw.line(haze, (*glow, round(120 * intensity * (1 - phase * 0.35))), (px, py), tip, max(3, size // 10))
       pygame_mod.draw.line(sparks, (*hot, round(150 * intensity * (1 - phase))), (px, py), tip, max(1, size // 32))
       if index % 7 == 0:
-        tongue = max(2, round(size * 0.065 * (1 - phase * 0.5)))
+        tongue = max(2, round(size * 0.065 * (1 - phase * 0.5) * leak_scale))
         flame_color = glow if skill == 'MikoPower' else (255, 75, 20)
         ember_color = hot if skill == 'MikoPower' else (255, 155, 45)
         pygame_mod.draw.polygon(accents, (*flame_color, round(160 * intensity * (1 - phase * 0.4))),
                                 [(px - tongue, py), tip, (px + tongue, py)])
-        ember_y = round(py - length - phase * size * 0.12)
+        ember_y = round(py - length - phase * size * 0.12 * leak_scale)
         pygame_mod.draw.circle(sparks, (*ember_color, round(180 * intensity * (1 - phase))),
                                (tip[0], ember_y), max(1, size // 48))
     elif water:
-      points = [(round(px + step * size * 0.025),
-                 round(py + math.sin(elapsed * 3 + index + step * 0.8) * size * 0.045))
+      points = [(round(px + step * size * 0.025 * leak_scale),
+                 round(py + math.sin(elapsed * 3 + index + step * 0.8) * size * 0.045 * leak_scale))
                 for step in range(-3, 4)]
       pygame_mod.draw.lines(sparks, (*hot, round(150 * intensity)), False, points, max(1, size // 30))
-      pygame_mod.draw.circle(haze, (*glow, round(90 * intensity)), (round(px + wave * size * 0.09), py), max(2, size // 20), 1)
+      ring_radius = max(2, round(size / 20 * leak_scale)) if blessing else max(2, size // 20)
+      pygame_mod.draw.circle(haze, (*glow, round(90 * intensity)), (round(px + wave * size * 0.09 * leak_scale), py), ring_radius, 1)
       if index % 10 == 0:
-        cross_y = round(py - phase * size * 0.14)
+        cross_y = round(py - phase * size * 0.14 * leak_scale)
         arm = max(2, size // 20)
         cross = (*hot, round(150 * intensity * (1 - phase)))
         pygame_mod.draw.line(sparks, cross, (px - arm, cross_y), (px + arm, cross_y), 1)
         pygame_mod.draw.line(sparks, cross, (px, cross_y - arm), (px, cross_y + arm), 1)
       if index % 8 == 0:
-        rise = round(phase * size * 0.20)
-        bubble_center = (round(px + wave * size * 0.06), py - rise)
+        rise = round(phase * size * 0.20 * leak_scale)
+        bubble_center = (round(px + wave * size * 0.06 * leak_scale), py - rise)
         pygame_mod.draw.circle(accents, (*hot, round(135 * intensity * (1 - phase))),
                                bubble_center, max(2, size // 20), 1)
     elif guard:
-      length = size * (0.06 + 0.16 * phase)
-      tip = (round(px + wave * size * 0.04), round(py - length))
+      length = size * (0.06 + 0.16 * phase) * leak_scale
+      tip = (round(px + wave * size * 0.04 * leak_scale), round(py - length))
       pygame_mod.draw.line(haze, (*glow, round(110 * intensity * (1 - phase))), (px, py), tip, max(2, size // 12))
       pygame_mod.draw.line(sparks, (*hot, round(180 * intensity * (1 - phase))), (px, py), tip, max(1, size // 32))
       if index % 5 == 0:
@@ -986,7 +988,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   origin = (center[0] - size // 2 - margin, center[1] - size // 2 - margin)
   if main_effect if main_effect is not None else intensity >= 1.0:
     # Main skills cast a wider, softer bloom from the actual animated strokes.
-    reduced = pygame_mod.transform.smoothscale(haze, (max(1, dim // 6), max(1, dim // 6)))
+    divisor = 5 if blessing else 6
+    reduced = pygame_mod.transform.smoothscale(haze, (max(1, dim // divisor), max(1, dim // divisor)))
     bloom = pygame_mod.transform.smoothscale(reduced, (dim, dim))
     screen.blit(bloom, origin)
   screen.blit(haze, origin)

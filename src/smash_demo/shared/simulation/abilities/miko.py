@@ -1,4 +1,4 @@
-"""神子の加護の抽選、発動、回復と期限管理。"""
+"""Mikoの加護の抽選、発動、回復と期限管理。"""
 import random
 
 from smash_demo.shared.rules.skills import (

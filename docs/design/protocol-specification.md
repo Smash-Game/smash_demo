@@ -61,7 +61,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`5.0`（`0x0500`）。検証時はmajorを照合する。v5は神子の次の加護と効果時間をPlayer配列に追加するため、v4とは互換性がない。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`7.0`（`0x0700`）。検証時はmajorを照合する。v7は基本MAG未満のスマッシュを表現するため負の `smash_mag_bonus` を許可し、v6とは互換性がない。v6ではキャラクターIDを `Shrine Maiden` に変更した。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -254,7 +254,7 @@ Player状態フィールド（wire上の配列順序は固定。末尾の拡張�
 | `side` | enum | left/right |
 | `x`, `y`, `vx`, `vy` | float32 | 有限値。速度はゲーム単位/秒 |
 | `hp` | float32 | 0～最大HP。継続回復で小数値を保持 |
-| `max_hp` | float32 | 0～120。腐食で減少した回復上限 |
+| `max_hp` | float32 | 0～メインキャラクターの基本最大HP。腐食で減少した回復上限。サーバーとクライアントは同じキャラクター定義を使用する |
 | `corrosion_flash` | float32 | 0以上。腐食警告表示の残り時間 |
 | `shields` | array of `{amount: float32, remaining: float32}` | amountは非負、remainingは正 |
 | `stamina` | float32 | 0～最大値 |
@@ -281,7 +281,7 @@ Player状態フィールド（wire上の配列順序は固定。末尾の拡張�
 | `drinker_charge` | float32 | 次の酒瓶までの補充経過秒数、0〜8 |
 | `drinker_phase` | float32 | 千鳥足の位相、0〜6.29 |
 | `haste_smash_sealed` | bool | Hasteの斬撃によるスマッシュ封印が継続中か |
-| `miko_next` | uint8 | 神子の次の加護。0:力、1:守、2:癒 |
+| `miko_next` | uint8 | Shrine Maidenの次の加護。0:力、1:守、2:癒 |
 | `miko_timers` | float32[3] | 力・守・癒の残り秒数。各0〜15 |
 
 Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`はnull可）:
@@ -295,7 +295,7 @@ Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`�
 | `last_touch_pid` | uint8 or null | player ID 1/2 |
 | `curve_rate`, `spin_elapsed` | float32 | 有限値、spin_elapsedは0以上 |
 | `speed_hit_credit` | float32 | 0以上 |
-| `smash_mag_bonus` | float32 | 発動時の基本MAGを除く追加MAG、0以上 |
+| `smash_mag_bonus` | float32 | 発動時のMAGから共通基準MAG 10を引いた値。-10以上 |
 | `haste_boost`, `haste_distance` | float32 | 0以上 |
 | `zone_hold_time` | float32[2] | 各側の自陣保持時間 |
 | `damage_popups` | float32[4][] | 最大4件。x/y/実ダメージ/経過時間。表示専用 |

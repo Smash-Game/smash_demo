@@ -1,6 +1,8 @@
 """受信／送信メッセージの共通ヘッダー・各ペイロード・型・範囲の検証ロジック。"""
 import math
 from typing import Any, Mapping
+from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
+from smash_demo.shared.rules.player import BASE_MAG
 from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES
 
 from smash_demo.shared.protocol.types import (
@@ -127,8 +129,8 @@ def _validate_player_state(value: Any) -> None:
   _nonnegative_number(player["corrosion_flash"], "player.corrosion_flash")
   for field in PLAYER_TIMERS:
     _nonnegative_number(player[field], f"player.{field}")
-  if player["hp"] > player["max_hp"] or player["max_hp"] > 120:
-    raise ProtocolError("player.hp must not exceed 120")
+  if player["hp"] > player["max_hp"]:
+    raise ProtocolError("player.hp must not exceed player.max_hp")
   if type(player["attack_growth"]) is not int or not 0 <= player["attack_growth"] <= 0xFFFF:
     raise ProtocolError("player.attack_growth must be a uint16")
   for field, length in (
@@ -148,6 +150,10 @@ def _validate_player_state(value: Any) -> None:
     raise ProtocolError("player.deck must contain strings")
   if player["fixed_team"] is not None:
     _validate_team(player["fixed_team"], "player.fixed_team")
+  team = player["fixed_team"]
+  max_hp = CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp
+  if player["max_hp"] > max_hp:
+    raise ProtocolError("player.max_hp must not exceed the character's maximum HP")
   for index, val in enumerate(player["slot_cooldowns"]):
     _nonnegative_number(val, f"player.slot_cooldowns[{index}]")
   for index, val in enumerate(player["dash_direction"]):
@@ -194,6 +200,9 @@ def _validate_ball_state(value: Any) -> None:
     _finite_number(ball[field], f"ball.{field}")
   for field in BALL_NONNEGATIVE_FIELDS:
     _nonnegative_number(ball[field], f"ball.{field}")
+  _finite_number(ball["smash_mag_bonus"], "ball.smash_mag_bonus")
+  if ball["smash_mag_bonus"] < -BASE_MAG:
+    raise ProtocolError("ball.smash_mag_bonus cannot represent negative MAG")
   _validate_number_array(ball["zone_hold_time"], 2, "ball.zone_hold_time")
   popups = ball["damage_popups"]
   if not isinstance(popups, (list, tuple)) or len(popups) > 4:

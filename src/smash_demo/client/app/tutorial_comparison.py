@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 import math
 
-from smash_demo.shared.rules import MAX_SP, MAX_STAMINA
+from smash_demo.shared.rules import MAX_SP
 
 
 @dataclass
@@ -135,7 +135,7 @@ def advance_comparison(app, dt):
     if c.character == "Power" and c.kind == "main" and c.phase == 1:
       if ball.hit_count > c.last_hit_count and ball.last_touch_pid == opponent.pid:
         if enhanced_ready:
-          metrics = [*c.castle_metrics, ("相手のST消費", MAX_STAMINA - opponent.stamina)]
+          metrics = [*c.castle_metrics, ("相手のST消費", opponent.max_stamina - opponent.stamina)]
         else:
           t.mode = "comparison_failed"
     elif ball.last_touch_pid == p.pid and opponent.hp < c.initial_enemy_hp:
@@ -151,7 +151,7 @@ def advance_comparison(app, dt):
           app.ball.x, app.ball.y = app.geometry.center_x, app.geometry.center_y_int
           app.ball.vx, app.ball.vy = app.ball.normal_speed, 0.0
           opponent.x, opponent.y = app.geometry.field_right - 140, app.geometry.center_y_int
-          opponent.hp, opponent.stamina = opponent.max_hp, MAX_STAMINA
+          opponent.hp, opponent.stamina = opponent.max_hp, opponent.max_stamina
           opponent.stamina_regen_delay = 0.0
           p.power_timer, p.slot_cooldowns[2] = 0.0, 0.0
           t.solo, c.phase, c.used, c.last_hit_count = False, 1, False, 0
@@ -218,7 +218,7 @@ def advance_comparison(app, dt):
   elif enhanced_ready:
     c.elapsed += dt
     if c.elapsed >= 2.0:
-      if c.character == "神子":
+      if c.character == "Shrine Maiden":
         metrics = [("攻撃力", p.current_atk), ("防御力", p.current_def), ("HP", p.hp)]
       elif c.character == "Giant":
         metrics = [("2秒後のST", p.stamina)]

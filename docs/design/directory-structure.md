@@ -141,7 +141,7 @@
 | `shared/rules/constants.py` | 分割後の定義を再公開する互換ファサード | 新規コードは `field.py`、`player.py`、`ball.py`、`skills.py`、`modes.py` から所有する定義を直接importする |
 | `shared/rules/field.py`、`player.py`、`ball.py` | フィールド、Player、Ballの基礎値と物理値 | 所有責務ごとの定義モジュールとして使用する |
 | `shared/rules/skills.py`、`modes.py` | スキル定義とモード固有値 | キャラクター・モード追加時は、既存定義の再利用可否を確認して追加する |
-| `shared/rules/characters.py` | キャラクターIDとチーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
+| `shared/rules/characters.py` | キャラクターID、個別の基本戦闘ステータス、チーム編成検証。既存互換のためクールダウン・カード一覧も再公開 | 固定クールダウンとカード種類の定義元は `skills.py` とする |
 | `shared/simulation/player_sim.py`、`player_control.py`、`player_movement.py`、`player_timers.py`、`player_stamina.py`、`player_health.py`、`player_stats.py` | Player状態更新、入力源から移動意図を生成、移動適用、時間効果、スタミナ、HP、派生ステータス | 制御入力、移動、タイマー、スタミナ・接触時コスト、HP、戦闘ステータス計算は専用モジュールへ分離済み。Playerの公開APIは維持する |
 | `shared/simulation/ball_physics.py`、`ball_tick.py`、`ball_motion.py`、`ball_timers.py`、`ball_smash.py`、`ball_boundaries.py`、`zone_corrosion.py`、`collision.py` | Ball状態、tick準備、移動計算、時間効果、Smash、境界、腐食、Player接触 | tick準備は `ball_tick.py`、移動計算は `ball_motion.py`、タイマーは `ball_timers.py`、Smash状態は `ball_smash.py`、境界は `ball_boundaries.py`、腐食は `zone_corrosion.py`、Player接触は `collision.py` に分離済み |
 | `shared/simulation/skills.py`、`shared/simulation/abilities/` | 共通発動・クールダウンとスキル別効果 | 固定スキルの振り分けは `fixed_skills.py`、カード処理は `cards.py`、各キャラクターの効果は個別モジュールに置く |

@@ -13,6 +13,7 @@ from smash_demo.client.app.state import (
 from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW, character_display_name
 from smash_demo.client.presentation.hud_renderer import _skill_motif
 from smash_demo.client.presentation.ui.menu_common import _make_overlay
+from smash_demo.shared.rules.characters import CHARACTER_STATS
 from smash_demo.shared.rules import (
     CHARACTERS,
     BASIC_HEAL_AMOUNT,
@@ -160,11 +161,13 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
   pygame_mod.draw.rect(screen, CYAN, rect, 2, border_radius=8)
   heading = assets.font_m.render(character_display_name(character), True, WHITE)
   screen.blit(heading, heading.get_rect(center=(rect.centerx, 180)))
-  stats = ("メイン時  ATK 15  DEF 7  MAG 18" if character == "神子" else
-           "メイン時  ATK 20  DEF 10  MAG 10") if assets.use_jp else (
-           "MAIN  ATK 15  DEF 7  MAG 18" if character == "神子" else
-           "MAIN  ATK 20  DEF 10  MAG 10")
+  base = CHARACTER_STATS[character]
+  label = "メイン時" if assets.use_jp else "MAIN"
+  stats = (f"{label}  HP {base.max_hp:g}  ST {base.max_stamina:g}  SPD {base.speed:g}"
+           f"  ATK {base.atk}  DEF {base.defense}  MAG {base.mag}")
   stat_text = assets.font_s.render(stats, True, CYAN)
+  if stat_text.get_width() > panel_width - 24:
+    stat_text = pygame_mod.transform.smoothscale(stat_text, (panel_width - 24, stat_text.get_height()))
   screen.blit(stat_text, stat_text.get_rect(center=(rect.centerx, 204)))
   lines = (
       (("メイン" if assets.use_jp else "MAIN"), descriptions[1], main_selected),
@@ -175,7 +178,7 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
     if text.get_width() > panel_width - 24:
       text = pygame_mod.transform.smoothscale(text, (panel_width - 24, text.get_height()))
     screen.blit(text, text.get_rect(midleft=(panel_x + 12, 230 + index * 36)))
-  if character == "神子":
+  if character == "Shrine Maiden":
     effects = "力 ATK+10  守 DEF+10  癒 HP毎秒2%" if assets.use_jp else "ATK +10 / DEF +10 / HP +2% per sec"
     text = assets.font_s.render(effects, True, CYAN)
     if text.get_width() > panel_width - 24:
@@ -222,7 +225,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
         ),
         "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
-        "神子": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
+        "Shrine Maiden": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
     }
   else:
     descriptions = {
@@ -250,7 +253,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "1 charge +1/4s; press again after 1s to detonate",
         ),
         "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
-        "神子": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
+        "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):
