@@ -9,6 +9,7 @@ from smash_demo.shared.simulation.abilities.haste import apply_haste_skill
 from smash_demo.shared.simulation.abilities.power import apply_power_skill
 from smash_demo.shared.simulation.abilities.rainbless import apply_rainbless_skill
 from smash_demo.shared.simulation.abilities.speed import apply_speed_skill
+from smash_demo.shared.simulation.abilities.miko import apply_miko_skill
 
 _FIXED_SKILL_EFFECTS = {
     "Power": apply_power_skill,
@@ -18,6 +19,7 @@ _FIXED_SKILL_EFFECTS = {
     "Haste": apply_haste_skill,
     "Booom": apply_booom_skill,
     "Drinker": apply_drinker_skill,
+    "神子": apply_miko_skill,
 }
 
 

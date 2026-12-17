@@ -16,6 +16,15 @@ def player(pid):
 
 
 class DamagePopupTests(unittest.TestCase):
+  def test_defense_above_attack_does_not_reduce_ball_base_damage(self):
+    attacker = player(1)
+    defender = player(2)
+    ball = main.Ball(None)
+    with patch.object(type(defender), 'current_def', new_callable=unittest.mock.PropertyMock,
+                      return_value=attacker.current_atk + 20):
+      ball._damage_castle(defender, attacker)
+    self.assertEqual(defender.hp, main.MAX_HP - ball.base_damage)
+
   def test_smash_alone_keeps_damage_number_color(self):
     import pygame
     pygame.font.init()

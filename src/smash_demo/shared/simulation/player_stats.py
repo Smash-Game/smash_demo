@@ -9,6 +9,7 @@ from smash_demo.shared.rules.player import (
 from smash_demo.shared.rules.skills import (
     BASIC_POWER_ATK_BONUS,
     HASTE_MAG_BONUS,
+    MIKO_STAT_BONUS,
     POWER_ATK_BONUS,
     SPEED_MULTIPLIER,
     DRINKER_ALCOHOL_PER_ATK,
@@ -17,19 +18,25 @@ from smash_demo.shared.rules.skills import (
 
 def current_atk(player):
   atk = BASE_ATK + int(player.alcohol / DRINKER_ALCOHOL_PER_ATK)
+  if player.fixed_team and player.fixed_team[2] == '神子':
+    atk -= 5
   if player.power_timer > 0:
     atk += POWER_ATK_BONUS
   if player.basic_power_timer > 0:
     atk += BASIC_POWER_ATK_BONUS
+  if player.miko_timers[0] > 0:
+    atk += MIKO_STAT_BONUS
   return atk
 
 
-def current_def(_player):
-  return BASE_DEF
+def current_def(player):
+  return (BASE_DEF - (3 if player.fixed_team and player.fixed_team[2] == '神子' else 0)
+          + (MIKO_STAT_BONUS if player.miko_timers[1] > 0 else 0))
 
 
 def current_mag(player):
-  return BASE_MAG + (HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0)
+  return (BASE_MAG + (8 if player.fixed_team and player.fixed_team[2] == '神子' else 0)
+          + (HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0))
 
 
 def current_speed(player):

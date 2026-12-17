@@ -49,6 +49,73 @@ def _draw_fading_status_ring(pygame_mod, screen, color, pos, radius, remaining, 
   screen.blit(ring, (pos[0] - radius - 1, pos[1] - radius - 1))
 
 
+def draw_miko_blessings(pg, screen, player, position, elapsed):
+  """Draw the three blessings as distinct, animated sacred auras."""
+  timers = getattr(player, 'miko_timers', ())
+  for index, remaining in enumerate(timers):
+    if remaining <= 0 or index >= 3:
+      continue
+    color = ((255, 203, 105), (135, 208, 255), (255, 177, 211))[index]
+    fade = visual_effect_fade(remaining, '神子') * (0.55 if index == 1 else 0.8)
+    scale = player.scale
+    margin = round(player.radius + 78 * scale)
+    layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+    center = (margin, margin)
+    pulse = 0.5 + 0.5 * math.sin(elapsed * 2.0)
+    ring = player.radius + 16 * scale
+    def point(angle, radius):
+      return (round(margin + math.cos(angle) * radius),
+              round(margin + math.sin(angle) * radius))
+
+    # A dim halo keeps the centre readable while the bright geometry orbits it.
+    pg.draw.circle(layer, (*color, round((13 + 6 * pulse) * fade)), center, round(ring + 20 * scale))
+    pg.draw.circle(layer, (*color, round(75 * fade)), center, round(ring), max(1, round(2 * scale)))
+    pg.draw.circle(layer, (*color, round(42 * fade)), center, round(ring + 6 * scale), 1)
+    if index == 0:
+      # Radiant prayer seal: two turning star polygons and sharp golden rays.
+      for offset, radius, alpha in ((elapsed * 0.35, ring + 5 * scale, 105),
+                                    (-elapsed * 0.22, ring - 3 * scale, 70)):
+        corners = [point(offset + math.tau * n / 6, radius) for n in range(6)]
+        for start in (0, 1):
+          pg.draw.lines(layer, (*color, round(alpha * fade)), True,
+                        [corners[start], corners[start + 2], corners[(start + 4) % 6]], 1)
+      for n in range(8):
+        angle = elapsed * 0.28 + math.tau * n / 8
+        inner, outer = ring + 8 * scale, ring + (23 if n % 2 == 0 else 15) * scale
+        pg.draw.line(layer, (255, 233, 170, round(185 * fade)), point(angle, inner), point(angle, outer), max(1, round(2 * scale)))
+    elif index == 1:
+      # A blue, faceted barrier turns slowly around the player.
+      for direction, radius in ((1, ring + 7 * scale), (-1, ring - 2 * scale)):
+        angle = direction * elapsed * 0.25 + math.pi / 6
+        points = [point(angle + math.tau * n / 6, radius) for n in range(6)]
+        pg.draw.polygon(layer, (*color, round(135 * fade)), points, max(1, round(2 * scale)))
+      for n in range(6):
+        angle = elapsed * 0.25 + math.tau * n / 6 + math.pi / 6
+        pg.draw.circle(layer, (220, 247, 255, round(210 * fade)), point(angle, ring + 7 * scale), max(1, round(2 * scale)))
+    else:
+      # Soft petals open and close around a rose-coloured healing halo.
+      for n in range(8):
+        angle = elapsed * 0.17 + math.tau * n / 8
+        outer = ring + (14 + 3 * pulse) * scale
+        petals = [point(angle, ring - 4 * scale), point(angle - 0.13, ring + 5 * scale),
+                  point(angle, outer), point(angle + 0.13, ring + 5 * scale)]
+        pg.draw.polygon(layer, (*color, round(100 * fade)), petals, 1)
+      for n in range(8):
+        phase = (elapsed * (0.36 + n % 3 * 0.035) + n / 8) % 1
+        x = margin + math.sin(n * 2.4 + elapsed * 0.9) * (ring + 9 * scale)
+        y = margin + (24 - phase * 82) * scale
+        alpha = round(205 * fade * math.sin(math.pi * phase))
+        size = max(1, round((1.5 + (n % 2)) * scale))
+        pg.draw.circle(layer, (255, 220, 235, alpha), (round(x), round(y)), size)
+    for mote in range(4):
+      angle = elapsed * (0.9 if index != 1 else -0.7) + mote * math.tau / 4
+      x, y = point(angle, ring + 2 * scale)
+      length = max(2, round((3 + 1.2 * math.sin(elapsed * 3 + mote)) * scale))
+      pg.draw.line(layer, (*color, round(225 * fade)), (x - length, y), (x + length, y), 1)
+      pg.draw.line(layer, (*color, round(225 * fade)), (x, y - length), (x, y + length), 1)
+    screen.blit(layer, (round(position[0] - margin), round(position[1] - margin)))
+
+
 def draw_power_ball_effect(pygame_mod, screen, ball, players, elapsed, foreground=False,
                            dissolve_origin=None) -> None:
   # Keep the aura visible throughout a Power buff, including after a rebound.
@@ -661,6 +728,7 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                         app_state._wind_effect_tracker.dissipating.get(p.pid),
                         power_origin if p.fixed_team and p.fixed_team[2] == 'Power' else main_heal_origin,
                         pos)
+    draw_miko_blessings(pygame_mod, screen, p, pos, app_state.match_elapsed)
     if p.dash_timer > 0:
       trail = pygame_mod.Surface(
           (p.core_radius * 2 + 4, p.core_radius * 2 + 4), pygame_mod.SRCALPHA

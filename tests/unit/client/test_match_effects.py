@@ -12,11 +12,11 @@ from smash_demo.client.presentation.effects import (
     impact_style,
 )
 from smash_demo.client.presentation.hud_renderer import (
-    _draw_smash_card, _skill_display_state, gauge_effect_colors, smash_charge_progress,
+    _draw_smash_card, _skill_display_state, _slot_skill_label, _skill_motif, _draw_skill_motif, gauge_effect_colors, smash_charge_progress,
 )
 from smash_demo.client.presentation.field_renderer import (
     _castle_light_sources, _draw_ball, _draw_castles, _draw_haste_effects,
-    draw_power_ball_effect, draw_special_effect,
+    draw_miko_blessings, draw_power_ball_effect, draw_special_effect,
 )
 from smash_demo.shared.rules import (
     HASTE_WARP_RIFT_CLOSE_DURATION, HASTE_WARP_RIFT_CLOSED_HOLD_DURATION,
@@ -27,6 +27,41 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_blessing_card_glyphs_have_no_frame_or_glow_when_cooling(self):
+    import pygame
+    pygame.font.init()
+    for skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
+      with self.subTest(skill=skill):
+        motif = _skill_motif(pygame, skill)
+        for point in ((7, 7), (56, 7), (7, 56), (56, 56)):
+          self.assertEqual(motif.get_at(point).a, 0)
+        screen = pygame.Surface((180, 140), pygame.SRCALPHA)
+        with patch('smash_demo.client.presentation.hud_renderer._draw_motif_emission') as emission:
+          _draw_skill_motif(pygame, screen, 10, 10, 150, 110, skill, (245, 195, 215),
+                            1.0, False, True, glow_opacity=1)
+        emission.assert_not_called()
+        self.assertGreater(pygame.mask.from_surface(screen, 1).count(), 0)
+
+  def test_miko_active_blessing_is_visible_and_next_blessing_is_distinct(self):
+    import pygame
+    pygame.font.init()
+    player = SimpleNamespace(miko_timers=[0, 0, 0], miko_next=1, radius=26, scale=1)
+    self.assertEqual(_slot_skill_label(player, 2, '神子', 0, False, use_jp=False), 'Shrine Maiden')
+    self.assertEqual(_slot_skill_label(player, 2, '神子', 0, False, use_jp=True), 'Shrine Maiden')
+    self.assertEqual(_slot_skill_label(player, 0, '神子', 0, False), 'Shrine Maiden')
+    surfaces = []
+    for index in range(3):
+      player.miko_timers = [8 if n == index else 0 for n in range(3)]
+      screen = pygame.Surface((220, 220))
+      draw_miko_blessings(pygame, screen, player, (110, 100), 1.0)
+      surfaces.append(pygame.image.tobytes(screen, 'RGB'))
+      self.assertEqual(player.miko_timers[index], 8)
+    self.assertEqual(len(set(surfaces)), 3)
+    screen = pygame.Surface((220, 220))
+    player.miko_timers = [0, 0, 0]
+    draw_miko_blessings(pygame, screen, player, (110, 100), 1.0)
+    self.assertNotIn(pygame.image.tobytes(screen, 'RGB'), surfaces)
+
   def test_main_cooldown_gauges_use_character_duration(self):
     for skill, cooldown in (('Giant', 12), ('Power', 14)):
       with self.subTest(skill=skill):

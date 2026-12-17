@@ -22,6 +22,7 @@ from smash_demo.client.presentation.theme import (
     SKILL_COLORS,
     WHITE,
     YELLOW,
+    character_display_name,
 )
 from smash_demo.shared.rules import (
     BOOOM_MAX_STACKS,
@@ -38,6 +39,7 @@ from smash_demo.shared.rules import (
     MAX_SMASH_STOCK,
     MAX_SP,
     MAX_STAMINA,
+    MIKO_MAIN_DURATION,
     GIANT_MAIN_COOLDOWN,
     SKILL_COOLDOWN,
     SP_READY_FLASH_DURATION,
@@ -549,6 +551,8 @@ def _haste_second_stage(player, slot_idx, skill, cooldown):
 
 
 def _slot_motif(player, slot_idx, skill, cooldown):
+  if skill == '神子' and slot_idx == 2:
+    return ('MikoPower', 'MikoGuard', 'MikoHeal')[player.miko_next]
   return "HasteSlash" if _haste_second_stage(player, slot_idx, skill, cooldown) else skill
 
 
@@ -559,6 +563,7 @@ def _slot_skill_label(
     cooldown: float,
     remote_ready: bool,
     compact: bool = False,
+    use_jp: bool = True,
 ) -> str:
   if skill == "Haste" and slot_idx == 2:
     return "Haste"
@@ -568,7 +573,7 @@ def _slot_skill_label(
     return "Booom"
   if skill == "Drinker" and slot_idx == 2:
     return f"Drink {player.drinker_bottles}/{DRINKER_MAX_BOTTLES}"
-  return skill if skill else "-"
+  return character_display_name(skill) if skill else "-"
 
 
 def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=False,
@@ -594,6 +599,8 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
     return "OUT", 0.0
   if cooldown > 0:
     duration = FIXED_COOLDOWNS[index] if getattr(player, 'fixed_team', None) and index < 3 else SKILL_COOLDOWN
+    if getattr(player, 'fixed_team', None) and index == 2 and skill == '神子':
+      duration = MIKO_MAIN_DURATION
     if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Giant':
       duration = GIANT_MAIN_COOLDOWN
     return f"{cooldown:.1f}s", max(0.0, min(1.0, 1 - cooldown / duration))
@@ -767,6 +774,27 @@ def _skill_motif(pygame_mod, skill):
     draw.line(layer, soft, (22, 29), (42, 29), 5)
     for pos in ((25, 12), (32, 9), (39, 12)):
       draw.circle(layer, soft, pos, 4, 3)
+  elif skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
+    index = ('MikoPower', 'MikoGuard', 'MikoHeal').index(skill)
+    color = ((255, 215, 145), (180, 225, 255), (175, 255, 190))[index]
+    if not pygame_mod.font.get_init():
+      pygame_mod.font.init()
+    path = next((path for name in ('HGS行書体', 'HG行書体', 'uddigikyokashon', 'yumincho', 'msmincho', 'notoserifjp', 'meiryo')
+                 if (path := pygame_mod.font.match_font(name))), None)
+    font = pygame_mod.font.Font(path, 56)
+    glyph = font.render(('力', '守', '癒')[index] if path else ('A', 'D', 'H')[index], True, color)
+    bounds = glyph.get_bounding_rect()
+    if bounds.width and bounds.height:
+      glyph = glyph.subsurface(bounds).copy()
+    ratio = min(48 / max(1, glyph.get_width()), 50 / max(1, glyph.get_height()))
+    glyph = pygame_mod.transform.smoothscale(glyph, (max(1, round(glyph.get_width() * ratio)),
+                                                       max(1, round(glyph.get_height() * ratio))))
+    layer.blit(glyph, glyph.get_rect(center=(32, 32)))
+  elif skill == '神子':
+    draw.circle(layer, soft, (32, 32), 23, 4)
+    draw.polygon(layer, ink, [(32, 7), (37, 25), (55, 32), (37, 38),
+                              (32, 57), (27, 38), (9, 32), (27, 25)], 4)
+    draw.circle(layer, ink, (32, 32), 5, 2)
   return layer
 
 
@@ -789,8 +817,9 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   haze = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
   sparks = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
   accents = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
-  fire = skill in ('Power', 'power')
-  water = skill in ('Rainbless', 'heal')
+  fire = skill in ('Power', 'power', 'MikoPower')
+  water = skill in ('Rainbless', 'heal', 'MikoHeal')
+  guard = skill == 'MikoGuard'
   wind = skill in ('Speed', 'speed')
   giant = skill == 'Giant'
   rift = skill == 'Haste'
@@ -805,7 +834,11 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   hot = ((255, 110, 30) if fire else (255, 155, 30) if blast else
          (85, 200, 255) if water and skill == 'Rainbless' else (75, 245, 190) if water else (95, 250, 155) if wind else
          (250, 195, 65) if beer else tuple(min(255, round(c * 0.9 + 20)) for c in color))
+  if skill in ('MikoPower', 'MikoGuard', 'MikoHeal'):
+    glow, hot = (225, 230, 235), (255, 255, 255)
   for index, (sx, sy) in enumerate(_motif_line_points(pygame_mod, skill)):
+    if skill == 'MikoHeal' and index % 3:
+      continue
     px = margin + round(sx * size / 64)
     py = margin + round(sy * size / 64)
     phase = (elapsed * (1.15 if fire else 0.65 + 0.40 * blast_level if blast else 0.55)
@@ -820,10 +853,12 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
       pygame_mod.draw.line(sparks, (*hot, round(150 * intensity * (1 - phase))), (px, py), tip, max(1, size // 32))
       if index % 7 == 0:
         tongue = max(2, round(size * 0.065 * (1 - phase * 0.5)))
-        pygame_mod.draw.polygon(accents, (255, 75, 20, round(160 * intensity * (1 - phase * 0.4))),
+        flame_color = glow if skill == 'MikoPower' else (255, 75, 20)
+        ember_color = hot if skill == 'MikoPower' else (255, 155, 45)
+        pygame_mod.draw.polygon(accents, (*flame_color, round(160 * intensity * (1 - phase * 0.4))),
                                 [(px - tongue, py), tip, (px + tongue, py)])
         ember_y = round(py - length - phase * size * 0.12)
-        pygame_mod.draw.circle(sparks, (255, 155, 45, round(180 * intensity * (1 - phase))),
+        pygame_mod.draw.circle(sparks, (*ember_color, round(180 * intensity * (1 - phase))),
                                (tip[0], ember_y), max(1, size // 48))
     elif water:
       points = [(round(px + step * size * 0.025),
@@ -842,6 +877,13 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
         bubble_center = (round(px + wave * size * 0.06), py - rise)
         pygame_mod.draw.circle(accents, (*hot, round(135 * intensity * (1 - phase))),
                                bubble_center, max(2, size // 20), 1)
+    elif guard:
+      length = size * (0.06 + 0.16 * phase)
+      tip = (round(px + wave * size * 0.04), round(py - length))
+      pygame_mod.draw.line(haze, (*glow, round(110 * intensity * (1 - phase))), (px, py), tip, max(2, size // 12))
+      pygame_mod.draw.line(sparks, (*hot, round(180 * intensity * (1 - phase))), (px, py), tip, max(1, size // 32))
+      if index % 5 == 0:
+        pygame_mod.draw.circle(accents, (*hot, round(200 * intensity * (1 - phase))), tip, max(1, size // 32))
     elif wind or giant or rift or slash:
       # Their coherent bands, rings or slashes are drawn below as whole shapes.
       continue
@@ -963,6 +1005,8 @@ def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, ela
   center = (x + width - size // 2 - 7, y + height - size // 2 - 6)
   pulse = 0.5 + 0.5 * math.sin(elapsed * (3.2 if skill in ('Power', 'power') else 1.4) + x * 0.025)
   opacity = float(ready) if glow_opacity is None else max(0.0, min(1.0, glow_opacity))
+  if skill in ('MikoPower', 'MikoGuard', 'MikoHeal') and not ready:
+    opacity = 0.0
   if opacity > 0:
     _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
                          (1.0 if is_main else 0.55) * opacity, stacks, is_main)
@@ -1112,8 +1156,8 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     label_color = ((175, 180, 190) if cooling else BLACK if uses_image else
                    _skill_label_color(_skill_panel_color(col, 1.0))
                    if state == 'READY' and sk != 'Smash Ball' else WHITE)
-    skill_label = _slot_skill_label(p, i, sk, cd, remote_ready, compact=False)
-    title_font = (_skill_title_font(pygame_mod) if getattr(pygame_mod, 'font', None) else None) or assets.font_m
+    skill_label = _slot_skill_label(p, i, sk, cd, remote_ready, compact=False, use_jp=getattr(assets, 'use_jp', False))
+    title_font = ((_skill_title_font(pygame_mod) if getattr(pygame_mod, 'font', None) else None) or assets.font_m)
     _draw_fitted_text(pygame_mod, screen, title_font, skill_label, label_color,
                       (x + 10, y + 25), card_w - 20)
 
@@ -1190,9 +1234,9 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
       key = assets.font_s.render(role_text if state == 'READY' else state, True, label_color)
       screen.blit(key, (rect.x + 4, rect.y + 2))
     skill_label = _slot_skill_label(
-        player, index, skill, cooldown, remote_ready, compact=True
+        player, index, skill, cooldown, remote_ready, compact=True, use_jp=getattr(assets, 'use_jp', False)
     )
-    title_font = (_skill_title_font(pygame_mod, 16) if getattr(pygame_mod, 'font', None) else None) or assets.font_s
+    title_font = ((_skill_title_font(pygame_mod, 16) if getattr(pygame_mod, 'font', None) else None) or assets.font_s)
     _draw_fitted_text(pygame_mod, screen, title_font, skill_label, label_color,
                       (rect.x + 4, rect.y + 24), rect.width - 8)
     if player.control_id and keys[index]:

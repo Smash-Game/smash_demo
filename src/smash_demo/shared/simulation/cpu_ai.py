@@ -9,7 +9,6 @@ from smash_demo.shared.rules.modes import (
 )
 from smash_demo.shared.rules.player import (
     BASE_ATK,
-    BASE_DEF,
     BASE_MAG,
     MAX_HP,
     MAX_SP,
@@ -367,7 +366,7 @@ def _drinker_emergency_defense(ctx: CpuSkillContext, alcohol_after: float) -> bo
   if not hard_to_block:
     return False
 
-  estimated_hit = max(0, ball.base_damage + BASE_ATK - BASE_DEF)
+  estimated_hit = ball.base_damage + max(0, BASE_ATK - p.current_def)
   if ball.is_smashed:
     estimated_hit = estimated_hit * 1.5 + (BASE_MAG + ball.smash_mag_bonus) * 2
   if p.doubles:
@@ -411,6 +410,14 @@ def _score_drinker(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _score_miko(ctx: CpuSkillContext) -> float | None:
+  if ctx.index == 2:
+    return 7.0 if ctx.danger else 5.8
+  if ctx.threat or ctx.hp_missing >= 12:
+    return 6.0 if ctx.danger else 5.0
+  return None
+
+
 _CPU_SKILL_SCORERS = {
     "Power": _score_power,
     "Rainbless": _score_rainbless,
@@ -419,6 +426,7 @@ _CPU_SKILL_SCORERS = {
     "Haste": _score_haste,
     "Booom": _score_booom,
     "Drinker": _score_drinker,
+    "神子": _score_miko,
 }
 
 

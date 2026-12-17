@@ -3,6 +3,11 @@ from dataclasses import dataclass
 import os
 import sys
 
+
+def character_display_name(character):
+  return "Shrine Maiden" if character == "神子" else character
+
+
 WHITE = (255, 255, 255)
 BLACK = (20, 22, 30)
 GRAY = (80, 85, 100)
@@ -43,6 +48,7 @@ SKILL_COLORS = {
     "Haste": (200, 115, 255),
     "Booom": (255, 150, 55),
     "Drinker": (225, 165, 65),
+    "神子": (245, 195, 215),
 }
 
 

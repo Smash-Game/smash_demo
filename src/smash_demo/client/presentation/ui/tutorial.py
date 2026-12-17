@@ -6,7 +6,7 @@ from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.shared.rules.skills import BASIC_POWER_ATK_BONUS, GIANT_AURA_MULTIPLIER
 from smash_demo.client.presentation.theme import (
     CYAN, PANEL_BG, SKILL_COLORS, WHITE, YELLOW,
-    single_hud_panel_bounds, single_skill_card_bounds,
+    single_hud_panel_bounds, single_skill_card_bounds, character_display_name,
 )
 
 
@@ -18,6 +18,7 @@ DESCRIPTIONS = {
     "Haste": ("裂け目を設置し、再発動で帰還・斬撃", "スマッシュダメージを強化"),
     "Booom": ("ボールに爆弾を付け、再発動で起爆", "相手のST回復待ちを延長"),
     "Drinker": ("酒を飲み、シールドを獲得", "水を飲み、HPとSTを回復"),
+    "神子": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
 }
 DESCRIPTIONS_EN = {
     "Power": ("Boost attack and enemy stamina drain", "Temporarily boost attack"),
@@ -27,6 +28,7 @@ DESCRIPTIONS_EN = {
     "Haste": ("Place a rift; activate again to return and slash", "Boost smash damage"),
     "Booom": ("Attach a bomb; activate again to detonate", "Delay enemy stamina recovery"),
     "Drinker": ("Drink alcohol and gain a shield", "Drink water to restore HP and stamina"),
+    "神子": ("Use the shown blessing for 15 seconds", "Gain a random blessing for 8 seconds"),
 }
 
 INTRO_JP = {
@@ -55,6 +57,8 @@ INTRO_JP = {
     ("sub", "Booom"): ("サブは相手のスタミナ回復までの待ち時間を延ばす。", "発動して相手への効果を確認しよう。"),
     ("main", "Drinker"): ("飲酒でシールドを得るが、酔いすぎには注意。", "酒を飲んでシールドをまとい、ボールを返そう。"),
     ("sub", "Drinker"): ("水を飲むとHPとスタミナを回復する。", "減ったスタミナを水で回復しよう。"),
+    ("main", "神子"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
+    ("sub", "神子"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
 }
 
 BASIC_INSIGHTS = {
@@ -185,6 +189,8 @@ COMPARISON_NOTES = {
     ("sub", "Booom"): ("4秒間、相手のST回復待ちを2.5倍にする。",),
     ("main", "Drinker"): ("飲酒でシールドと攻撃力を得る。70超で継続ダメージ。", "100に達するとBreakする。"),
     ("sub", "Drinker"): ("水でHP+6・ST+10。自然回復との違いを比べる。",),
+    ("main", "神子"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
+    ("sub", "神子"): ("発動時に加護を抽選し、8秒間効果を得る。",),
 }
 
 
@@ -195,7 +201,7 @@ def _comparison_number(value):
 def _comparison_label(label, jp):
   if jp:
     return label
-  return {"城へのダメージ": "Castle damage", "攻撃力": "ATK", "相手のST消費": "Enemy ST spent",
+  return {"城へのダメージ": "Castle damage", "攻撃力": "ATK", "防御力": "DEF", "相手のST消費": "Enemy ST spent",
           "スマッシュ追加MAG": "Smash bonus MAG", "爆発の発生": "Blast occurred",
           "オーラ半径": "Aura radius", "残りST": "Remaining ST", "移動時間（秒）": "Travel time (s)",
           "戻るまでの時間（秒）": "Return time (s)", "戻った距離": "Return distance",
@@ -315,7 +321,7 @@ def draw_comparison(pg, screen, geom, app, assets, controllers):
 
 def _lesson_name(kind, character, jp):
   if character:
-    return f"{character}  /  " + (("メイン" if kind == "main" else "サブ") if jp else kind.upper())
+    return f"{character_display_name(character)}  /  " + (("メイン" if kind == "main" else "サブ") if jp else kind.upper())
   return ({"move": "移動", "hit": "打球", "defend": "自城とHP", "lose": "HPが0になると", "goal": "相手の城と勝利", "stamina": "STとSP", "break": "Break", "sp": "SPをためる", "smash": "スマッシュ", "subs": "サブ1・2", "match": "総合 / CPU実戦"} if jp else
           {"move": "MOVE", "hit": "HIT", "defend": "YOUR CASTLE & HP", "lose": "ZERO HP & DEFEAT", "goal": "ENEMY CASTLE & WIN", "stamina": "ST & SP", "break": "BREAK", "sp": "CHARGE SP", "smash": "SMASH", "subs": "SUB SKILLS", "match": "FINAL / CPU MATCH"})[kind]
 
@@ -468,7 +474,7 @@ def draw_tutorial(pg, screen, geom, app, assets, controllers):
     detail = (f"城への命中 {min(t.phase, 2)} / 2" if jp else f"Castle hits {min(t.phase, 2)} / 2")
     color = CYAN
   else:
-    title = f"{character}  /  " + (("メイン" if kind == "main" else "サブ") if jp else kind.upper())
+    title = f"{character_display_name(character)}  /  " + (("メイン" if kind == "main" else "サブ") if jp else kind.upper())
     index = 2 if kind == "main" else 0
     instruction = (f"[{binding(index)}] でスキルを使おう" if jp else f"Use skill [{binding(index)}]")
     if kind == "main" and character == "Haste" and t.phase == 1:

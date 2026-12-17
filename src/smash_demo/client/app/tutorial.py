@@ -177,7 +177,7 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   if kind == "subs":
     # Leave room for both the Rainbless heal and its temporary shield.
     app.p1.hp = app.p1.max_hp - 50
-  elif character in ("Rainbless", "Drinker"):
+  elif character in ("Rainbless", "Drinker", "神子"):
     app.p1.hp = app.p1.max_hp - 30
   if character in ("Speed", "Giant", "Drinker"):
     app.p1.stamina = 25
@@ -279,7 +279,7 @@ def recover_practice_health(app, dt):
   for player in (app.p1, app.p2):
     if (player is app.p2 and kind == "goal") or (player is app.p1 and kind == "lose"):
       continue
-    if player is app.p1 and (kind in ("subs", "defend") or character == "Rainbless" or (kind == "sub" and character == "Drinker")):
+    if player is app.p1 and (kind in ("subs", "defend") or character in ("Rainbless", "神子") or (kind == "sub" and character == "Drinker")):
       player.hp = max(1.0, player.hp)
     else:
       player.hp = min(player.max_hp, max(1.0, player.hp) + 18.0 * dt)
@@ -363,6 +363,8 @@ def observe_tutorial(app):
         t.absorbed = t.last_shield - p.shield_amount
     elif character in ("Giant", "Drinker"):
       done = p.stamina > t.last_stamina + (8 if character == "Giant" else 5) and p.slot_cooldowns[0] > 0
+    elif character == "神子":
+      done = any(timer > 0 for timer in p.miko_timers)
     elif character == "Speed":
       if t.phase == 0 and p.dash_timer > 0:
         t.phase = 1

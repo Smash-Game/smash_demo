@@ -1,4 +1,5 @@
 """Player状態、タイマー、入力意図、スキル、スタミナ/Break処理。"""
+import random
 
 from smash_demo.shared.rules.player import (
     MAX_HP,
@@ -94,6 +95,8 @@ class Player:
     self.haste_slash = None
     self.haste_smash_sealed = False
     self.haste_warp_trail = None
+    self.miko_next = random.randrange(3) if self.fixed_team and self.fixed_team[2] == '神子' else 0
+    self.miko_timers = [0.0, 0.0, 0.0]
     self.heal_timer = 0.0
     self.giant_timer = 0.0
     self.booom_stacks = 1 if self.fixed_team and self.fixed_team[2] == "Booom" else 0

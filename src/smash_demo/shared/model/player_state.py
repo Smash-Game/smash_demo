@@ -9,6 +9,7 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "haste_mag_timer", "haste_rift", "haste_slash", "haste_warp_trail",
     "max_hp", "corrosion_flash", "booom_stacks", "booom_flinch_timer",
     "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed",
+    "miko_next", "miko_timers",
 )
 
 

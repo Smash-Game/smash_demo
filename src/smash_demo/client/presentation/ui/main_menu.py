@@ -10,7 +10,7 @@ from smash_demo.client.app.state import (
     lobby_leave_choices,
     menu_choices,
 )
-from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW, character_display_name
 from smash_demo.client.presentation.hud_renderer import _skill_motif
 from smash_demo.client.presentation.ui.menu_common import _make_overlay
 from smash_demo.shared.rules import (
@@ -158,8 +158,14 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
   rect = pygame_mod.Rect(panel_x, 151, panel_width, 166)
   pygame_mod.draw.rect(screen, PANEL_BG, rect, border_radius=8)
   pygame_mod.draw.rect(screen, CYAN, rect, 2, border_radius=8)
-  heading = assets.font_m.render(character, True, WHITE)
+  heading = assets.font_m.render(character_display_name(character), True, WHITE)
   screen.blit(heading, heading.get_rect(center=(rect.centerx, 180)))
+  stats = ("メイン時  ATK 15  DEF 7  MAG 18" if character == "神子" else
+           "メイン時  ATK 20  DEF 10  MAG 10") if assets.use_jp else (
+           "MAIN  ATK 15  DEF 7  MAG 18" if character == "神子" else
+           "MAIN  ATK 20  DEF 10  MAG 10")
+  stat_text = assets.font_s.render(stats, True, CYAN)
+  screen.blit(stat_text, stat_text.get_rect(center=(rect.centerx, 204)))
   lines = (
       (("メイン" if assets.use_jp else "MAIN"), descriptions[1], main_selected),
       (("サブ" if assets.use_jp else "SUB"), descriptions[0], not main_selected),
@@ -169,6 +175,12 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
     if text.get_width() > panel_width - 24:
       text = pygame_mod.transform.smoothscale(text, (panel_width - 24, text.get_height()))
     screen.blit(text, text.get_rect(midleft=(panel_x + 12, 230 + index * 36)))
+  if character == "神子":
+    effects = "力 ATK+10  守 DEF+10  癒 HP毎秒2%" if assets.use_jp else "ATK +10 / DEF +10 / HP +2% per sec"
+    text = assets.font_s.render(effects, True, CYAN)
+    if text.get_width() > panel_width - 24:
+      text = pygame_mod.transform.smoothscale(text, (panel_width - 24, text.get_height()))
+    screen.blit(text, text.get_rect(center=(rect.centerx, 294)))
 
 
 def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
@@ -210,6 +222,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
         ),
         "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
+        "神子": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
     }
   else:
     descriptions = {
@@ -237,6 +250,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             "1 charge +1/4s; press again after 1s to detonate",
         ),
         "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
+        "神子": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):
@@ -266,7 +280,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         character = app_state.teams[player_index][slot]
         if mode == "quick":
           character = picks[row - 1] if len(picks) >= row else "---"
-        value += "   " + character
+        value += "   " + character_display_name(character)
       color = SKILL_COLORS.get(character)
       pygame_mod.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=5)
       pygame_mod.draw.rect(screen, CYAN if selected else GRAY, rect, 2, border_radius=5)
@@ -274,6 +288,9 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         icon = _setup_skill_icon(pygame_mod, character, 22, colored=True)
         screen.blit(icon, icon.get_rect(center=(rect.right - 25, rect.centery)))
       rendered = assets.font_s.render(value, True, WHITE)
+      max_text_width = rect.width - (55 if color else 24)
+      if rendered.get_width() > max_text_width:
+        rendered = pygame_mod.transform.smoothscale(rendered, (max_text_width, rendered.get_height()))
       screen.blit(rendered, rendered.get_rect(midleft=(rect.x + 12, rect.centery)))
     grid_y = 365
     if mode == "quick":
@@ -301,7 +318,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       pygame_mod.draw.rect(screen, RED if duplicate else CYAN if selected else color, rect, 3 if selected else 2, border_radius=6)
       icon = _setup_skill_icon(pygame_mod, character, 28)
       screen.blit(icon, icon.get_rect(center=(rect.right - 22, rect.y + 29)))
-      text = assets.font_s.render(character, True, RED if duplicate else WHITE)
+      text = assets.font_s.render(character_display_name(character), True, RED if duplicate else WHITE)
       if text.get_width() > rect.width - 46:
         text = pygame_mod.transform.smoothscale(
             text, (rect.width - 46, max(1, round(text.get_height() * (rect.width - 46) / text.get_width())))

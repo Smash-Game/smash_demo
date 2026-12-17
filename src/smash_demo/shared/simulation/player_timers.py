@@ -7,6 +7,7 @@ from smash_demo.shared.rules.player import (
 from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER, HEAL_AMOUNT
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
 from smash_demo.shared.simulation.abilities.drinker import advance_drinker
+from smash_demo.shared.simulation.abilities.miko import advance_miko
 
 
 def advance_player_timers(player, dt):
@@ -39,6 +40,7 @@ def advance_player_timers(player, dt):
   player.slot_cooldowns = [max(0.0, cooldown - dt) for cooldown in player.slot_cooldowns]
   advance_booom_charge(player, dt, old_special_cooldown)
   advance_drinker(player, dt)
+  advance_miko(player, dt)
 
   player.booom_debuff_timer = max(0.0, player.booom_debuff_timer - dt)
   forced_delay = player.booom_forced_delay

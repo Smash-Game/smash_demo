@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from smash_demo.client.presentation.theme import WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, WHITE, YELLOW
 from smash_demo.client.presentation.ui.main_menu import _draw_setup_character_details
 
 
@@ -26,6 +26,7 @@ class SetupCharacterDetailsTests(unittest.TestCase):
     self.assertEqual((panel.x, panel.y, panel.width, panel.height), (45, 151, 540, 166))
     self.assertEqual([call.args for call in font.render.call_args_list], [
         ("Power", True, WHITE),
+        ("メイン時  ATK 20  DEF 10  MAG 10", True, CYAN),
         ("メイン: メインの効果", True, YELLOW),
         ("サブ: サブの効果", True, WHITE),
     ])
@@ -36,6 +37,7 @@ class SetupCharacterDetailsTests(unittest.TestCase):
                                   "Speed", ("dash", "speed boost"), False)
     self.assertEqual([call.args for call in font.render.call_args_list], [
         ("Speed", True, WHITE),
+        ("MAIN  ATK 20  DEF 10  MAG 10", True, CYAN),
         ("MAIN: speed boost", True, WHITE),
         ("SUB: dash", True, YELLOW),
     ])

@@ -18,7 +18,7 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
   """Apply authoritative castle hit damage, shield absorption, and popup spawn."""
   if ball.castle_damage_cooldowns[target_player.pid] > 0:
     return
-  dmg = max(0, ball.base_damage + attacker.current_atk - target_player.current_def)
+  dmg = ball.base_damage + max(0, attacker.current_atk - target_player.current_def)
   if ball.is_smashed:
     dmg = dmg * 1.5 + (BASE_MAG + ball.smash_mag_bonus) * 2
   dmg *= 1.0 + HASTE_DAMAGE_BONUS * ball.haste_strength()

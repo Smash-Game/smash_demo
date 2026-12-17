@@ -218,7 +218,9 @@ def advance_comparison(app, dt):
   elif enhanced_ready:
     c.elapsed += dt
     if c.elapsed >= 2.0:
-      if c.character == "Giant":
+      if c.character == "神子":
+        metrics = [("攻撃力", p.current_atk), ("防御力", p.current_def), ("HP", p.hp)]
+      elif c.character == "Giant":
         metrics = [("2秒後のST", p.stamina)]
       elif c.character == "Rainbless":
         metrics = [("2秒後のHP", p.hp)]
