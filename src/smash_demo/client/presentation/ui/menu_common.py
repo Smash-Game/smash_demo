@@ -1,6 +1,6 @@
 """共通メニュー描画ヘルパーと遊び方パネル。"""
 from smash_demo.client.presentation.theme import CYAN, PANEL_BG, RED, WHITE, YELLOW
-from smash_demo.shared.rules import CENTER_X
+from smash_demo.shared.rules import CENTER_X, POWER_ATK_BONUS
 
 
 def draw_howto_panel(
@@ -28,14 +28,14 @@ def draw_howto_panel(
         ("", WHITE),
         ("■ スタミナ と Break（スタン）", YELLOW),
         ("  反射時ST-4（スマッシュは-13）、接触中-5/秒。", WHITE),
-        ("  離れて1秒後に回復+4/秒。スピンでも消費。", WHITE),
+        ("  離れて1秒後に最大STの8%/秒を回復。スピンでも消費。", WHITE),
         ("  STが0になると3秒間 Break状態 になり、", WHITE),
         ("  移動速度が0.1倍に低下＆オーラが無効！", RED),
     ]
     right_lines = [
         ("■ スキルカード（使用後に山札へ新カード追加）", YELLOW),
         ("  [heal]  HPを40回復（山札に heal, power 追加）", GREEN),
-        ("  [power] 4秒間 ATK+20 ＆ 相手の接触ST削り増", RED),
+        (f"  [power] 4秒間 ATK+{POWER_ATK_BONUS} ＆ 相手の接触ST削り増", RED),
         ("          （山札に power, speed 追加）", WHITE),
         ("  [speed] Break即解除・ST全快・4秒間 速度2倍", CYAN),
         ("          （山札に heal, speed 追加）", WHITE),
@@ -43,7 +43,7 @@ def draw_howto_panel(
         ("■ SP と スマッシュボール（4枠目）", YELLOW),
         ("  ボール接触で削れたスタミナ分だけSPが溜まる！", WHITE),
         ("  SPが50（100%）溜まると [4] / [0] で発動可能！", YELLOW),
-        ("  次にヒットするまで ボール速度2倍 ＆ ダメージ2倍！", RED),
+        ("  次にヒットするまで ボール速度2倍 ＆ スマッシュダメージ！", RED),
     ]
   else:
     header = font_m.render("[ HOW TO PLAY & RULES ]", True, YELLOW)
@@ -59,13 +59,13 @@ def draw_howto_panel(
         ("", WHITE),
         ("STAMINA & BREAK (STUN)", YELLOW),
         ("  Hit costs 4 ST (13 vs Smash), aura costs 5/s.", WHITE),
-        ("  Recovers +4/s after 1s away. Spin also costs ST.", WHITE),
+        ("  Recovers 8% max ST/s after 1s away. Spin costs ST.", WHITE),
         ("  At 0 ST: Break for 3s (0.1x speed, no aura!)", RED),
     ]
     right_lines = [
         ("SKILL CARDS (Adds new cards to deck)", YELLOW),
         ("  [heal]  Restore 40 HP (Adds heal, power)", GREEN),
-        ("  [power] +20 ATK & enemy ST drain / 4s", RED),
+        (f"  [power] +{POWER_ATK_BONUS} ATK & enemy ST drain / 4s", RED),
         ("          (Adds power, speed)", WHITE),
         ("  [speed] Cure Break, Max ST, 2x Speed / 4s", CYAN),
         ("          (Adds heal, speed)", WHITE),
@@ -73,7 +73,7 @@ def draw_howto_panel(
         ("SP & SMASH BALL (Slot 4)", YELLOW),
         ("  Gain SP equal to Stamina spent on ball hits!", WHITE),
         ("  At 50 SP (100%), press [4] or [0] to activate!", YELLOW),
-        ("  2x Ball Speed & 2x Damage until next hit!", RED),
+        ("  2x Ball Speed & boosted smash damage until next hit!", RED),
     ]
 
   screen.blit(header, (center_x - header.get_width() // 2, py + 15))

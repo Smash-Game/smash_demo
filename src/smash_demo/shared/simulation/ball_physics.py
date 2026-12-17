@@ -11,6 +11,7 @@ from smash_demo.shared.rules.ball import (
     BALL_SPEED_PER_SECOND,
 )
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
+from smash_demo.shared.rules.player import BASE_MAG
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
 from smash_demo.shared.simulation.ball_motion import (
     apply_ball_spin,
@@ -118,7 +119,7 @@ class Ball:
   def is_smashed(self):
     return is_smashed(self)
 
-  def activate_smash(self, owner_pid, mag=0):
+  def activate_smash(self, owner_pid, mag=BASE_MAG):
     return activate_smash(self, owner_pid, mag)
 
   def clear_smash(self):

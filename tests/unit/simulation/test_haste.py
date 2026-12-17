@@ -196,13 +196,13 @@ class HasteTests(unittest.TestCase):
     defender = player(2, ["Power", "Rainbless", "Giant"])
     ball = main.Ball(None)
     attacker.use_skill(0, ball)
-    self.assertEqual(attacker.current_mag, main.HASTE_MAG_BONUS)
+    self.assertEqual(attacker.current_mag, main.BASE_MAG + main.HASTE_MAG_BONUS)
     ball.activate_smash(attacker.pid, attacker.current_mag)
     ball._damage_castle(defender, attacker)
-    self.assertEqual(defender.hp, main.MAX_HP - math.ceil((main.BALL_BASE_DAMAGE + main.BASE_ATK) * 2 + main.HASTE_MAG_BONUS))
+    self.assertEqual(defender.hp, main.MAX_HP - 83)
     for _ in range(81):
       attacker.update(0.05, None, ball, move_override=(0, 0))
-    self.assertEqual(attacker.current_mag, 0)
+    self.assertEqual(attacker.current_mag, main.BASE_MAG)
 
   def test_rift_cannot_be_used_early_and_returns_to_marker(self):
     attacker = player(1, ["Power", "Rainbless", "Haste"])
@@ -357,7 +357,7 @@ class HasteTests(unittest.TestCase):
     ball.x, ball.y, ball.vx, ball.vy = main.FIELD_RIGHT - ball.radius - 1, 450, 290, 0
     ball.apply_haste_slash(0.2, attacker.pid)
     ball.update(0.01, attacker, defender)
-    self.assertLess(defender.hp, main.MAX_HP - main.BALL_BASE_DAMAGE - main.BASE_ATK)
+    self.assertLess(defender.hp, main.MAX_HP - main.BALL_BASE_DAMAGE - main.BASE_ATK + main.BASE_DEF)
     self.assertEqual(ball.haste_boost, 0)
 
   def test_slash_grows_and_pushes_toward_opponent(self):
@@ -417,7 +417,7 @@ class HasteTests(unittest.TestCase):
     ball = main.Ball(None)
     ball.apply_haste_slash(1.0, attacker.pid)
     ball._damage_castle(defender, attacker)
-    self.assertEqual(defender.hp, main.MAX_HP - math.ceil((main.BALL_BASE_DAMAGE + main.BASE_ATK) * (1 + main.HASTE_DAMAGE_BONUS)))
+    self.assertEqual(defender.hp, main.MAX_HP - math.ceil((main.BALL_BASE_DAMAGE + main.BASE_ATK - main.BASE_DEF) * (1 + main.HASTE_DAMAGE_BONUS)))
     ball.update(0.01, attacker, defender)
     self.assertEqual(main.HASTE_SPEED_BONUS, 6.0)
     expected = ball.normal_speed * (1 + main.HASTE_SPEED_BONUS * ball.haste_strength())

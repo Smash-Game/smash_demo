@@ -7,6 +7,7 @@ from smash_demo.shared.rules.ball import (
 from smash_demo.shared.rules.modes import (
     DOUBLES_DAMAGE_MULTIPLIER,
 )
+from smash_demo.shared.rules.player import BASE_MAG
 from smash_demo.shared.rules.skills import (
     HASTE_DAMAGE_BONUS,
 )
@@ -17,10 +18,9 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
   """Apply authoritative castle hit damage, shield absorption, and popup spawn."""
   if ball.castle_damage_cooldowns[target_player.pid] > 0:
     return
-  dmg = ball.base_damage + attacker.current_atk
+  dmg = max(0, ball.base_damage + attacker.current_atk - target_player.current_def)
   if ball.is_smashed:
-    dmg *= 2
-    dmg += ball.smash_mag_bonus
+    dmg = dmg * 1.5 + (BASE_MAG + ball.smash_mag_bonus) * 2
   dmg *= 1.0 + HASTE_DAMAGE_BONUS * ball.haste_strength()
   dmg = math.ceil(dmg)
   if target_player.doubles:

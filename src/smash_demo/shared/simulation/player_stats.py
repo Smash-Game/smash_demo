@@ -2,6 +2,8 @@
 
 from smash_demo.shared.rules.player import (
     BASE_ATK,
+    BASE_DEF,
+    BASE_MAG,
     BREAK_SPEED_MULTIPLIER,
 )
 from smash_demo.shared.rules.skills import (
@@ -22,8 +24,12 @@ def current_atk(player):
   return atk
 
 
+def current_def(_player):
+  return BASE_DEF
+
+
 def current_mag(player):
-  return HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0
+  return BASE_MAG + (HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0)
 
 
 def current_speed(player):

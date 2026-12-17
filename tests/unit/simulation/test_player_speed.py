@@ -66,8 +66,8 @@ class PlayerSpeedTests(unittest.TestCase):
         ball.update(0.0, p1, p2)
         self.assertEqual(ball.game_level, expected)
         self.assertEqual(ball.base_damage, 20 + expected)
-        self.assertEqual(p1.current_atk, 10)
-        self.assertEqual(p2.current_atk, 10)
+        self.assertEqual(p1.current_atk, 20)
+        self.assertEqual(p2.current_atk, 20)
 
   def test_progress_and_level_ignore_smash_speed(self):
     ball = game.Ball(None)

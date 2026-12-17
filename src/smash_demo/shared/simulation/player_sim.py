@@ -176,6 +176,10 @@ class Player:
     return player_stats.current_atk(self)
 
   @property
+  def current_def(self):
+    return player_stats.current_def(self)
+
+  @property
   def current_mag(self):
     return player_stats.current_mag(self)
 

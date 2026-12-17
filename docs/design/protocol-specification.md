@@ -293,7 +293,7 @@ Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`�
 | `last_touch_pid` | uint8 or null | player ID 1/2 |
 | `curve_rate`, `spin_elapsed` | float32 | 有限値、spin_elapsedは0以上 |
 | `speed_hit_credit` | float32 | 0以上 |
-| `smash_mag_bonus` | float32 | 0以上 |
+| `smash_mag_bonus` | float32 | 発動時の基本MAGを除く追加MAG、0以上 |
 | `haste_boost`, `haste_distance` | float32 | 0以上 |
 | `zone_hold_time` | float32[2] | 各側の自陣保持時間 |
 | `damage_popups` | float32[4][] | 最大4件。x/y/実ダメージ/経過時間。表示専用 |

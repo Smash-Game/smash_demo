@@ -202,7 +202,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減・回復待ちなし / 4秒",
         ),
         "Haste": (
-            f"スマッシュダメージ+{HASTE_MAG_BONUS} / 4秒",
+            f"MAG+{HASTE_MAG_BONUS}（スマッシュダメージ+{HASTE_MAG_BONUS * 2}）/ 4秒",
             "3秒後に帰還・斬撃 / 斬撃中スマッシュ不可・スマッシュ中2段階目不可",
         ),
         "Booom": (
@@ -229,7 +229,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"Aura x{GIANT_AURA_MULTIPLIER}, ST cost -25%, instant regen / 4s",
         ),
         "Haste": (
-            f"Smash damage +{HASTE_MAG_BONUS} / 4s",
+            f"MAG +{HASTE_MAG_BONUS} (smash damage +{HASTE_MAG_BONUS * 2}) / 4s",
             "Return after 3s; slash blocks smash, own smash blocks stage 2",
         ),
         "Booom": (

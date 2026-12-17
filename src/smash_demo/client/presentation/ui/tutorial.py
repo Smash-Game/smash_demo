@@ -3,7 +3,7 @@ import math
 from functools import lru_cache
 from smash_demo.client.app.tutorial import LESSONS, category_indices, tutorial_locks_player_movement
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
-from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER
+from smash_demo.shared.rules.skills import BASIC_POWER_ATK_BONUS, GIANT_AURA_MULTIPLIER
 from smash_demo.client.presentation.theme import (
     CYAN, PANEL_BG, SKILL_COLORS, WHITE, YELLOW,
     single_hud_panel_bounds, single_skill_card_bounds,
@@ -172,7 +172,7 @@ def draw_tutorial_spotlight(pg, screen, geom, tutorial):
 
 COMPARISON_NOTES = {
     ("main", "Power"): ("4秒間ATK+19。効果中は相手の球接触ST消費も+5。", "城に当たる前に効果が切れると、城ダメージは戻る。"),
-    ("sub", "Power"): ("4秒間ATK+8。城に届く時の効果にも注目。",),
+    ("sub", "Power"): (f"4秒間ATK+{BASIC_POWER_ATK_BONUS}。城に届く時の効果にも注目。",),
     ("main", "Rainbless"): ("5秒でHPを合計40回復。ここでは最初の2秒を比べる。",),
     ("sub", "Rainbless"): ("HPを回復し、残りのHP枠に2秒間のシールドを得る。",),
     ("main", "Speed"): ("4秒間、移動速度が2倍。計測には操作の違いも含まれる。",),

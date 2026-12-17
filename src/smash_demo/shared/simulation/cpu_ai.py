@@ -9,6 +9,8 @@ from smash_demo.shared.rules.modes import (
 )
 from smash_demo.shared.rules.player import (
     BASE_ATK,
+    BASE_DEF,
+    BASE_MAG,
     MAX_HP,
     MAX_SP,
     MAX_STAMINA,
@@ -365,9 +367,9 @@ def _drinker_emergency_defense(ctx: CpuSkillContext, alcohol_after: float) -> bo
   if not hard_to_block:
     return False
 
-  estimated_hit = ball.base_damage + BASE_ATK
+  estimated_hit = max(0, ball.base_damage + BASE_ATK - BASE_DEF)
   if ball.is_smashed:
-    estimated_hit *= 2
+    estimated_hit = estimated_hit * 1.5 + (BASE_MAG + ball.smash_mag_bonus) * 2
   if p.doubles:
     estimated_hit = math.ceil(estimated_hit * DOUBLES_DAMAGE_MULTIPLIER)
   shield_room = max(0.0, p.max_hp - p.hp - p.shield_amount)

@@ -55,7 +55,7 @@ class DamagePopupTests(unittest.TestCase):
           ball.activate_smash(target.pid, mag=10)
           ball.x = ball.geometry.field_left if side == 1 else ball.geometry.field_right
           resolve_horizontal_boundary(ball, (left, right), left, right)
-          expected = 88 if doubles else 70
+          expected = 82 if doubles else 65
           self.assertEqual(target.hp, main.MAX_HP - expected)
           self.assertEqual(ball.damage_popups[0][2], expected)
           self.assertFalse(ball.is_smashed)
@@ -68,8 +68,8 @@ class DamagePopupTests(unittest.TestCase):
     ball.activate_smash(left.pid)
     ball.x = ball.geometry.field_left
     resolve_horizontal_boundary(ball, (left, right), left, right)
-    self.assertEqual(left.hp, 50)
-    self.assertEqual(ball.damage_popups[0][2], 40)
+    self.assertEqual(left.hp, 45)
+    self.assertEqual(ball.damage_popups[0][2], 45)
 
   def test_own_goal_without_smash_keeps_normal_damage(self):
     left, right = player(1), player(2)
@@ -86,8 +86,24 @@ class DamagePopupTests(unittest.TestCase):
     ball.activate_smash(attacker.pid)
     ball._damage_castle(defender, attacker)
     self.assertEqual(ball.base_damage, 22)
-    self.assertEqual(attacker.current_atk, 10)
-    self.assertEqual(defender.hp, main.MAX_HP - 64)
+    self.assertEqual(attacker.current_atk, 20)
+    self.assertEqual(defender.hp, main.MAX_HP - 68)
+
+  def test_base_smash_and_power_sub_follow_new_formula(self):
+    attacker = main.Player(1, 200, 300, main.BLUE, {}, [], None,
+                           fixed_team=['Power', 'Speed', 'Giant'])
+    defender = player(2)
+    ball = main.Ball(None)
+    self.assertEqual((attacker.current_atk, defender.current_def, attacker.current_mag), (20, 10, 10))
+    ball.activate_smash(attacker.pid, attacker.current_mag)
+    ball._damage_castle(defender, attacker)
+    self.assertEqual(main.MAX_HP - defender.hp, 65)
+    attacker.use_skill(0, ball)
+    self.assertEqual(attacker.current_atk, 29)
+    defender.hp = main.MAX_HP
+    ball.castle_damage_cooldowns[defender.pid] = 0
+    ball._damage_castle(defender, attacker)
+    self.assertEqual(main.MAX_HP - defender.hp, 79)
 
   def test_ball_base_damage_is_reconstructed_from_snapshot(self):
     attacker, defender = player(1), player(2)
