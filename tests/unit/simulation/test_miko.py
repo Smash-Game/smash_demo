@@ -25,10 +25,10 @@ class MikoTests(unittest.TestCase):
       with self.subTest(blessing=blessing):
         p = player(['Power', 'Speed', '神子'])
         p.miko_next = blessing
-        with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', return_value=2):
+        with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', return_value=0):
           p.use_skill(2, game.Ball(None))
         self.assertEqual(p.miko_timers[blessing], 15)
-        self.assertEqual(p.miko_next, 2)
+        self.assertEqual(p.miko_next, 1 if blessing == 0 else 0)
         self.assertEqual(p.slot_cooldowns[2], 15)
         self.assertEqual(p.current_atk, 25 if blessing == 0 else 15)
         self.assertEqual(p.current_def, 17 if blessing == 1 else 7)
@@ -42,6 +42,25 @@ class MikoTests(unittest.TestCase):
       self.assertEqual(p.slot_cooldowns[:2], [8, 8])
       advance_player_timers(p, 8)
       self.assertEqual(p.miko_timers, [0, 0, 0])
+
+  def test_both_followup_options_exclude_previous_blessing(self):
+    from smash_demo.shared.simulation.abilities.miko import _roll_blessing
+    for previous in range(3):
+      with self.subTest(previous=previous):
+        with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', side_effect=[0, 1]):
+          self.assertEqual({_roll_blessing(previous), _roll_blessing(previous)}, set(range(3)) - {previous})
+
+  def test_sub_does_not_repeat_first_blessing(self):
+    for first in range(3):
+      for roll in (0, 1):
+        with self.subTest(first=first, roll=roll):
+          p = player(['神子', 'Speed', 'Power'])
+          with patch('smash_demo.shared.simulation.abilities.miko.random.randrange', side_effect=[first, roll]):
+            p.use_skill(0, game.Ball(None))
+            advance_player_timers(p, 8)
+            p.use_skill(0, game.Ball(None))
+          self.assertNotEqual(p.miko_last_sub, first)
+          self.assertEqual(p.miko_timers[p.miko_last_sub], 8)
 
   def test_healing_is_percent_of_current_max_and_stops_at_expiry(self):
     p = player(['Power', 'Speed', '神子'])

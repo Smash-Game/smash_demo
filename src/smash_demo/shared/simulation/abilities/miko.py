@@ -6,12 +6,21 @@ from smash_demo.shared.rules.skills import (
 )
 
 
+def _roll_blessing(previous=None):
+  if previous is None:
+    return random.randrange(len(MIKO_BLESSINGS))
+  result = random.randrange(len(MIKO_BLESSINGS) - 1)
+  return result + (result >= previous)
+
+
 def apply_miko_skill(player, special, _ball):
-  blessing = player.miko_next if special else random.randrange(len(MIKO_BLESSINGS))
+  blessing = player.miko_next if special else _roll_blessing(player.miko_last_sub)
   duration = MIKO_MAIN_DURATION if special else FIXED_COOLDOWNS[0]
   player.miko_timers[blessing] = max(player.miko_timers[blessing], duration)
   if special:
-    player.miko_next = random.randrange(len(MIKO_BLESSINGS))
+    player.miko_next = _roll_blessing(blessing)
+  else:
+    player.miko_last_sub = blessing
   return True, MIKO_MAIN_DURATION if special else None
 
 
