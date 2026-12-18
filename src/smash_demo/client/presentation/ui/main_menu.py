@@ -213,7 +213,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Giant": (
             f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復"
             if is_local_doubles
-            else "STを12.5回復",
+            else "STを17.5回復",
             f"オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減・回復待ちなし / 4秒",
         ),
         "Haste": (
@@ -224,7 +224,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"相手のST回復待機{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g}倍 / 4秒",
             "準備時1発・4秒ごとに追加 / 1秒後に再使用で起爆",
         ),
-        "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
+        "Drinker": ("水: HP+8・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
         "Shrine Maiden": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
         "Grim Reaper": ("ATK+3・HPダメージの30%回復 / 4秒", "Lv1から15秒強化 / スマッシュ2回で再使用"),
     }
@@ -242,7 +242,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Giant": (
             f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}"
             if is_local_doubles
-            else "ST +12.5",
+            else "ST +17.5",
             f"Aura x{GIANT_AURA_MULTIPLIER}, ST cost -25%, instant regen / 4s",
         ),
         "Haste": (
@@ -253,7 +253,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"Enemy ST recovery delay x{BOOOM_BASIC_REGEN_DELAY_MULTIPLIER:g} / 4s",
             "1 charge +1/4s; press again after 1s to detonate",
         ),
-        "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
+        "Drinker": ("Water: HP +8, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
         "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 15s buff / recharge with 2 smashes"),
     }

@@ -1,5 +1,5 @@
 """Giantキャラクターの固定スキル効果処理。"""
-from smash_demo.shared.rules.skills import GIANT_MAIN_COOLDOWN
+from smash_demo.shared.rules.skills import GIANT_MAIN_COOLDOWN, GIANT_SUB_STAMINA_RECOVERY
 
 
 def apply_giant_skill(player, special: bool, _ball) -> tuple[bool, float | None]:
@@ -8,6 +8,6 @@ def apply_giant_skill(player, special: bool, _ball) -> tuple[bool, float | None]
     player.giant_timer = 4.0
     return True, GIANT_MAIN_COOLDOWN
   else:
-    amount = player.max_stamina / 4 * (2 / 3 if player.doubles else 1)
+    amount = GIANT_SUB_STAMINA_RECOVERY * (2 / 3 if player.doubles else 1)
     player.stamina = min(player.max_stamina, player.stamina + amount)
   return True, None

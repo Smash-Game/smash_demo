@@ -121,7 +121,7 @@ class DrinkerTests(unittest.TestCase):
     p = player(["Drinker", "Speed", "Power"])
     p.hp, p.stamina = 80, 20
     p.use_skill(0, game.Ball(None))
-    self.assertEqual(p.hp, 86)
+    self.assertEqual(p.hp, 88)
     self.assertEqual(p.stamina, 30)
     self.assertEqual(p.basic_uses[0], game.BASIC_SKILL_USES - 1)
 
