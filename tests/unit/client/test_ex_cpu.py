@@ -90,3 +90,19 @@ class ExTests(unittest.TestCase):
       cpu.update(1 / 60, None, ball)
     self.assertTrue(ball.is_smashed)
     self.assertEqual(cpu.sp, 50)
+
+  def test_ex_stops_at_near_target_without_reversing(self):
+    for dt in (1 / 30, 1 / 60, 1 / 144):
+      cpu = self.spawn()
+      cpu.target = (cpu.x - 0.8, cpu.y + 0.6)
+      for _ in range(10):
+        cpu.update(dt, None, self.state.ball, allow_cpu_skills=False)
+        self.assertAlmostEqual(cpu.x, cpu.target[0])
+        self.assertAlmostEqual(cpu.y, cpu.target[1])
+
+  def test_ex_keeps_full_speed_on_long_approach(self):
+    cpu = self.spawn()
+    x = cpu.x
+    cpu.target = (x - 100, cpu.y)
+    cpu.update(1 / 60, None, self.state.ball, allow_cpu_skills=False)
+    self.assertAlmostEqual(x - cpu.x, cpu.current_speed / 60)
