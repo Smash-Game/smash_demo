@@ -36,9 +36,9 @@ class ExTests(unittest.TestCase):
       (cpu.current_atk, cpu.current_def, cpu.current_mag, cpu.max_hp), (20, 8, 2, 130)
     )
     cpu.rng.seed(11)
-    for _ in range(5):
+    for _ in range(4):
       cpu.update(1 / 30, None, s.ball)
-    self.assertEqual(cpu.frame, 10)
+    self.assertEqual(cpu.frame, 8)
     self.assertEqual(cpu.target, (1000, 350))
     self.assertTrue(cpu.queue)
     for _ in range(30):
@@ -76,6 +76,17 @@ class ExTests(unittest.TestCase):
       self.assertEqual(cpu.cpu_level, level)
       cpu.update(1 / 60, None, self.state.ball)
 
+  def test_incoming_tracking_and_prepositioning(self):
+    cpu = self.spawn()
+    ball = self.state.ball
+    ball.vx = -500
+    cpu.update(1 / 60, None, ball)
+    self.assertIn(8, cpu.queue)
+    ball.vx = 500
+    cpu.update(1 / 60, None, ball)
+    self.assertIn(10, cpu.queue)
+    self.assertNotIn(9, cpu.queue)
+
   def test_smash_is_delayed_and_spent_once(self):
     cpu = self.spawn()
     ball = self.state.ball
@@ -83,12 +94,14 @@ class ExTests(unittest.TestCase):
     ball.x = 450
     ball.vx = -500
     ball.vy = 0
-    for _ in range(8):
+    for _ in range(12):
       cpu.update(1 / 60, None, ball)
     self.assertFalse(ball.is_smashed)
-    for _ in range(25):
-      cpu.update(1 / 60, None, ball)
+    cpu.update(1 / 60, None, ball)
     self.assertTrue(ball.is_smashed)
+    self.assertEqual(cpu.sp, 50)
+    for _ in range(12):
+      cpu.update(1 / 60, None, ball)
     self.assertEqual(cpu.sp, 50)
 
   def test_ex_stops_at_near_target_without_reversing(self):

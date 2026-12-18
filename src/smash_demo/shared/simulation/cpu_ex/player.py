@@ -82,8 +82,8 @@ class ExPlayer(Player):
     self.rng = random.Random(seed)
     self.habits = Habits()
     self.last_input = -1
-    self.motor = 13
-    self.choice = 18
+    self.motor = 8
+    self.choice = 12
     self.last_skill = -999
     self.open_until = -1
     adaptation.setup(self)
@@ -106,43 +106,42 @@ class ExPlayer(Player):
     self.habits.observe(self, e, b)
     adaptation.observe(self, e, b)
     feint.observe(self, e, b)
-    if f % 24 == 0:
-      self.motor = max(10, min(19, round(self.rng.gauss(13.5, 1.8))))
-      self.choice = max(self.motor + 2, min(26, round(self.rng.gauss(19, 2.5))))
-    if f % 3 == 0:
-      self.requests = []
-      self.lag = self.motor
-      dx, dy = self.planner(self, e, b, dt * self.motor)
-      sign = 1 if self.side == 1 else -1
-      if sign * b.vx > 0 and (not self.action) and (not self.is_broken):
-        eta = (e.x - b.x) / b.vx
-        if 0 < eta < 0.55:
-          slope, smash = self.habits.predict(e)
-          if abs(slope) > 0.045 or smash > 0.23:
-            expected = max(153, min(547, e.y + slope * min(395, abs(e.x - self.x))))
-            dy = dy * 0.5 + (expected - self.y) * 0.5
-            if e.sp >= 50:
-              dx -= sign * min(60, smash * 110)
-      dx, dy = pressure(self, e, b, dx, dy)
-      if (
-        self.action == "spin"
-        and "Speed" in self.slots[:2]
-        and (f < self.safety)
-        and (self.stamina < 36)
-      ):
-        self.action = self.aim = None
-      timing.decide(self, e, b)
-      dx, dy = rally(self, e, b, dx, dy)
-      dx, dy = adaptation.adjust(self, e, b, dx, dy)
-      dx, dy = feint.decide(self, e, b, dx, dy)
-      self.queue.setdefault(f + self.motor, []).append(
-        (f, (self.x + dx, self.y + dy), [], None, None)
+    # Track incoming trajectories one tick slower than simple positioning.
+    # Predictive targets can already be queued before the opponent hits.
+    sign = 1 if self.side == 1 else -1
+    self.motor = 9 if sign * b.vx < 0 else 8
+    self.requests = []
+    self.lag = self.motor
+    dx, dy = self.planner(self, e, b, dt * self.motor)
+    if sign * b.vx > 0 and (not self.action) and (not self.is_broken):
+      eta = (e.x - b.x) / b.vx
+      if 0 < eta < 0.55:
+        slope, smash = self.habits.predict(e)
+        if abs(slope) > 0.045 or smash > 0.23:
+          expected = max(153, min(547, e.y + slope * min(395, abs(e.x - self.x))))
+          dy = dy * 0.5 + (expected - self.y) * 0.5
+          if e.sp >= 50:
+            dx -= sign * min(60, smash * 110)
+    dx, dy = pressure(self, e, b, dx, dy)
+    if (
+      self.action == "spin"
+      and "Speed" in self.slots[:2]
+      and (f < self.safety)
+      and (self.stamina < 36)
+    ):
+      self.action = self.aim = None
+    timing.decide(self, e, b)
+    dx, dy = rally(self, e, b, dx, dy)
+    dx, dy = adaptation.adjust(self, e, b, dx, dy)
+    dx, dy = feint.decide(self, e, b, dx, dy)
+    self.queue.setdefault(f + self.motor, []).append(
+      (f, (self.x + dx, self.y + dy), [], None, None)
+    )
+    if self.requests:
+      self.queue.setdefault(f + self.choice, []).append(
+        (f, None, self.requests, self.aim, self.action)
       )
-      if self.requests:
-        self.queue.setdefault(f + self.choice, []).append(
-          (f, None, self.requests, self.aim, self.action)
-        )
-      self.requests = None
+    self.requests = None
     for when, target, req, aim, action in self.queue.pop(f, []):
       if target is not None:
         if when > self.last_input:
