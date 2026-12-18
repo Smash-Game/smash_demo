@@ -1,0 +1,92 @@
+"""Fixed singles EX selection, match lifecycle and delayed controls."""
+
+import unittest
+from types import SimpleNamespace
+
+import pygame
+
+from smash_demo.client.app.match_factory import create_match_entities
+from smash_demo.client.app.scenes.actions import menu_confirm
+from smash_demo.client.app.state import ClientAppState, menu_choices
+from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
+
+
+class ExTests(unittest.TestCase):
+  def setUp(self):
+    self.assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    self.state = ClientAppState(fixed_mode=True, p2_is_cpu=True, menu_stage="level", cpu_level=5)
+    self.state.cpu_team = ["Giant", "Speed", "Grim Reaper"]
+
+  def spawn(self):
+    create_match_entities(pygame, self.state, self.assets)
+    return self.state.p2
+
+  def test_select_and_restart(self):
+    s = self.state
+    for jp in (True, False):
+      self.assertEqual(menu_choices(s, jp)[4], "Lv5  EX")
+    s.cpu_level = 2
+    s.menu_cursor = 4
+    menu_confirm(s, self.assets, pygame)
+    self.assertEqual((s.cpu_level, s.menu_stage), (5, "cpu_team"))
+    cpu = self.spawn()
+    self.assertIsInstance(cpu, ExPlayer)
+    self.assertIs(cpu.enemy, s.p1)
+    self.assertEqual(
+      (cpu.current_atk, cpu.current_def, cpu.current_mag, cpu.max_hp), (20, 8, 2, 130)
+    )
+    cpu.rng.seed(11)
+    for _ in range(5):
+      cpu.update(1 / 30, None, s.ball)
+    self.assertEqual(cpu.frame, 10)
+    self.assertEqual(cpu.target, (1000, 350))
+    self.assertTrue(cpu.queue)
+    for _ in range(30):
+      cpu.update(1 / 60, None, s.ball)
+    self.assertNotEqual(cpu.x, 1000)
+    new = self.spawn()
+    self.assertIsNot(cpu.habits, new.habits)
+    self.assertFalse(new.queue)
+    self.assertEqual(new.frame, 0)
+
+  def test_ex_is_local_fixed_singles_only(self):
+    s = self.state
+    for field, value in [
+      ("fixed_mode", False),
+      ("doubles_mode", True),
+      ("online_mode", True),
+      ("p2_is_cpu", False),
+      ("tutorial", object()),
+    ]:
+      with self.subTest(field=field):
+        previous = getattr(s, field)
+        setattr(s, field, value)
+        if field in ("fixed_mode", "doubles_mode"):
+          self.assertEqual(len(menu_choices(s, True)), 4)
+        self.assertNotIsInstance(self.spawn(), ExPlayer)
+        for player in [s.p1, s.p2, *s.extra_players]:
+          self.assertLessEqual(player.cpu_level, 4)
+        setattr(s, field, previous)
+
+  def test_original_levels(self):
+    for level in range(1, 5):
+      self.state.cpu_level = level
+      cpu = self.spawn()
+      self.assertNotIsInstance(cpu, ExPlayer)
+      self.assertEqual(cpu.cpu_level, level)
+      cpu.update(1 / 60, None, self.state.ball)
+
+  def test_smash_is_delayed_and_spent_once(self):
+    cpu = self.spawn()
+    ball = self.state.ball
+    cpu.sp = 100
+    ball.x = 450
+    ball.vx = -500
+    ball.vy = 0
+    for _ in range(8):
+      cpu.update(1 / 60, None, ball)
+    self.assertFalse(ball.is_smashed)
+    for _ in range(25):
+      cpu.update(1 / 60, None, ball)
+    self.assertTrue(ball.is_smashed)
+    self.assertEqual(cpu.sp, 50)

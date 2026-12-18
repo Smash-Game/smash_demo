@@ -17,7 +17,7 @@ class GrimEffectsTests(unittest.TestCase):
     players, ball = make_match((['Power', 'Speed', 'Grim Reaper'],
                                 ['Power', 'Speed', 'Giant']))
     player = players[0]
-    player.blood_points = 17.5
+    player.blood_points = 27.5
     pg = SimpleNamespace(Rect=pygame.Rect, draw=SimpleNamespace(rect=Mock()))
     assets = SimpleNamespace(font_s=Mock(), font_m=Mock())
     app = SimpleNamespace(doubles_mode=False, online_client=None, extra_players=[],
@@ -47,10 +47,10 @@ class GrimEffectsTests(unittest.TestCase):
 
   def test_point_and_level_pulses_follow_observed_state(self):
     tracker = GrimVisualTracker()
-    player = SimpleNamespace(pid=1, blood_points=9.2)
+    player = SimpleNamespace(pid=1, blood_points=19.2)
     tracker.update([player], 0)
     self.assertEqual(tracker.pulse(player, 0), (0.0, False))
-    player.blood_points = 10.1
+    player.blood_points = 20.1
     tracker.update([player], 1)
     self.assertEqual(tracker.pulse(player, 1), (1.0, True))
     self.assertEqual(tracker.pulse(player, 2), (0.0, False))
@@ -76,7 +76,7 @@ class GrimEffectsTests(unittest.TestCase):
     tracker.update([player], 0)
     ball.game_level = 2
     tracker.update([player], 1)
-    self.assertEqual(tracker.pulse(player, 1), (1.0, True))
+    self.assertEqual(tracker.pulse(player, 1), (0.0, False))
     ball.game_level = 3
     tracker.update([player], 2)
     self.assertEqual(tracker.pulse(player, 2), (1.0, True))

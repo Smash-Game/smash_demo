@@ -92,11 +92,14 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
       return ("Human", "CPU", "Online")
     return ("Human", "CPU")
   if stage == "level":
-    return (
+    levels = (
         ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い")
         if use_jp
         else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
     )
+    if app_state.fixed_mode and not app_state.doubles_mode:
+      return levels + ("Lv5  EX",)
+    return levels
   if stage == "cpu_team":
     return (
         ("おすすめ構成", "CPUカスタム")

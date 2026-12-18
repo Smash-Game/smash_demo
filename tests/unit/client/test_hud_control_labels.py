@@ -200,7 +200,7 @@ class HudControlLabelsTests(unittest.TestCase):
     player = SimpleNamespace(
         fixed_team=['Power', 'Speed', 'Grim Reaper'],
         slots=['Power', 'Speed', 'Grim Reaper', None], slot_cooldowns=[0, 0, 0],
-        skill_cooldown=0, is_cpu=False, control_id=1, grim_active=True, blood_points=20,
+        skill_cooldown=0, is_cpu=False, control_id=1, grim_active=True, blood_points=40,
         basic_uses_label=lambda i: '2', has_basic_uses=lambda i: True)
     def rect(x, y, width, height):
       return SimpleNamespace(x=x, y=y, width=width, height=height)

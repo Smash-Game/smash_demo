@@ -11,6 +11,7 @@ from smash_demo.shared.rules import (
     MatchGeometry,
 )
 from smash_demo.shared.simulation import Ball, Player
+from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
 from smash_demo.shared.simulation.abilities.grim_reaper import bind_match
 
 
@@ -80,7 +81,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           geometry=geom,
       )
       player.doubles = True
-      player.cpu_level = app_state.cpu_level
+      player.cpu_level = min(app_state.cpu_level, 4)
       double_players.append(player)
     double_players[0].teammate, double_players[1].teammate = (
         double_players[1],
@@ -139,7 +140,13 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
       ),
       geometry=geom,
   )
-  p2 = Player(
+  use_ex = (
+      app_state.cpu_level == 5 and app_state.fixed_mode and app_state.p2_is_cpu
+      and not app_state.online_mode and not app_state.doubles_mode
+      and getattr(app_state, "tutorial", None) is None
+  )
+  opponent = ExPlayer if use_ex else Player
+  p2 = opponent(
       2,
       geom.field_right - 140,
       geom.center_y_int,
@@ -163,8 +170,10 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           else None
       ),
       geometry=geom,
+      **({"enemy": p1} if use_ex else {}),
   )
-  p2.cpu_level = app_state.cpu_level
+  if not use_ex:
+    p2.cpu_level = min(app_state.cpu_level, 4)
   app_state.p1 = p1
   app_state.p2 = p2
   app_state.ball = Ball(assets.ball_img, assets.smash_ball_img, geometry=geom)

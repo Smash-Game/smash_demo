@@ -1,0 +1,170 @@
+"""V11 CPU for local fixed-team singles. Each match owns its history."""
+
+import random
+from collections import defaultdict
+
+from ..player_sim import Player
+from . import adaptation, feint, timing
+from .counter import counter
+from .hybrid import hybrid
+from .pressure import pressure
+from .rally import rally
+from .strategy import plan
+
+
+class Habits:
+  def __init__(self):
+    self.memory = defaultdict(lambda: [0.0, 0.0, 0.0])
+    self.previous = 0
+    self.hits = -1
+    self.last_smash = False
+    self.reads = self.correct = 0
+
+  def keys(self, e):
+    zone = int(e.y > 400) - int(e.y < 300)
+    return (
+      ("global",),
+      ("zone", zone),
+      ("sequence", self.previous),
+      ("context", zone, self.previous),
+    )
+
+  def predict(self, e):
+    mean = power = weight = 0.0
+    for k, w in zip(self.keys(e), (1, 2, 2, 4)):
+      n, y, s = self.memory[k]
+      if n < 1:
+        continue
+      factor = w * n / (n + 4)
+      mean += factor * y / n
+      power += factor * s / n
+      weight += factor
+    return (mean / (weight + 1), power / (weight + 1))
+
+  def observe(self, p, e, b):
+    if b.hit_count != self.hits:
+      self.hits = b.hit_count
+      if b.last_touch_pid == e.pid and abs(b.vx) > 1:
+        direction = max(-1, min(1, b.vy / abs(b.vx)))
+        pred, _ = self.predict(e)
+        if abs(pred) > 0.12 and abs(direction) > 0.12:
+          self.reads += 1
+          self.correct += int(pred * direction > 0)
+        for k in self.keys(e):
+          n, y, s = self.memory[k]
+          self.memory[k] = [n * 0.87 + 1, y * 0.87 + direction, s * 0.87]
+        self.previous = int(direction > 0.12) - int(direction < -0.12)
+    smash = b.smash_owner == e.pid
+    if smash and (not self.last_smash):
+      for k in self.keys(e):
+        row = self.memory[k]
+        row[2] = min(row[0], row[2] + 1)
+    self.last_smash = smash
+
+
+class ExPlayer(Player):
+  def __init__(self, *args, enemy: Player, seed: int | None = None, **kwargs):
+    super().__init__(*args, **kwargs)
+    self.enemy = enemy
+    self.cpu_level = 5
+    self.allow_spin = True
+    self.front = False
+    self.push = True
+    self.action = self.aim = None
+    self.confirm = self.frame = 0
+    self.queue = {}
+    self.target = (self.x, self.y)
+    self.last_attack = -500
+    self.tick_credit = 0.0
+    self.planner = (
+      hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
+    )
+    self.rng = random.Random(seed)
+    self.habits = Habits()
+    self.last_input = -1
+    self.motor = 13
+    self.choice = 18
+    self.last_skill = -999
+    self.open_until = -1
+    adaptation.setup(self)
+    feint.setup(self)
+
+  def _cpu_get_move(self, ball):
+    return (self.target[0] - self.x, self.target[1] - self.y)
+
+  def _cpu_update_skills(self, dt, b):
+    """Run reaction delays on a 60 Hz clock even when rendering slows."""
+    self.tick_credit += dt * 60
+    while self.tick_credit >= 1 - 1e-09:
+      self.tick_credit -= 1
+      self._think(1 / 60, b)
+
+  def _think(self, dt, b):
+    f = self.frame
+    self.frame += 1
+    e = self.enemy
+    self.habits.observe(self, e, b)
+    adaptation.observe(self, e, b)
+    feint.observe(self, e, b)
+    if f % 24 == 0:
+      self.motor = max(10, min(19, round(self.rng.gauss(13.5, 1.8))))
+      self.choice = max(self.motor + 2, min(26, round(self.rng.gauss(19, 2.5))))
+    if f % 3 == 0:
+      self.requests = []
+      self.lag = self.motor
+      dx, dy = self.planner(self, e, b, dt * self.motor)
+      sign = 1 if self.side == 1 else -1
+      if sign * b.vx > 0 and (not self.action) and (not self.is_broken):
+        eta = (e.x - b.x) / b.vx
+        if 0 < eta < 0.55:
+          slope, smash = self.habits.predict(e)
+          if abs(slope) > 0.045 or smash > 0.23:
+            expected = max(153, min(547, e.y + slope * min(395, abs(e.x - self.x))))
+            dy = dy * 0.5 + (expected - self.y) * 0.5
+            if e.sp >= 50:
+              dx -= sign * min(60, smash * 110)
+      dx, dy = pressure(self, e, b, dx, dy)
+      if (
+        self.action == "spin"
+        and "Speed" in self.slots[:2]
+        and (f < self.safety)
+        and (self.stamina < 36)
+      ):
+        self.action = self.aim = None
+      timing.decide(self, e, b)
+      dx, dy = rally(self, e, b, dx, dy)
+      dx, dy = adaptation.adjust(self, e, b, dx, dy)
+      dx, dy = feint.decide(self, e, b, dx, dy)
+      self.queue.setdefault(f + self.motor, []).append(
+        (f, (self.x + dx, self.y + dy), [], None, None)
+      )
+      if self.requests:
+        self.queue.setdefault(f + self.choice, []).append(
+          (f, None, self.requests, self.aim, self.action)
+        )
+      self.requests = None
+    for when, target, req, aim, action in self.queue.pop(f, []):
+      if target is not None:
+        if when > self.last_input:
+          self.target, self.last_input = (target, when)
+        continue
+      if when <= self.last_skill:
+        continue
+      for i in req:
+        if f - getattr(self, "pressed" + str(i), -999) < 12:
+          continue
+        setattr(self, "pressed" + str(i), f)
+        old = self.move_input
+        if i < 3 and self.slots[i] == "Speed" and aim:
+          self.move_input = aim
+        before = tuple(self.slot_cooldowns)
+        self.use_skill(i, b)
+        self.move_input = old
+        if (
+          i < 3
+          and self.slots[i] == "Speed"
+          and (self.slot_cooldowns[i] > before[i])
+          and (action == "spin")
+        ):
+          self.last_attack = f
+      self.last_skill = when

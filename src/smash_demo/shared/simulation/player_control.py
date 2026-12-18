@@ -4,6 +4,9 @@ import random
 
 def resolve_move_input(player, dt, keys, ball, stick, move_override):
   if player.is_cpu:
+    if player.cpu_level == 5:
+      # EX schedules its own delayed inputs on the simulation clock.
+      return player._cpu_get_move(ball)
     player.cpu_move_timer -= dt
     if player.cpu_move_timer <= 0:
       player.cpu_move_timer = (0.30, 0.20, 0.10, 0.0)[player.cpu_level - 1]

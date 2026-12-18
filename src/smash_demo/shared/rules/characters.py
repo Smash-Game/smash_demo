@@ -28,7 +28,7 @@ CHARACTER_STATS = {
     "Booom": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
     "Drinker": CharacterStats(atk=20, defense=10, mag=10, max_hp=120, max_stamina=50, speed=370),
     "Shrine Maiden": CharacterStats(atk=15, defense=7, mag=18, max_hp=120, max_stamina=50, speed=370),
-    "Grim Reaper": CharacterStats(atk=24, defense=10, mag=2, max_hp=130, max_stamina=50, speed=370),
+    "Grim Reaper": CharacterStats(atk=20, defense=8, mag=2, max_hp=130, max_stamina=50, speed=370),
 }
 CARD_MODE_STATS = CharacterStats(atk=BASE_ATK, defense=BASE_DEF, mag=BASE_MAG)
 

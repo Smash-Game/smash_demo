@@ -27,7 +27,7 @@ def blood_level(player):
   ball = getattr(player, 'match_ball', None)
   team = getattr(player, 'fixed_team', None)
   if team and team[2] == 'Grim Reaper' and ball is not None:
-    level += ball.game_level
+    level += (ball.game_level + 1) // 2
   return level
 
 
