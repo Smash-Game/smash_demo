@@ -5,6 +5,7 @@ from functools import lru_cache
 from smash_demo.client.presentation.theme import GRAY, SKILL_COLORS
 from smash_demo.shared.rules.player import PLAYER_CORE_RADIUS, PLAYER_RADIUS
 from smash_demo.shared.rules.skills import BOOOM_BLAST_DURATION, DRINKER_ALCOHOL_MAX, GIANT_AURA_MULTIPLIER
+from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
 
 NEUTRAL_GEM_LIGHT = (185, 195, 210)
 SMASH_LIGHT_COLOR = (190, 105, 245)
@@ -1307,3 +1308,122 @@ def draw_impact_energy(pg, screen, ball, wind_popups=(), haste_popups=()):
                          round(margin + radius * math.sin(angle) * 0.7)))
         pg.draw.lines(layer, (*color, round(210 * fade)), False, points, 2)
     screen.blit(layer, (round(wall_x - margin), round(y - margin)))
+
+
+class GrimVisualTracker:
+  """Track observed point and level changes for presentation-only pulses."""
+  def __init__(self):
+    self.previous = {}
+    self.pulses = {}
+    self.links = {}
+    self.previous_hp = {}
+    self.heals = {}
+
+  def update(self, players, elapsed):
+    healed_sides = {
+        getattr(player, 'side', None) for player in players
+        if getattr(player, 'hp', None) is not None
+        and player.pid in self.previous_hp
+        and player.hp > self.previous_hp[player.pid] + 0.000001
+    }
+    for player in players:
+      points = max(0.0, getattr(player, 'blood_points', 0.0))
+      current = (int(points), blood_level(player))
+      old = self.previous.get(player.pid)
+      if old is not None and (current[0] > old[0] or current[1] > old[1]):
+        self.pulses[player.pid] = (elapsed, current[1] > old[1])
+      if (old is not None and current[0] > old[0]
+          and any(side is not None and side != getattr(player, 'side', None) for side in healed_sides)):
+        self.links[player.pid] = elapsed
+      self.previous[player.pid] = current
+      hp = getattr(player, 'hp', None)
+      previous_hp = self.previous_hp.get(player.pid)
+      if hp is not None and previous_hp is not None and hp > previous_hp + 0.01 and getattr(player, 'grim_sub_timer', 0) > 0:
+        self.heals[player.pid] = elapsed
+      if hp is not None:
+        self.previous_hp[player.pid] = hp
+
+  def pulse(self, player, elapsed):
+    event = self.pulses.get(player.pid)
+    if event is None:
+      return 0.0, False
+    age = elapsed - event[0]
+    if not 0 <= age < 0.8:
+      return 0.0, False
+    return 1.0 - age / 0.8, event[1]
+
+
+  def link_pulse(self, player, elapsed):
+    started = self.links.get(player.pid)
+    if started is None or not 0 <= elapsed - started < 0.8:
+      return 0.0
+    return 1.0 - (elapsed - started) / 0.8
+
+  def heal_pulse(self, player, elapsed):
+    started = self.heals.get(player.pid)
+    if started is None or not 0 <= elapsed - started < 0.7:
+      return 0.0
+    return 1.0 - (elapsed - started) / 0.7
+
+
+def draw_grim_effects(pg, screen, player, position, elapsed, pulse=0.0, level_up=False, healing=0.0):
+  """Show persistent blood power and the separate temporary sub buff."""
+  active = getattr(player, 'grim_active', False)
+  remaining = getattr(player, 'grim_sub_timer', 0.0)
+  if not active and remaining <= 0 and pulse <= 0 and healing <= 0:
+    return
+  scale = player.scale
+  margin = max(8, math.ceil(player.radius + 75 * scale))
+  layer = pg.Surface((margin * 2 + 1, margin * 2 + 1), pg.SRCALPHA)
+  center = (margin, margin)
+  radius = player.radius + 9 * scale
+  if active:
+    # A subdued dark halo and red embers remain present for the whole skill.
+    pg.draw.circle(layer, (45, 2, 13, 32), center, round(radius + 12 * scale))
+    pg.draw.circle(layer, (155, 15, 34, 70), center, round(radius), max(1, round(2 * scale)))
+    for index in range(8):
+      phase = (elapsed * (0.42 + index % 3 * 0.04) + index / 8) % 1
+      angle = index * math.tau / 8 + 0.2 * math.sin(elapsed + index)
+      x = margin + math.cos(angle) * radius
+      y = margin + math.sin(angle) * radius * 0.65 - phase * 25 * scale
+      alpha = round(160 * math.sin(math.pi * phase))
+      pg.draw.line(layer, (210, 28, 43, alpha), (round(x), round(y)),
+                   (round(x + math.sin(elapsed * 2 + index) * 3 * scale), round(y - 7 * scale)),
+                   max(1, round(2 * scale)))
+  if remaining > 0:
+    fade = min(1.0, remaining / 0.4)
+    for index in range(3):
+      angle = -elapsed * 1.5 + index * math.tau / 3
+      start = (round(margin + math.cos(angle) * (radius + 5 * scale)),
+               round(margin + math.sin(angle) * (radius + 5 * scale)))
+      end = (round(margin + math.cos(angle + 0.32) * (radius + 12 * scale)),
+             round(margin + math.sin(angle + 0.32) * (radius + 12 * scale)))
+      pg.draw.line(layer, (240, 70, 72, round(210 * fade)), start, end, max(1, round(3 * scale)))
+  if pulse > 0:
+    r = round(radius + (1 - pulse) * (28 if level_up else 15) * scale)
+    pg.draw.circle(layer, (255, 90 if level_up else 45, 55, round(105 * pulse)), center,
+                   r, max(1, round((3 if level_up else 2) * scale)))
+  if healing > 0:
+    for index in range(5):
+      angle = index * math.tau / 5 + elapsed
+      distance = (8 + 22 * healing) * scale
+      x = round(margin + math.cos(angle) * distance)
+      y = round(margin + math.sin(angle) * distance)
+      pg.draw.circle(layer, (255, 145, 145, round(220 * healing)), (x, y), max(1, round(2 * scale)))
+  screen.blit(layer, (round(position[0] - margin), round(position[1] - margin)))
+
+
+def draw_grim_blood_link(pg, screen, source, target, elapsed, pulse):
+  """Suggest an observed blood-point gain flowing from the opposing side."""
+  if pulse <= 0:
+    return
+  for index in range(3):
+    t = max(0.0, min(1.0, 1 - pulse + index * 0.12))
+    x = source[0] + (target[0] - source[0]) * t
+    y = source[1] + (target[1] - source[1]) * t - math.sin(t * math.pi) * 20
+    radius = 2 + index
+    particle = pg.Surface((radius * 2 + 1, radius * 2 + 1), pg.SRCALPHA)
+    pg.draw.circle(particle, (200, 25, 44, round(160 * pulse)), (radius, radius), radius)
+    screen.blit(particle, (round(x) - radius, round(y) - radius))
+
+

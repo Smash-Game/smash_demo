@@ -195,3 +195,30 @@ class HudControlLabelsTests(unittest.TestCase):
     self.assertEqual([call.args[3] for call in badge.call_args_list],
                      ["[ONE] SUB 0", "[TWO] SUB 1", "[THREE] MAIN"])
     self.assertEqual([call.args[4] for call in badge.call_args_list], [156, 251, 346])
+
+  def test_grim_main_keeps_emission_after_activation_in_both_layouts(self):
+    player = SimpleNamespace(
+        fixed_team=['Power', 'Speed', 'Grim Reaper'],
+        slots=['Power', 'Speed', 'Grim Reaper', None], slot_cooldowns=[0, 0, 0],
+        skill_cooldown=0, is_cpu=False, control_id=1, grim_active=True, blood_points=50,
+        basic_uses_label=lambda i: '2', has_basic_uses=lambda i: True)
+    def rect(x, y, width, height):
+      return SimpleNamespace(x=x, y=y, width=width, height=height)
+    pygame = SimpleNamespace(Rect=rect, draw=SimpleNamespace(rect=Mock()))
+    assets = SimpleNamespace(font_s=Mock(), font_m=Mock(), card_imgs={})
+    ball = SimpleNamespace(game_level=1)
+    app = SimpleNamespace(online_client=None, ball=ball, match_elapsed=0)
+    with patch('smash_demo.client.presentation.hud_renderer.doubles_player_label', return_value='1P'), \
+         patch('smash_demo.client.presentation.hud_renderer._draw_skill_panel'), \
+         patch('smash_demo.client.presentation.hud_renderer._draw_skill_motif') as motif, \
+         patch('smash_demo.client.presentation.hud_renderer._draw_spirit_energy'), \
+         patch('smash_demo.client.presentation.hud_renderer._draw_control_label'):
+      _draw_slots(pygame, Mock(), SimpleNamespace(field_bottom=590), player,
+                  100, ['', '', '', ''], app, assets)
+      _draw_doubles_slots(pygame, Mock(), player, ball, 100, 20,
+                          ['', '', ''], ['', '', ''], assets)
+    grim_calls = [call for call in motif.call_args_list if call.args[6] == 'Grim Reaper']
+    self.assertEqual(len(grim_calls), 2)
+    self.assertTrue(all(not call.args[9] and call.args[12] == 0 for call in grim_calls))
+    self.assertTrue(all(call.kwargs['persistent_emission'] and call.kwargs['growth'] == 2
+                        for call in grim_calls))

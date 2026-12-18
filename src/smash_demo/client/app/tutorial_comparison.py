@@ -34,6 +34,8 @@ class Comparison:
 
 
 def comparison_profile(kind, character):
+  if character == "Grim Reaper":
+    return "grim"
   if character == "Power" or (character == "Haste" and kind == "sub") or (character == "Booom" and kind == "main"):
     return "castle"
   if character == "Giant" and kind == "main":
@@ -110,10 +112,10 @@ def comparison_use_skill(app, player, slot):
   if c.profile == "warp" and not c.used and math.hypot(player.x - c.anchor[0], player.y - c.anchor[1]) > 20:
     return
   before = (tuple(player.slot_cooldowns), tuple(player.basic_uses), player.drinker_bottles,
-            player.haste_rift is not None, app.ball.booom_owner, player.sp)
+            player.haste_rift is not None, app.ball.booom_owner, player.sp, player.grim_active)
   player.use_skill(slot, app.ball)
   after = (tuple(player.slot_cooldowns), tuple(player.basic_uses), player.drinker_bottles,
-           player.haste_rift is not None, app.ball.booom_owner, player.sp)
+           player.haste_rift is not None, app.ball.booom_owner, player.sp, player.grim_active)
   if slot == target and before != after:
     c.used = True
     if c.profile == "recovery" and c.kind == "sub":
@@ -218,7 +220,9 @@ def advance_comparison(app, dt):
   elif enhanced_ready:
     c.elapsed += dt
     if c.elapsed >= 2.0:
-      if c.character == "Shrine Maiden":
+      if c.character == "Grim Reaper":
+        metrics = [("ブラッドポイント", p.blood_points), ("攻撃力", p.current_atk)]
+      elif c.character == "Shrine Maiden":
         metrics = [("攻撃力", p.current_atk), ("防御力", p.current_def), ("HP", p.hp)]
       elif c.character == "Giant":
         metrics = [("2秒後のST", p.stamina)]

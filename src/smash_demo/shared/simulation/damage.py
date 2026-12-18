@@ -26,6 +26,7 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
   if target_player.doubles:
     dmg = math.ceil(dmg * DOUBLES_DAMAGE_MULTIPLIER)
   dmg = target_player.absorb_damage(dmg)
+  actual_damage = min(target_player.hp, max(0, dmg))
   if dmg > 0 and target_player.hp > 0:
     popup_x = (
         ball.geometry.field_left + 80
@@ -34,6 +35,8 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
     )
     ball.damage_popups.append([popup_x, ball.y, dmg, 0.0])
   target_player.hp = max(0, target_player.hp - dmg)
+  from smash_demo.shared.simulation.abilities.grim_reaper import heal_from_damage
+  heal_from_damage(attacker, target_player, actual_damage)
   ball.castle_damage_cooldowns[target_player.pid] = CASTLE_DAMAGE_COOLDOWN
 
 

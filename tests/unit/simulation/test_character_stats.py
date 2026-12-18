@@ -17,13 +17,14 @@ def player(team=None):
 
 
 class CharacterStatsTests(unittest.TestCase):
-  def test_all_main_characters_have_existing_base_values(self):
+  def test_all_main_characters_use_their_configured_base_values(self):
     self.assertEqual(set(CHARACTER_STATS), set(CHARACTERS))
     for character in CHARACTERS:
       with self.subTest(character=character):
         subs = [name for name in CHARACTERS if name != character][:2]
         p = player([*subs, character])
-        expected = (15, 7, 18) if character == 'Shrine Maiden' else (20, 10, 10)
+        stats = CHARACTER_STATS[character]
+        expected = (stats.atk, stats.defense, stats.mag)
         self.assertEqual((p.current_atk, p.current_def, p.current_mag), expected)
 
   def test_main_definition_is_used_independently_and_buffs_are_added(self):

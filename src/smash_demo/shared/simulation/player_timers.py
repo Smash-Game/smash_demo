@@ -23,6 +23,7 @@ def advance_player_timers(player, dt):
     player.speed_timer = max(0.0, player.speed_timer - dt)
   player.basic_power_timer = max(0.0, player.basic_power_timer - dt)
   player.haste_mag_timer = max(0.0, player.haste_mag_timer - dt)
+  player.grim_sub_timer = max(0.0, player.grim_sub_timer - dt)
   if player.haste_warp_trail is not None:
     player.haste_warp_trail[4] = max(0.0, player.haste_warp_trail[4] - dt)
     if player.haste_warp_trail[4] <= 0:

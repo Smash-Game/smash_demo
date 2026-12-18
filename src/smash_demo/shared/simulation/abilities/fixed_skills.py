@@ -10,6 +10,7 @@ from smash_demo.shared.simulation.abilities.power import apply_power_skill
 from smash_demo.shared.simulation.abilities.rainbless import apply_rainbless_skill
 from smash_demo.shared.simulation.abilities.speed import apply_speed_skill
 from smash_demo.shared.simulation.abilities.miko import apply_miko_skill
+from smash_demo.shared.simulation.abilities.grim_reaper import apply_grim_skill
 
 _FIXED_SKILL_EFFECTS = {
     "Power": apply_power_skill,
@@ -20,6 +21,7 @@ _FIXED_SKILL_EFFECTS = {
     "Booom": apply_booom_skill,
     "Drinker": apply_drinker_skill,
     "Shrine Maiden": apply_miko_skill,
+    "Grim Reaper": apply_grim_skill,
 }
 
 

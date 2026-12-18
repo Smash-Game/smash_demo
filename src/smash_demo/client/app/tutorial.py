@@ -181,6 +181,12 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
     app.p1.hp = app.p1.max_hp - 30
   if character in ("Speed", "Giant", "Drinker"):
     app.p1.stamina = 25
+  if character == "Grim Reaper":
+    from smash_demo.shared.rules.ball import GAME_LEVEL_PROGRESS_INTERVAL, BALL_SPEED_PER_HIT
+    app.ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
+    app.p1.hp = app.p1.max_hp - 30
+    app.p2.hp = app.p2.max_hp - 30
+    tutorial.show_opponent_hp = True
   tutorial.initial_hp, tutorial.initial_stamina = app.p1.hp, app.p1.stamina
   tutorial.last_hp, tutorial.last_stamina = app.p1.hp, app.p1.stamina
   tutorial.last_opponent_hp = app.p2.hp
@@ -337,7 +343,9 @@ def observe_tutorial(app):
       t.last_opponent_hp = app.p2.hp
     done = t.phase >= 2
   elif kind == "sub":
-    if character == "Power":
+    if character == "Grim Reaper":
+      done = p.basic_uses[0] < t.initial_sub_uses
+    elif character == "Power":
       if t.phase == 0 and p.basic_power_timer > 0:
         t.phase = 1
         t.activation_hits = ball.hit_count
@@ -373,6 +381,8 @@ def observe_tutorial(app):
       done = t.phase == 1 and t.dash_window > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
     else:
       done = p.slot_cooldowns[0] > 0 and app.p2.booom_debuff_timer > 0
+  elif character == "Grim Reaper":
+    done = p.grim_active and p.blood_points > 0
   elif character == "Haste":
     if t.phase == 0 and p.haste_rift is not None:
       t.phase = 1

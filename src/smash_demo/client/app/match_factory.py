@@ -11,6 +11,7 @@ from smash_demo.shared.rules import (
     MatchGeometry,
 )
 from smash_demo.shared.simulation import Ball, Player
+from smash_demo.shared.simulation.abilities.grim_reaper import bind_match
 
 
 def create_match_entities(pygame_mod, app_state, assets) -> None:
@@ -114,6 +115,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
         level_growth=DOUBLES_LEVEL_GROWTH,
         geometry=geom,
     )
+    bind_match(app_state.ball, double_players)
     return
 
   p1 = Player(
@@ -166,3 +168,4 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
   app_state.p1 = p1
   app_state.p2 = p2
   app_state.ball = Ball(assets.ball_img, assets.smash_ball_img, geometry=geom)
+  bind_match(app_state.ball, (p1, p2))

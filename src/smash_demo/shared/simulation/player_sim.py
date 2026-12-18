@@ -101,6 +101,11 @@ class Player:
     self.miko_next = random.randrange(3) if self.fixed_team and self.fixed_team[2] == 'Shrine Maiden' else 0
     self.miko_last_sub = None
     self.miko_timers = [0.0, 0.0, 0.0]
+    self.grim_active = False
+    self.blood_points = 0.0
+    self.grim_sub_blood_uses = {}
+    self.grim_sub_timer = 0.0
+    self.match_ball = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
     self.booom_stacks = 1 if self.fixed_team and self.fixed_team[2] == "Booom" else 0
@@ -142,7 +147,7 @@ class Player:
 
   @property
   def max_stamina(self):
-    return player_stats.base_stats(self).max_stamina
+    return player_stats.base_stats(self).max_stamina + player_stats.blood_stamina_bonus(self)
 
   @property
   def hp(self):

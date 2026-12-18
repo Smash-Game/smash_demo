@@ -105,7 +105,10 @@ def detonate_booom(ball, players) -> None:
         attacker.current_atk * BOOOM_CASTLE_MAX_ATK_MULTIPLIER * ratio
     )
     damage = target.absorb_damage(damage)
+    actual_damage = min(target.hp, max(0, damage))
     if damage > 0 and target.hp > 0:
       popup_x = castle_x - 80 if side == 1 else castle_x + 80
       ball.damage_popups.append([popup_x, ball.y, damage, 0.0])
     target.hp = max(0, target.hp - damage)
+    from smash_demo.shared.simulation.abilities.grim_reaper import heal_from_damage
+    heal_from_damage(attacker, target, actual_damage)

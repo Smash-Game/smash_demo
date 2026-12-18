@@ -416,6 +416,14 @@ def _score_miko(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _score_grim(ctx: CpuSkillContext) -> float | None:
+  if ctx.index == 2:
+    return 9.0 if ctx.ball.game_level >= 1 and not ctx.player.grim_active else None
+  if ctx.player.grim_sub_timer <= 0 and ctx.threat:
+    return 7.0 if ctx.hp_missing >= 8 else 5.0
+  return None
+
+
 _CPU_SKILL_SCORERS = {
     "Power": _score_power,
     "Rainbless": _score_rainbless,
@@ -425,6 +433,7 @@ _CPU_SKILL_SCORERS = {
     "Booom": _score_booom,
     "Drinker": _score_drinker,
     "Shrine Maiden": _score_miko,
+    "Grim Reaper": _score_grim,
 }
 
 

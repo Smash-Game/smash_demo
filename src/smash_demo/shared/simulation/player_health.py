@@ -40,7 +40,10 @@ def absorb_damage(player, damage):
 
 
 def restore_hp(player, amount):
+  before = player.hp
   player.hp = min(player.max_hp, player.hp + max(0.0, amount))
+  from smash_demo.shared.simulation.abilities.grim_reaper import record_healing
+  record_healing(player, max(0.0, player.hp - before))
   overflow = max(0.0, player.hp + player.shield_amount - player.max_hp)
   if overflow:
     player.absorb_damage(overflow)

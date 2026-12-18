@@ -226,6 +226,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
         "Shrine Maiden": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
+        "Grim Reaper": ("ATK+3・HPダメージの30%回復 / 4秒", "Lv1から永続発動 / 相手回復で血を得る"),
     }
   else:
     descriptions = {
@@ -254,6 +255,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
+        "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: enemy healing grants blood"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):
@@ -313,23 +315,23 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       shake_until = (app_state.setup_error_until[player_index]
                      - SETUP_DUPLICATE_MESSAGE_DURATION + SETUP_DUPLICATE_SHAKE_DURATION)
       shake = int(5 * math.sin(now * 45)) if selected and now < shake_until else 0
-      rect = pygame_mod.Rect(panel_x + (index % 4) * (cell_w + 6) + shake, grid_y + (index // 4) * 67, cell_w, 60)
+      rect = pygame_mod.Rect(panel_x + (index % 4) * (cell_w + 6) + shake, grid_y + (index // 4) * 57, cell_w, 51)
       color = SKILL_COLORS[character]
       shade = 0.12 if duplicate else 0.26 if selected else 0.18
       background = tuple(min(255, round(18 + channel * shade)) for channel in color)
       pygame_mod.draw.rect(screen, background, rect, border_radius=6)
       pygame_mod.draw.rect(screen, RED if duplicate else CYAN if selected else color, rect, 3 if selected else 2, border_radius=6)
       icon = _setup_skill_icon(pygame_mod, character, 28)
-      screen.blit(icon, icon.get_rect(center=(rect.right - 22, rect.y + 29)))
+      screen.blit(icon, icon.get_rect(center=(rect.right - 22, rect.centery)))
       text = assets.font_s.render(character_display_name(character), True, RED if duplicate else WHITE)
       if text.get_width() > rect.width - 46:
         text = pygame_mod.transform.smoothscale(
             text, (rect.width - 46, max(1, round(text.get_height() * (rect.width - 46) / text.get_width())))
         )
-      screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + (19 if duplicate else 30))))
+      screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + (15 if duplicate else 25))))
       if duplicate:
         text = assets.font_s.render(labels[picks.index(character) + 1], True, RED)
-        screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + 43)))
+        screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + 37)))
     if mode != "top":
       character = CHARACTERS[app_state.setup_grid[player_index]]
       role = (len(picks) == 0) if mode == "quick" else cursor == 1
@@ -340,23 +342,23 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     else:
       message = "サブスキルはクールタイムを共有" if assets.use_jp else "Sub skills share a cooldown"
       text = assets.font_s.render(message, True, YELLOW)
-      screen.blit(text, text.get_rect(center=(center, 518)))
+      screen.blit(text, text.get_rect(center=(center, 548)))
     if time.monotonic() < app_state.setup_error_until[player_index] and mode == "quick":
       message = "すでに選択しています" if assets.use_jp else "Already selected"
       text = assets.font_s.render(message, True, RED)
-      screen.blit(text, text.get_rect(center=(center, 518)))
+      screen.blit(text, text.get_rect(center=(center, 548)))
   instructions = ("上下左右: 選択   決定: 選ぶ   戻る: 解除・戻る" if assets.use_jp
                   else "Move: select   Confirm: choose   Back: undo")
   text = assets.font_s.render(instructions, True, WHITE)
-  screen.blit(text, text.get_rect(center=(cx, 555)))
+  screen.blit(text, text.get_rect(center=(cx, 578)))
   if app_state.online_mode and app_state.online_message:
     text = assets.font_s.render(app_state.online_message, True, RED)
-    screen.blit(text, text.get_rect(center=(cx, 590)))
+    screen.blit(text, text.get_rect(center=(cx, 608)))
   elif not single_setup:
     hint = ("1P: WASD / 1   2P: IJKL / 7   1台操作: 左ボタンで切替" if assets.use_jp
             else "1P: WASD / 1   2P: IJKL / 7   One pad: X switches player")
     text = assets.font_s.render(hint, True, WHITE)
-    screen.blit(text, text.get_rect(center=(cx, 590)))
+    screen.blit(text, text.get_rect(center=(cx, 608)))
 
   if app_state.lobby_leave_confirm and app_state.online_client is not None:
     modal_bg = _make_overlay(pygame_mod, geom, 170)

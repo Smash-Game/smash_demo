@@ -4,11 +4,11 @@ from functools import lru_cache
 
 from smash_demo.client.prediction import reconciled_draw_position
 from smash_demo.client.presentation.effects import (
-    DamageSkillTracker, DissolveOriginTracker, GemActivityTracker, HasteVisualTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
+    DamageSkillTracker, DissolveOriginTracker, GemActivityTracker, GrimVisualTracker, HasteVisualTracker, HitImpactTracker, WindSpinTracker, WindTrailTracker, draw_alcohol_bubbles, draw_ball_energy, draw_contact_sparks,
     draw_haste_ball_energy, draw_hit_impacts, draw_wind_trails,
     draw_impact_energy, draw_player_energy, draw_slime_ball, draw_slime_player, draw_spark_burst,
     draw_smash_lightning, draw_spin_wake, draw_wind_spin_trail, environment_light_sources, ball_reflection_sources,
-    draw_dissolving_energy, gem_light_color, visual_effect_fade,
+    draw_dissolving_energy, draw_grim_effects, draw_grim_blood_link, gem_light_color, visual_effect_fade,
 )
 from smash_demo.client.presentation.hud_renderer import (
     doubles_player_label,
@@ -692,8 +692,21 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
     app_state._damage_skill_tracker = DamageSkillTracker()
   app_state._damage_skill_tracker.update(app_state.ball, players)
   positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
+  if getattr(app_state, '_grim_effect_ball', None) is not app_state.ball:
+    app_state._grim_effect_ball = app_state.ball
+    app_state._grim_visual_tracker = GrimVisualTracker()
+  grim_visual = app_state._grim_visual_tracker
+  grim_visual.update(players, app_state.match_elapsed)
   lights = environment_light_sources(app_state.ball, players)
   lights.extend(_castle_light_sources(geom, app_state))
+  for p, position in zip(players, positions):
+    if getattr(p, 'grim_active', False) or getattr(p, 'grim_sub_timer', 0) > 0:
+      lights.append((position[0], position[1], p.radius, (175, 22, 38), 0.55))
+    pulse = grim_visual.link_pulse(p, app_state.match_elapsed)
+    opponent = next((other_position for other, other_position in zip(players, positions)
+                     if other.side != p.side), None)
+    if opponent is not None and pulse > 0:
+      draw_grim_blood_link(pygame_mod, screen, opponent, position, app_state.match_elapsed, pulse)
   if getattr(app_state, '_gem_effect_ball', None) is not app_state.ball:
     app_state._gem_effect_ball = app_state.ball
     app_state._gem_activity_tracker = GemActivityTracker()
@@ -729,6 +742,9 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                         power_origin if p.fixed_team and p.fixed_team[2] == 'Power' else main_heal_origin,
                         pos)
     draw_miko_blessings(pygame_mod, screen, p, pos, app_state.match_elapsed)
+    grim_pulse, level_up = grim_visual.pulse(p, app_state.match_elapsed)
+    draw_grim_effects(pygame_mod, screen, p, pos, app_state.match_elapsed, grim_pulse, level_up,
+                      grim_visual.heal_pulse(p, app_state.match_elapsed))
     if p.dash_timer > 0:
       trail = pygame_mod.Surface(
           (p.core_radius * 2 + 4, p.core_radius * 2 + 4), pygame_mod.SRCALPHA

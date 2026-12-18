@@ -61,7 +61,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`7.0`（`0x0700`）。検証時はmajorを照合する。v7は基本MAG未満のスマッシュを表現するため負の `smash_mag_bonus` を許可し、v6とは互換性がない。v6ではキャラクターIDを `Shrine Maiden` に変更した。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`8.0`（`0x0800`）。検証時はmajorを照合する。v8はGrim Reaperの状態をPlayer配列に追加し、v7とは互換性がない。v7は負の `smash_mag_bonus` を許可し、v6はキャラクターIDを `Shrine Maiden` に変更した。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -283,6 +283,9 @@ Player状態フィールド（wire上の配列順序は固定。末尾の拡張�
 | `haste_smash_sealed` | bool | Hasteの斬撃によるスマッシュ封印が継続中か |
 | `miko_next` | uint8 | Shrine Maidenの次の加護。0:力、1:守、2:癒 |
 | `miko_timers` | float32[3] | 力・守・癒の残り秒数。各0〜15 |
+| `grim_active` | bool | Grim Reaperのメイン効果が発動済みか |
+| `blood_points` | float32 | ブラッドポイント、0以上 |
+| `grim_sub_timer` | float32 | サブ効果の残り秒数、0〜4 |
 
 Ball状態フィールド（すべて必須。`smash_owner`と`last_touch_pid`はnull可）:
 
@@ -368,6 +371,7 @@ clock同期を行わず、往復時間のみを測定する。
 
 - Player: `player_id, side, x, y, vx, vy, hp, shields, stamina, break_timer, hit_cooldown_timer, sp, sp_flash_timer, fixed_team, slots, deck, slot_cooldowns, basic_uses, skill_cooldown, attack_growth, base_speed, radius, power_timer, speed_timer, basic_power_timer, heal_timer, giant_timer, haste_mag_timer, dash_timer, dash_direction, haste_rift, haste_slash, haste_warp_trail, max_hp, corrosion_flash`
 - Player拡張: `booom_stacks, booom_flinch_timer, alcohol, drinker_bottles, drinker_charge, drinker_phase, haste_smash_sealed`（封印状態を付ける場合は7項目すべてをこの順で追加）
+- 続くPlayer拡張: `miko_next, miko_timers, grim_active, blood_points, grim_sub_timer`。Grim Reaperの3項目を付ける場合は前の拡張項目も含める。
 - Ball: `x, y, vx, vy, elapsed, hit_count, smash_owner, last_touch_pid, curve_rate, spin_elapsed, speed_hit_credit, smash_mag_bonus, haste_boost, haste_distance, zone_hold_time, damage_popups`
 
 このSnapshot配列の順序変更や要素追加は互換性を壊すためmajor versionを上げる。Unity/C#側はこの言語非依存の順序をスキーマとして実装する。

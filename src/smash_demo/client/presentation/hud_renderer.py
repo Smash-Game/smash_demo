@@ -43,6 +43,7 @@ from smash_demo.shared.rules import (
     SP_READY_FLASH_DURATION,
 )
 from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash, haste_second_stage_blocked
+from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
 
 
 _DAMAGE_POPUP_SETTLE_TIME = 0.55
@@ -488,6 +489,9 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   )
   if not p.fixed_team:
     status_str += f"  Deck: {len(p.deck)}"
+  elif p.fixed_team[2] == "Grim Reaper":
+    from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
+    status_str += f"  BLOOD {blood_level(p)} ({p.blood_points:.0f})"
   info_txt = assets.font_s.render(
       status_str, True, YELLOW if p.sp >= MAX_SP else WHITE
   )
@@ -605,6 +609,11 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
   if _haste_second_stage(player, index, skill, cooldown) and haste_second_stage_blocked(player, ball):
     return "SEALED", 0.0
   if getattr(player, 'fixed_team', None) and index == 2:
+    if skill == 'Grim Reaper':
+      if getattr(player, 'grim_active', False):
+        return 'ACTIVE', 1.0
+      if getattr(ball, 'game_level', 0) < 1:
+        return 'LV 1', 0.0
     if skill == 'Drinker' and getattr(player, 'drinker_bottles', 0) <= 0:
       return 'CHARGE', min(1.0, max(0.0, getattr(player, 'drinker_charge', 0) / DRINKER_BOTTLE_INTERVAL))
     if skill == 'Booom':
@@ -793,6 +802,9 @@ def _skill_motif(pygame_mod, skill):
     draw.polygon(layer, ink, [(32, 7), (37, 25), (55, 32), (37, 38),
                               (32, 57), (27, 38), (9, 32), (27, 25)], 4)
     draw.circle(layer, ink, (32, 32), 5, 2)
+  elif skill == 'Grim Reaper':
+    draw.lines(layer, ink, False, [(20, 57), (27, 43), (35, 28), (46, 12)], 5)
+    draw.lines(layer, ink, False, [(17, 12), (28, 5), (42, 6), (53, 13), (58, 23), (46, 17), (34, 17), (24, 21)], 5)
   return layer
 
 
@@ -808,9 +820,11 @@ def _motif_line_points(pygame_mod, skill):
 
 
 def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
-                         intensity=1.0, stacks=None, main_effect=None):
+                         intensity=1.0, stacks=None, main_effect=None, growth=0):
   """Emanate each skill's distinctive energy from its symbol's actual strokes."""
-  margin = max(14, size // 2)
+  grim_main = skill == 'Grim Reaper' and bool(main_effect)
+  flame_scale = min(3.0, 1.0 + max(0, growth) * 0.12) if grim_main else 1.0
+  margin = max(14, size // 2, math.ceil(size * (0.30 * flame_scale + 0.1))) if grim_main else max(14, size // 2)
   dim = size + 2 * margin
   haze = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
   sparks = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
@@ -836,6 +850,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
          (250, 195, 65) if beer else tuple(min(255, round(c * 0.9 + 20)) for c in color))
   if blessing:
     glow, hot = (230, 230, 230), (255, 255, 255)
+  elif grim_main:
+    glow, hot = (105, 8, 28), (220, 38, 48)
   for index, (sx, sy) in enumerate(_motif_line_points(pygame_mod, skill)):
     if skill == 'MikoHeal' and index % 3:
       continue
@@ -847,7 +863,20 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
     base_glow = (0.65 + 0.35 * blast_level) if blast else 1.0
     haze_radius = max(2, round(size / 12 * leak_scale)) if blessing else max(3, size // 12)
     pygame_mod.draw.circle(haze, (*glow, round(75 * intensity * base_glow)), (px, py), haze_radius)
-    if fire:
+    if grim_main:
+      # Dark tongues rise directly from the scythe's strokes.
+      length = size * (0.10 + 0.20 * phase) * flame_scale
+      tip = (round(px + wave * size * 0.07), round(py - length))
+      width = max(2, round(size * 0.09 * (1 - phase * 0.35) * math.sqrt(flame_scale)))
+      pygame_mod.draw.polygon(haze, (48, 3, 14, round(185 * intensity * (1 - phase * 0.4))),
+                              [(px - width, py), (px - width // 2, round(py - length * 0.45)),
+                               tip, (px + width, py)])
+      pygame_mod.draw.line(sparks, (*hot, round(190 * intensity * (1 - phase))),
+                           (px, py), tip, max(1, size // 26))
+      if index % 7 == 0:
+        pygame_mod.draw.circle(accents, (245, 55, 60, round(180 * intensity * (1 - phase))),
+                               tip, max(1, size // 45))
+    elif fire:
       length = size * (0.12 + 0.22 * phase) * leak_scale
       tip = (round(px + wave * size * 0.08 * leak_scale), round(py - length))
       pygame_mod.draw.line(haze, (*glow, round(120 * intensity * (1 - phase * 0.35))), (px, py), tip, max(3, size // 10))
@@ -892,7 +921,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
     else:
       dx, dy = sx - 32, sy - 32
       distance = max(1.0, math.hypot(dx, dy))
-      length = size * ((0.07 + (0.11 + 0.18 * blast_level) * phase) if blast else (0.025 + 0.06 * phase))
+      length = size * ((0.07 + (0.11 + 0.18 * blast_level) * phase) if blast else
+                       (0.07 + 0.14 * phase) if grim_main else (0.025 + 0.06 * phase))
       tip = (round(px + dx / distance * length), round(py + dy / distance * length))
       if blast and index % 3 == 0:
         pygame_mod.draw.circle(sparks, (*hot, round((105 + 80 * blast_level) * intensity * (1 - phase))),
@@ -1001,7 +1031,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
 
 
 def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, elapsed, ready,
-                      is_main=False, stacks=None, glow_opacity=None, scatter=True):
+                      is_main=False, stacks=None, glow_opacity=None, scatter=True,
+                      persistent_emission=False, growth=0):
   if not skill:
     return
   size = min(60, height - 8, width - 12)
@@ -1010,7 +1041,10 @@ def _draw_skill_motif(pygame_mod, screen, x, y, width, height, skill, color, ela
   opacity = float(ready) if glow_opacity is None else max(0.0, min(1.0, glow_opacity))
   if skill in ('MikoPower', 'MikoGuard', 'MikoHeal') and not ready:
     opacity = 0.0
-  if opacity > 0:
+  if persistent_emission:
+    _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
+                         1.0, stacks, is_main, growth)
+  elif opacity > 0:
     _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
                          (1.0 if is_main else 0.55) * opacity, stacks, is_main)
     if not ready and scatter:
@@ -1118,9 +1152,11 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
         p, app_state.ball, i, sk, cd
     )
     state, progress = _skill_display_state(p, app_state.ball, i, sk, cd, remote_ready, stock_limit)
-    glow = (tracker.opacity(p, i, sk, state == 'READY', app_state.match_elapsed,
+    active_grim = i == 2 and sk == 'Grim Reaper' and getattr(p, 'grim_active', False)
+    glowing = state == 'READY'
+    glow = (tracker.opacity(p, i, sk, glowing, app_state.match_elapsed,
                             passive_unavailable=sk == 'Haste' and state == 'SEALED')
-            if tracker else float(state == 'READY'))
+            if tracker else float(glowing))
 
     uses_image = bool(sk and assets.card_imgs.get(sk)) and sk != "Smash Ball"
     if sk == "Smash Ball":
@@ -1131,16 +1167,18 @@ def _draw_slots(pygame_mod, screen, geom, p, start_x, labels, app_state, assets)
     else:
       col = SKILL_COLORS.get(sk, GRAY)
       _draw_skill_panel(pygame_mod, screen, x, y, card_w, card_h, col, 13,
-                        1.0 if state == 'READY' else 0.48 * progress)
+                        1.0 if glowing else 0.48 * progress)
 
     if sk and glow > 0:
       _draw_spirit_energy(pygame_mod, screen, x, y, card_w, card_h,
                           SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, glow)
     if sk and sk != 'Smash Ball' and not uses_image:
       _draw_skill_motif(pygame_mod, screen, x, y, card_w, card_h, _slot_motif(p, i, sk, cd),
-                        SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, state == 'READY',
+                        SKILL_COLORS.get(sk, GRAY), app_state.match_elapsed, glowing,
                         bool(p.fixed_team and i == 2), _booom_card_stacks(p, app_state.ball, i, sk), glow,
-                        tracker.scatters(p, i) if tracker else True)
+                        tracker.scatters(p, i) if tracker else True,
+                        persistent_emission=active_grim,
+                        growth=blood_level(p) if active_grim else 0)
 
     if sk == "Smash Ball":
       dark_height = int(card_h * (1.0 - smash_charge_progress(p.sp, stock_limit)))
@@ -1210,23 +1248,27 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
     cooldown = player.slot_cooldowns[index]
     remote_ready = _is_booom_remote_ready(player, ball, index, skill, cooldown)
     state, progress = _skill_display_state(player, ball, index, skill, cooldown, remote_ready)
-    glow = (glow_tracker.opacity(player, index, skill, state == 'READY', elapsed,
+    active_grim = index == 2 and skill == 'Grim Reaper' and getattr(player, 'grim_active', False)
+    glowing = state == 'READY'
+    glow = (glow_tracker.opacity(player, index, skill, glowing, elapsed,
                                  passive_unavailable=skill == 'Haste' and state == 'SEALED')
-            if glow_tracker else float(state == 'READY'))
+            if glow_tracker else float(glowing))
     rect = pygame_mod.Rect(x + 52 + position * 95, y, 90, 48)
     if index == 2 and skill == "Drinker":
       _draw_alcohol_gauge(pygame_mod, screen, player, rect.x, rect.y - 18, rect.width, assets.font_s)
       _draw_drinker_mugs(pygame_mod, screen, rect.x + 12, rect.y - 35, player.drinker_bottles)
     color = SKILL_COLORS.get(skill, GRAY)
     _draw_skill_panel(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height, color, 8,
-                      1.0 if state == 'READY' else 0.48 * progress)
+                      1.0 if glowing else 0.48 * progress)
     if skill and glow > 0:
       _draw_spirit_energy(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height, color, elapsed, glow)
     if skill:
       _draw_skill_motif(pygame_mod, screen, rect.x, rect.y, rect.width, rect.height,
                         _slot_motif(player, index, skill, cooldown), color, elapsed,
-                        state == 'READY', index == 2, _booom_card_stacks(player, ball, index, skill), glow,
-                        glow_tracker.scatters(player, index) if glow_tracker else True)
+                        glowing, index == 2, _booom_card_stacks(player, ball, index, skill), glow,
+                        glow_tracker.scatters(player, index) if glow_tracker else True,
+                        persistent_emission=active_grim,
+                        growth=blood_level(player) if active_grim else 0)
     border = tuple(round(80 + c * 0.48) for c in color) if state == 'READY' else (66, 76, 94)
     pygame_mod.draw.rect(screen, border, rect, 1, border_radius=8)
     role_text = "MAIN" if index == 2 else f"SUB {player.basic_uses_label(index)}"

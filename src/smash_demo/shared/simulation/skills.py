@@ -8,8 +8,10 @@ from smash_demo.shared.simulation.abilities import (
 )
 from smash_demo.shared.rules.skills import (
     FIXED_COOLDOWNS,
+    GRIM_SMASH_BLOOD_POINTS,
     SKILL_COOLDOWN,
 )
+from smash_demo.shared.simulation.abilities.grim_reaper import award_action_points, award_sub_skill_points
 
 
 
@@ -34,6 +36,7 @@ def _execute_fixed_skill(player, slot_idx: int, skill: str, ball) -> None:
         cooldown_override if cooldown_override is not None else FIXED_COOLDOWNS[2]
     )
   else:
+    award_sub_skill_points(player, skill)
     if skill != "Speed":
       player.basic_uses[slot_idx] -= 1
     player.slot_cooldowns[0] = player.slot_cooldowns[1] = FIXED_COOLDOWNS[slot_idx]
@@ -64,6 +67,8 @@ def execute_skill(player, slot_idx: int, ball) -> None:
   if not activated:
     return
 
+  if skill == "Smash Ball":
+    award_action_points(player, GRIM_SMASH_BLOOD_POINTS)
   if draw_next:
     player.slots[slot_idx] = draw_card(player)
   player.skill_cooldown = max(player.skill_cooldown, cd)

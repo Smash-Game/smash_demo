@@ -49,6 +49,7 @@ SKILL_COLORS = {
     "Booom": (255, 150, 55),
     "Drinker": (225, 165, 65),
     "Shrine Maiden": (245, 195, 215),
+    "Grim Reaper": (180, 55, 85),
 }
 
 

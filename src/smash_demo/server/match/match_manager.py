@@ -7,6 +7,7 @@ from smash_demo.shared.rules import (
     SINGLES_GEOMETRY,
 )
 from smash_demo.shared.simulation import Ball, Player, determine_winner
+from smash_demo.shared.simulation.abilities.grim_reaper import bind_match
 
 
 def make_match(teams=None):
@@ -35,7 +36,9 @@ def make_match(teams=None):
       fixed_team=teams[1],
       geometry=geom,
   )
-  return [p1, p2], Ball(None, geometry=geom)
+  ball = Ball(None, geometry=geom)
+  bind_match(ball, (p1, p2))
+  return [p1, p2], ball
 
 
 class MatchManager:

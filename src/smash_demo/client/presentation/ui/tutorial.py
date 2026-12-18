@@ -19,6 +19,7 @@ DESCRIPTIONS = {
     "Booom": ("ボールに爆弾を付け、再発動で起爆", "相手のST回復待ちを延長"),
     "Drinker": ("酒を飲み、シールドを獲得", "水を飲み、HPとSTを回復"),
     "Shrine Maiden": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
+    "Grim Reaper": ("相手の回復を血の力に変える", "攻撃力を高め、与えたダメージで回復"),
 }
 DESCRIPTIONS_EN = {
     "Power": ("Boost attack and enemy stamina drain", "Temporarily boost attack"),
@@ -29,6 +30,7 @@ DESCRIPTIONS_EN = {
     "Booom": ("Attach a bomb; activate again to detonate", "Delay enemy stamina recovery"),
     "Drinker": ("Drink alcohol and gain a shield", "Drink water to restore HP and stamina"),
     "Shrine Maiden": ("Use the shown blessing for 15 seconds", "Gain a random blessing for 8 seconds"),
+    "Grim Reaper": ("Turn enemy healing into blood power", "Boost attack and heal from damage"),
 }
 
 INTRO_JP = {
@@ -59,6 +61,8 @@ INTRO_JP = {
     ("sub", "Drinker"): ("水を飲むとHPとスタミナを回復する。", "減ったスタミナを水で回復しよう。"),
     ("main", "Shrine Maiden"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
     ("sub", "Shrine Maiden"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
+    ("main", "Grim Reaper"): ("Lv1でメインを発動しよう。", "相手が回復するとブラッドポイントを獲得する。"),
+    ("sub", "Grim Reaper"): ("ATKを高め、相手にダメージを与えよう。", "4秒間ATK+3、与えたHPダメージの30%回復。"),
 }
 
 BASIC_INSIGHTS = {
@@ -191,6 +195,8 @@ COMPARISON_NOTES = {
     ("sub", "Drinker"): ("水でHP+6・ST+10。自然回復との違いを比べる。",),
     ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
     ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
+    ("main", "Grim Reaper"): ("Lv1から発動可能。相手を回復し、回復量からポイントを得る。",),
+    ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
 }
 
 

@@ -139,6 +139,9 @@ class TutorialTests(unittest.TestCase):
         elif kind == "sub" and character == "Booom":
           ball.update(0.016, player, self.app.p2)
           observe_tutorial(self.app)
+        elif kind == "main" and character == "Grim Reaper":
+          ball.update(0.1, player, self.app.p2)
+          observe_tutorial(self.app)
         elif kind == "sub" and character == "Rainbless":
           self.assertEqual(t.phase, 1)
           ball._damage_castle(player, self.app.p2)
