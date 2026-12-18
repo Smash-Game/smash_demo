@@ -27,6 +27,19 @@ from smash_demo.shared.rules import MAX_SP
 
 
 class SmashEffectTests(unittest.TestCase):
+  def test_grim_main_card_displays_smash_recharge_progress(self):
+    player = SimpleNamespace(fixed_team=('Power', 'Speed', 'Grim Reaper'),
+                             is_broken=False, grim_active=False, grim_smashes_remaining=2)
+    ball = SimpleNamespace(game_level=1)
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Grim Reaper', 0), ('SM 0/2', 0.0))
+    player.grim_smashes_remaining = 1
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Grim Reaper', 0), ('SM 1/2', 0.5))
+    player.grim_smashes_remaining = 0
+    player.grim_active = True
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Grim Reaper', 0), ('ACTIVE', 1.0))
+    player.grim_active = False
+    self.assertEqual(_skill_display_state(player, ball, 2, 'Grim Reaper', 0), ('READY', 1.0))
+
   def test_blessing_card_glyphs_have_no_frame_or_glow_when_cooling(self):
     import pygame
     pygame.font.init()

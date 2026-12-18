@@ -102,6 +102,9 @@ class Player:
     self.miko_last_sub = None
     self.miko_timers = [0.0, 0.0, 0.0]
     self.grim_active = False
+    self.grim_main_timer = 0.0
+    self.grim_smashes_remaining = 0
+    self.grim_hp_bonus = 0.0
     self.blood_points = 0.0
     self.grim_sub_blood_uses = {}
     self.grim_sub_timer = 0.0
@@ -163,7 +166,14 @@ class Player:
 
   @max_hp.setter
   def max_hp(self, value):
-    self.health_limit[0] = max(0.0, min(self.initial_max_hp, value))
+    self.health_limit[0] = max(0.0, min(self.max_hp_ceiling, value))
+
+  @property
+  def max_hp_ceiling(self):
+    bonus = self.grim_hp_bonus
+    if self.teammate is not None:
+      bonus += self.teammate.grim_hp_bonus
+    return self.initial_max_hp + bonus
 
   def apply_corrosion(self, amount, flash=False):
     return player_health.apply_corrosion(self, amount, flash)

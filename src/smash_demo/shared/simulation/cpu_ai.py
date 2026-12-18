@@ -418,7 +418,7 @@ def _score_miko(ctx: CpuSkillContext) -> float | None:
 
 def _score_grim(ctx: CpuSkillContext) -> float | None:
   if ctx.index == 2:
-    return 9.0 if ctx.ball.game_level >= 1 and not ctx.player.grim_active else None
+    return 9.0 if ctx.ball.game_level >= 1 and not ctx.player.grim_active and ctx.player.grim_smashes_remaining == 0 else None
   if ctx.player.grim_sub_timer <= 0 and ctx.threat:
     return 7.0 if ctx.hp_missing >= 8 else 5.0
   return None

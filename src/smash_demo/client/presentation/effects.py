@@ -1320,11 +1320,11 @@ class GrimVisualTracker:
     self.heals = {}
 
   def update(self, players, elapsed):
-    healed_sides = {
+    damaged_sides = {
         getattr(player, 'side', None) for player in players
         if getattr(player, 'hp', None) is not None
         and player.pid in self.previous_hp
-        and player.hp > self.previous_hp[player.pid] + 0.000001
+        and player.hp < self.previous_hp[player.pid] - 0.000001
     }
     for player in players:
       points = max(0.0, getattr(player, 'blood_points', 0.0))
@@ -1333,7 +1333,7 @@ class GrimVisualTracker:
       if old is not None and (current[0] > old[0] or current[1] > old[1]):
         self.pulses[player.pid] = (elapsed, current[1] > old[1])
       if (old is not None and current[0] > old[0]
-          and any(side is not None and side != getattr(player, 'side', None) for side in healed_sides)):
+          and any(side is not None and side != getattr(player, 'side', None) for side in damaged_sides)):
         self.links[player.pid] = elapsed
       self.previous[player.pid] = current
       hp = getattr(player, 'hp', None)

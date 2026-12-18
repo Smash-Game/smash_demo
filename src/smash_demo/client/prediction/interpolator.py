@@ -21,7 +21,10 @@ def apply_online_snapshot(players, ball, state) -> None:
     player.initial_max_hp = CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp
     for field in ONLINE_PLAYER_STATE_FIELDS:
       if field in data:
-        setattr(player, field, data[field])
+        if field == 'max_hp':
+          player.health_limit[0] = data[field]
+        else:
+          setattr(player, field, data[field])
     player.is_cpu = False
   data = state.get("ball", {})
   for field in ONLINE_BALL_STATE_FIELDS:

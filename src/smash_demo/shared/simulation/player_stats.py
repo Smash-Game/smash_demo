@@ -19,7 +19,7 @@ def base_stats(player):
 
 
 def current_atk(player):
-  atk = base_stats(player).atk + int(player.alcohol / DRINKER_ALCOHOL_PER_ATK) + blood_level(player) * GRIM_ATK_PER_LEVEL
+  atk = base_stats(player).atk + int(player.alcohol / DRINKER_ALCOHOL_PER_ATK) + (blood_level(player) * GRIM_ATK_PER_LEVEL if player.grim_active else 0)
   if player.power_timer > 0:
     atk += POWER_ATK_BONUS
   if player.basic_power_timer > 0:
@@ -30,7 +30,7 @@ def current_atk(player):
 
 
 def current_def(player):
-  return (base_stats(player).defense + blood_level(player) * GRIM_DEF_PER_LEVEL
+  return (base_stats(player).defense + (blood_level(player) * GRIM_DEF_PER_LEVEL if player.grim_active else 0)
           + (MIKO_STAT_BONUS if player.miko_timers[1] > 0 else 0))
 
 
@@ -49,4 +49,4 @@ def current_speed(player):
 
 
 def blood_stamina_bonus(player):
-  return blood_level(player) * GRIM_STAMINA_PER_LEVEL
+  return blood_level(player) * GRIM_STAMINA_PER_LEVEL if player.grim_active else 0

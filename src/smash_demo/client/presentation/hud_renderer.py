@@ -39,6 +39,7 @@ from smash_demo.shared.rules import (
     MAX_SP,
     MIKO_MAIN_DURATION,
     GIANT_MAIN_COOLDOWN,
+    GRIM_COOLDOWN_SMASHES,
     SKILL_COOLDOWN,
     SP_READY_FLASH_DURATION,
 )
@@ -104,21 +105,22 @@ def draw_health_bar(screen, player, x, y, width, height, pygame_mod=None):
     import pygame as pygame_mod
   hp = max(0.0, min(player.max_hp, player.hp))
   total = min(player.max_hp, hp + player.shield_amount)
-  hp_width = round(width * hp / player.initial_max_hp)
-  total_width = round(width * total / player.initial_max_hp)
-  cap_width = round(width * player.max_hp / player.initial_max_hp)
+  ceiling = player.max_hp_ceiling
+  hp_width = round(width * hp / ceiling)
+  total_width = round(width * total / ceiling)
+  cap_width = round(width * player.max_hp / ceiling)
   pygame_mod.draw.rect(screen, DARK_GRAY, (x, y, width, height))
   if cap_width < width:
     pygame_mod.draw.rect(
         screen, (155, 35, 48), (x + cap_width, y, width - cap_width, height)
     )
   pygame_mod.draw.rect(
-      screen, (30, 215, 105) if hp / player.initial_max_hp > 0.3 else (240, 55, 65), (x, y, hp_width, height)
+      screen, (30, 215, 105) if hp / ceiling > 0.3 else (240, 55, 65), (x, y, hp_width, height)
   )
   if hp_width > 0:
-    pygame_mod.draw.rect(screen, (185, 245, 215) if hp / player.initial_max_hp > 0.3 else (255, 175, 175),
+    pygame_mod.draw.rect(screen, (185, 245, 215) if hp / ceiling > 0.3 else (255, 175, 175),
                          (x, y, hp_width, 2))
-    pygame_mod.draw.rect(screen, (20, 85, 75) if hp / player.initial_max_hp > 0.3 else (95, 30, 42),
+    pygame_mod.draw.rect(screen, (20, 85, 75) if hp / ceiling > 0.3 else (95, 30, 42),
                          (x, y + height - 3, hp_width, 3))
   if total_width > hp_width:
     pygame_mod.draw.rect(
@@ -610,6 +612,10 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
     return "SEALED", 0.0
   if getattr(player, 'fixed_team', None) and index == 2:
     if skill == 'Grim Reaper':
+      remaining = getattr(player, 'grim_smashes_remaining', 0)
+      if remaining > 0:
+        completed = GRIM_COOLDOWN_SMASHES - remaining
+        return f'SM {completed}/{GRIM_COOLDOWN_SMASHES}', completed / GRIM_COOLDOWN_SMASHES
       if getattr(player, 'grim_active', False):
         return 'ACTIVE', 1.0
       if getattr(ball, 'game_level', 0) < 1:
@@ -851,7 +857,7 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   if blessing:
     glow, hot = (230, 230, 230), (255, 255, 255)
   elif grim_main:
-    glow, hot = (105, 8, 28), (220, 38, 48)
+    glow, hot = (135, 12, 30), (240, 50, 55)
   for index, (sx, sy) in enumerate(_motif_line_points(pygame_mod, skill)):
     if skill == 'MikoHeal' and index % 3:
       continue
@@ -862,7 +868,8 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
     wave = math.sin(elapsed * 3 + index * 1.7)
     base_glow = (0.65 + 0.35 * blast_level) if blast else 1.0
     haze_radius = max(2, round(size / 12 * leak_scale)) if blessing else max(3, size // 12)
-    pygame_mod.draw.circle(haze, (*glow, round(75 * intensity * base_glow)), (px, py), haze_radius)
+    haze_alpha = 95 if grim_main else 75
+    pygame_mod.draw.circle(haze, (*glow, round(haze_alpha * intensity * base_glow)), (px, py), haze_radius)
     if grim_main:
       # Dark tongues rise directly from the scythe's strokes.
       length = size * (0.10 + 0.20 * phase) * flame_scale
@@ -871,10 +878,10 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
       pygame_mod.draw.polygon(haze, (48, 3, 14, round(185 * intensity * (1 - phase * 0.4))),
                               [(px - width, py), (px - width // 2, round(py - length * 0.45)),
                                tip, (px + width, py)])
-      pygame_mod.draw.line(sparks, (*hot, round(190 * intensity * (1 - phase))),
+      pygame_mod.draw.line(sparks, (*hot, round(215 * intensity * (1 - phase))),
                            (px, py), tip, max(1, size // 26))
       if index % 7 == 0:
-        pygame_mod.draw.circle(accents, (245, 55, 60, round(180 * intensity * (1 - phase))),
+        pygame_mod.draw.circle(accents, (255, 65, 65, round(205 * intensity * (1 - phase))),
                                tip, max(1, size // 45))
     elif fire:
       length = size * (0.12 + 0.22 * phase) * leak_scale

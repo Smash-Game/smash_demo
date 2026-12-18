@@ -33,6 +33,8 @@ def _encode_wire_payload(
       + ([player["haste_smash_sealed"]] if "haste_smash_sealed" in player else [])
       + ([player["miko_next"], player["miko_timers"]] if "miko_next" in player else [])
       + ([player["grim_active"], player["blood_points"], player["grim_sub_timer"]] if "grim_active" in player else [])
+      + ([player["grim_main_timer"], player["grim_hp_bonus"]] if "grim_main_timer" in player else [])
+      + ([player["grim_smashes_remaining"]] if "grim_smashes_remaining" in player else [])
       for player in payload["players"]
   ]
   ball = payload["ball"]
@@ -57,7 +59,8 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
           or len(player) not in (
               len(PLAYER_STATE_ORDER), len(PLAYER_STATE_ORDER) + 1,
               len(PLAYER_STATE_ORDER) + 2, len(PLAYER_STATE_ORDER) + 6, len(PLAYER_STATE_ORDER) + 7,
-              len(PLAYER_STATE_ORDER) + 9, len(PLAYER_STATE_ORDER) + 12,
+              len(PLAYER_STATE_ORDER) + 9, len(PLAYER_STATE_ORDER) + 12, len(PLAYER_STATE_ORDER) + 14,
+              len(PLAYER_STATE_ORDER) + 15,
           )
           for player in players
       )
@@ -81,8 +84,12 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
       state["haste_smash_sealed"] = wire[len(PLAYER_STATE_ORDER) + 6]
     if len(wire) >= len(PLAYER_STATE_ORDER) + 9:
       state["miko_next"], state["miko_timers"] = wire[len(PLAYER_STATE_ORDER) + 7:len(PLAYER_STATE_ORDER) + 9]
-    if len(wire) == len(PLAYER_STATE_ORDER) + 12:
-      state["grim_active"], state["blood_points"], state["grim_sub_timer"] = wire[-3:]
+    if len(wire) >= len(PLAYER_STATE_ORDER) + 12:
+      state["grim_active"], state["blood_points"], state["grim_sub_timer"] = wire[len(PLAYER_STATE_ORDER) + 9:len(PLAYER_STATE_ORDER) + 12]
+    if len(wire) >= len(PLAYER_STATE_ORDER) + 14:
+      state["grim_main_timer"], state["grim_hp_bonus"] = wire[len(PLAYER_STATE_ORDER) + 12:len(PLAYER_STATE_ORDER) + 14]
+    if len(wire) == len(PLAYER_STATE_ORDER) + 15:
+      state["grim_smashes_remaining"] = wire[-1]
   if len(ball) > len(BALL_STATE_ORDER):
     decoded_payload["ball"].update(
         zip(("booom_owner", "booom_stacks", "booom_blast"), ball[-3:])

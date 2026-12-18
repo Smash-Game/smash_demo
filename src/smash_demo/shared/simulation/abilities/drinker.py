@@ -41,7 +41,10 @@ def advance_drinker(player, dt):
     effect_dt = min(dt, player.break_timer) if player.is_broken and player.fixed_team and player.fixed_team[2] == "Drinker" else dt
     active_time = min(effect_dt, player.alcohol / DRINKER_ALCOHOL_DECAY)
     damage_time = min(effect_dt, max(0.0, player.alcohol - DRINKER_DAMAGE_THRESHOLD) / DRINKER_ALCOHOL_DECAY)
+    before = player.hp
     player.hp = max(0.0, player.hp - DRINKER_DAMAGE_PER_SECOND * damage_time)
+    from smash_demo.shared.simulation.abilities.grim_reaper import record_hp_loss
+    record_hp_loss(player, before - player.hp)
     player.alcohol = max(0.0, player.alcohol - DRINKER_ALCOHOL_DECAY * effect_dt)
     player.drinker_phase = (player.drinker_phase + DRINKER_WOBBLE_RATE * active_time) % math.tau
 

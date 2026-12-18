@@ -158,8 +158,8 @@ class Ball:
     self.advance_damage_popups(dt)
     players = (p1, p2, *extra_players)
     from smash_demo.shared.simulation.abilities.grim_reaper import advance_grim_effects
-    advance_grim_effects(self, players, dt)
     normal_speed = prepare_ball_tick(self, dt, players)
+    advance_grim_effects(self, players, dt)
 
     target_speed = normalize_ball_speed(self, normal_speed)
     steps, step_dt = calculate_ball_substeps(

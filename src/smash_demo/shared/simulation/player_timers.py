@@ -8,6 +8,7 @@ from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER, HEAL_AMOUNT
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
 from smash_demo.shared.simulation.abilities.drinker import advance_drinker
 from smash_demo.shared.simulation.abilities.miko import advance_miko
+from smash_demo.shared.simulation.abilities.grim_reaper import advance_grim_timer
 
 
 def advance_player_timers(player, dt):
@@ -24,6 +25,7 @@ def advance_player_timers(player, dt):
   player.basic_power_timer = max(0.0, player.basic_power_timer - dt)
   player.haste_mag_timer = max(0.0, player.haste_mag_timer - dt)
   player.grim_sub_timer = max(0.0, player.grim_sub_timer - dt)
+  advance_grim_timer(player, dt)
   if player.haste_warp_trail is not None:
     player.haste_warp_trail[4] = max(0.0, player.haste_warp_trail[4] - dt)
     if player.haste_warp_trail[4] <= 0:

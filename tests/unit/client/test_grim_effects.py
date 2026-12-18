@@ -13,10 +13,10 @@ from smash_demo.client.presentation.hud_renderer import _draw_motif_emission
 class GrimEffectsTests(unittest.TestCase):
   def test_point_and_level_pulses_follow_observed_state(self):
     tracker = GrimVisualTracker()
-    player = SimpleNamespace(pid=1, blood_points=24.2)
+    player = SimpleNamespace(pid=1, blood_points=19.2)
     tracker.update([player], 0)
     self.assertEqual(tracker.pulse(player, 0), (0.0, False))
-    player.blood_points = 25.1
+    player.blood_points = 20.1
     tracker.update([player], 1)
     self.assertEqual(tracker.pulse(player, 1), (1.0, True))
     self.assertEqual(tracker.pulse(player, 2), (0.0, False))
@@ -47,7 +47,7 @@ class GrimEffectsTests(unittest.TestCase):
     self.assertEqual(tracker.pulse(player, 2), (1.0, True))
     self.assertEqual(tracker.link_pulse(player, 2), 0.0)
 
-  def test_self_action_points_do_not_imply_opponent_healing(self):
+  def test_self_action_points_do_not_imply_opponent_damage(self):
     tracker = GrimVisualTracker()
     player = SimpleNamespace(pid=1, side=1, hp=100, blood_points=0.0)
     enemy = SimpleNamespace(pid=2, side=2, hp=100, blood_points=0.0)
@@ -57,7 +57,7 @@ class GrimEffectsTests(unittest.TestCase):
     self.assertGreater(tracker.pulse(player, 1)[0], 0)
     self.assertEqual(tracker.link_pulse(player, 1), 0.0)
     player.blood_points = 4
-    enemy.hp += 1
+    enemy.hp -= 1
     tracker.update([player, enemy], 2)
     self.assertEqual(tracker.link_pulse(player, 2), 1.0)
 

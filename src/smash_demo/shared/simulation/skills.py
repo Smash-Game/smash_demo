@@ -11,7 +11,7 @@ from smash_demo.shared.rules.skills import (
     GRIM_SMASH_BLOOD_POINTS,
     SKILL_COOLDOWN,
 )
-from smash_demo.shared.simulation.abilities.grim_reaper import award_action_points, award_sub_skill_points
+from smash_demo.shared.simulation.abilities.grim_reaper import award_action_points, award_sub_skill_points, record_smash
 
 
 
@@ -69,6 +69,7 @@ def execute_skill(player, slot_idx: int, ball) -> None:
 
   if skill == "Smash Ball":
     award_action_points(player, GRIM_SMASH_BLOOD_POINTS)
+    record_smash(player)
   if draw_next:
     player.slots[slot_idx] = draw_card(player)
   player.skill_cooldown = max(player.skill_cooldown, cd)

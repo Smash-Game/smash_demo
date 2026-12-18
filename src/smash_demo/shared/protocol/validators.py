@@ -3,7 +3,7 @@ import math
 from typing import Any, Mapping
 from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
 from smash_demo.shared.rules.player import BASE_MAG
-from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES
+from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES
 
 from smash_demo.shared.protocol.types import (
     BALL_NONNEGATIVE_FIELDS,
@@ -90,7 +90,7 @@ def _validate_room_code(value: Any) -> None:
 def _validate_player_state(value: Any) -> None:
   player = _require_map(value, "player")
   _require_fields(player, PLAYER_STATE_FIELDS, "player")
-  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer"}):
+  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining"}):
     raise ProtocolError("player contains fields unsupported by this schema")
   if "booom_stacks" in player and (
       type(player["booom_stacks"]) is not int or not 0 <= player["booom_stacks"] <= 3
@@ -107,6 +107,18 @@ def _validate_player_state(value: Any) -> None:
     _nonnegative_number(player['grim_sub_timer'], 'player.grim_sub_timer')
     if player['grim_sub_timer'] > 4:
       raise ProtocolError('player.grim_sub_timer exceeds its duration')
+  if {'grim_main_timer', 'grim_hp_bonus'}.intersection(player):
+    _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus"}, "player")
+    _nonnegative_number(player['grim_main_timer'], 'player.grim_main_timer')
+    _nonnegative_number(player['grim_hp_bonus'], 'player.grim_hp_bonus')
+    if player['grim_main_timer'] > 4 or player['grim_active'] != (player['grim_main_timer'] > 0):
+      raise ProtocolError('player grim main effect state is inconsistent')
+    if not player['grim_active'] and player['grim_hp_bonus'] != 0:
+      raise ProtocolError('inactive player cannot have a grim HP bonus')
+  if 'grim_smashes_remaining' in player:
+    _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining"}, "player")
+    if type(player['grim_smashes_remaining']) is not int or not 0 <= player['grim_smashes_remaining'] <= GRIM_COOLDOWN_SMASHES:
+      raise ProtocolError('player.grim_smashes_remaining must be between 0 and 2')
   if 'miko_next' in player or 'miko_timers' in player:
     _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers"}, "player")
     if type(player['miko_next']) is not int or player['miko_next'] not in (0, 1, 2):
@@ -159,7 +171,7 @@ def _validate_player_state(value: Any) -> None:
   if player["fixed_team"] is not None:
     _validate_team(player["fixed_team"], "player.fixed_team")
   team = player["fixed_team"]
-  max_hp = CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp
+  max_hp = (CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp) + player.get('grim_hp_bonus', 0)
   if player["max_hp"] > max_hp:
     raise ProtocolError("player.max_hp must not exceed the character's maximum HP")
   for index, val in enumerate(player["slot_cooldowns"]):

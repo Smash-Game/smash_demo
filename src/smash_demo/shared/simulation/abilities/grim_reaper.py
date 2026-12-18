@@ -1,8 +1,8 @@
-"""Grim Reaper's persistent healing, blood points, and lifesteal."""
+"""Grim Reaper's blood points, temporary stats, and lifesteal."""
 from smash_demo.shared.rules.skills import (
-    GRIM_BLOOD_THRESHOLD, GRIM_BLOOD_BASE_RATE, GRIM_BLOOD_RATE_PER_GAME_LEVEL,
-    GRIM_HEAL_PER_SECOND, GRIM_SUB_DURATION, GRIM_SUB_LIFESTEAL_RATIO,
-    GRIM_SUB_BLOOD_POINTS, GRIM_SUB_BLOOD_USE_LIMIT,
+    GRIM_BLOOD_THRESHOLD, GRIM_BLOOD_DAMAGE_RATE, GRIM_MAIN_DURATION, GRIM_HP_PER_LEVEL,
+    GRIM_SUB_DURATION, GRIM_SUB_LIFESTEAL_RATIO,
+    GRIM_SUB_BLOOD_POINTS, GRIM_SUB_BLOOD_USE_LIMIT, GRIM_COOLDOWN_SMASHES,
 )
 
 
@@ -12,13 +12,14 @@ def bind_match(ball, players):
     player.match_ball = ball
 
 
-def record_healing(target, amount):
+def record_hp_loss(target, amount):
   ball = getattr(target, 'match_ball', None)
   if not ball or amount <= 0:
     return
   for player in ball.match_players:
-    if player.side != target.side and player.grim_active:
-      player.blood_points += amount * (GRIM_BLOOD_BASE_RATE + GRIM_BLOOD_RATE_PER_GAME_LEVEL * ball.game_level)
+    if player.fixed_team and player.fixed_team[2] == 'Grim Reaper':
+      player.blood_points += amount * GRIM_BLOOD_DAMAGE_RATE
+      sync_max_hp(player)
 
 
 def blood_level(player):
@@ -30,24 +31,62 @@ def blood_level(player):
 
 
 def award_action_points(player, amount):
-  if player.grim_active:
+  if player.fixed_team and player.fixed_team[2] == 'Grim Reaper':
     player.blood_points += amount
+    sync_max_hp(player)
+
+
+def record_smash(player):
+  if player.fixed_team and player.fixed_team[2] == 'Grim Reaper':
+    player.grim_smashes_remaining = max(0, player.grim_smashes_remaining - 1)
 
 
 def award_sub_skill_points(player, skill):
-  if not player.grim_active:
+  if not player.fixed_team or player.fixed_team[2] != 'Grim Reaper':
     return
   count = player.grim_sub_blood_uses.get(skill, 0)
   if count < GRIM_SUB_BLOOD_USE_LIMIT:
     player.grim_sub_blood_uses[skill] = count + 1
     player.blood_points += GRIM_SUB_BLOOD_POINTS
+    sync_max_hp(player)
+
+
+def sync_max_hp(player):
+  """Apply bonus changes; preserve current HP ratio only when the cap rises."""
+  desired = blood_level(player) * GRIM_HP_PER_LEVEL if player.grim_active else 0.0
+  change = desired - player.grim_hp_bonus
+  if not change:
+    return
+  old_max = player.max_hp
+  old_hp = player.hp
+  player.grim_hp_bonus = desired
+  player.health_limit[0] = max(0.0, old_max + change)
+  if change > 0 and old_max > 0 and old_hp > 0:
+    player.hp = min(player.max_hp, old_hp * player.max_hp / old_max)
+  else:
+    player.hp = min(old_hp, player.max_hp)
+  overflow = max(0.0, player.hp + player.shield_amount - player.max_hp)
+  if overflow:
+    player.absorb_damage(overflow)
+
+
+def advance_grim_timer(player, dt):
+  if not player.grim_active:
+    return
+  player.grim_main_timer = max(0.0, player.grim_main_timer - dt)
+  if player.grim_main_timer <= 0:
+    player.grim_active = False
+  sync_max_hp(player)
 
 
 def apply_grim_skill(player, special, ball):
   if special:
-    if player.grim_active or ball.game_level < 1:
+    if player.grim_active or player.grim_smashes_remaining > 0 or ball.game_level < 1:
       return False, None
     player.grim_active = True
+    player.grim_main_timer = GRIM_MAIN_DURATION
+    player.grim_smashes_remaining = GRIM_COOLDOWN_SMASHES
+    sync_max_hp(player)
     return True, 0.0
   player.grim_sub_timer = GRIM_SUB_DURATION
   return True, None
@@ -62,6 +101,4 @@ def advance_grim_effects(ball, players, dt):
   bind_match(ball, players)
   for player in players:
     if player.grim_active:
-      target = next((p for p in players if p.side != player.side), None)
-      if target is not None and target.hp > 0:
-        target.restore_hp(GRIM_HEAL_PER_SECOND * dt)
+      sync_max_hp(player)
