@@ -19,7 +19,7 @@ DESCRIPTIONS = {
     "Booom": ("ボールに爆弾を付け、再発動で起爆", "相手のST回復待ちを延長"),
     "Drinker": ("酒を飲み、シールドを獲得", "水を飲み、HPとSTを回復"),
     "Shrine Maiden": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
-    "Grim Reaper": ("HP減少で得た血の力を4秒間発揮", "攻撃力を高め、与えたダメージで回復"),
+    "Grim Reaper": ("HP減少で得た血の力を15秒間発揮", "攻撃力を高め、与えたダメージで回復"),
 }
 DESCRIPTIONS_EN = {
     "Power": ("Boost attack and enemy stamina drain", "Temporarily boost attack"),
@@ -195,7 +195,7 @@ COMPARISON_NOTES = {
     ("sub", "Drinker"): ("水でHP+6・ST+10。自然回復との違いを比べる。",),
     ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
     ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
-    ("main", "Grim Reaper"): ("HP減少でポイントを獲得。Lv1から4秒間ステータスを強化する。",),
+    ("main", "Grim Reaper"): ("HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。",),
     ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
 }
 
@@ -207,7 +207,7 @@ def _comparison_number(value):
 def _comparison_label(label, jp):
   if jp:
     return label
-  return {"城へのダメージ": "Castle damage", "攻撃力": "ATK", "防御力": "DEF", "相手のST消費": "Enemy ST spent",
+  return {"城へのダメージ": "Castle damage", "攻撃力": "ATK", "防御力": "DEF", "ブラッドレベル": "Blood level", "相手のST消費": "Enemy ST spent",
           "スマッシュ追加MAG": "Smash bonus MAG", "爆発の発生": "Blast occurred",
           "オーラ半径": "Aura radius", "残りST": "Remaining ST", "移動時間（秒）": "Travel time (s)",
           "戻るまでの時間（秒）": "Return time (s)", "戻った距離": "Return distance",

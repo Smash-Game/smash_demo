@@ -3,7 +3,7 @@ import math
 from typing import Any, Mapping
 from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
 from smash_demo.shared.rules.player import BASE_MAG
-from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES
+from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES, GRIM_MAIN_DURATION
 
 from smash_demo.shared.protocol.types import (
     BALL_NONNEGATIVE_FIELDS,
@@ -111,7 +111,7 @@ def _validate_player_state(value: Any) -> None:
     _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus"}, "player")
     _nonnegative_number(player['grim_main_timer'], 'player.grim_main_timer')
     _nonnegative_number(player['grim_hp_bonus'], 'player.grim_hp_bonus')
-    if player['grim_main_timer'] > 4 or player['grim_active'] != (player['grim_main_timer'] > 0):
+    if player['grim_main_timer'] > GRIM_MAIN_DURATION or player['grim_active'] != (player['grim_main_timer'] > 0):
       raise ProtocolError('player grim main effect state is inconsistent')
     if not player['grim_active'] and player['grim_hp_bonus'] != 0:
       raise ProtocolError('inactive player cannot have a grim HP bonus')

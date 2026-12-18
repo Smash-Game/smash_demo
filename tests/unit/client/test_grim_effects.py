@@ -1,22 +1,56 @@
 """Grim Reaperの表示専用エフェクト。"""
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pygame
 
 from smash_demo.client.presentation.effects import (
     GrimVisualTracker, draw_grim_blood_link, draw_grim_effects,
 )
-from smash_demo.client.presentation.hud_renderer import _draw_motif_emission
+from smash_demo.client.presentation.hud_renderer import _draw_motif_emission, _draw_player_hud
+from smash_demo.server.match.match_manager import make_match
 
 
 class GrimEffectsTests(unittest.TestCase):
+  def test_hud_shows_blood_level_without_point_total(self):
+    players, ball = make_match((['Power', 'Speed', 'Grim Reaper'],
+                                ['Power', 'Speed', 'Giant']))
+    player = players[0]
+    player.blood_points = 17.5
+    pg = SimpleNamespace(Rect=pygame.Rect, draw=SimpleNamespace(rect=Mock()))
+    assets = SimpleNamespace(font_s=Mock(), font_m=Mock())
+    app = SimpleNamespace(doubles_mode=False, online_client=None, extra_players=[],
+                          ball=ball, match_elapsed=0)
+    with patch('smash_demo.client.presentation.hud_renderer._draw_hud_frame'), \
+         patch('smash_demo.client.presentation.hud_renderer.draw_health_bar', return_value=player.hp), \
+         patch('smash_demo.client.presentation.hud_renderer._draw_readable_gauge_text'):
+      _draw_player_hud(pg, Mock(), player, 60, False, app, assets)
+    labels = [call.args[0] for call in assets.font_s.render.call_args_list]
+    self.assertIn('SP: 0/50  BLOOD LV 1', labels)
+    self.assertTrue(all('17.5' not in label and '(18)' not in label for label in labels))
+
+  def test_stamina_gauge_never_exceeds_its_frame(self):
+    (player, _), ball = make_match()
+    player.stamina = player.max_stamina + 20
+    pg = SimpleNamespace(Rect=pygame.Rect, draw=SimpleNamespace(rect=Mock()))
+    assets = SimpleNamespace(font_s=Mock(), font_m=Mock())
+    app = SimpleNamespace(doubles_mode=False, online_client=None, extra_players=[],
+                          ball=ball, match_elapsed=0)
+    with patch('smash_demo.client.presentation.hud_renderer._draw_hud_frame'), \
+         patch('smash_demo.client.presentation.hud_renderer.draw_health_bar', return_value=player.hp), \
+         patch('smash_demo.client.presentation.hud_renderer._draw_readable_gauge_text'):
+      _draw_player_hud(pg, Mock(), player, 60, False, app, assets)
+    fills = [call.args[2] for call in pg.draw.rect.call_args_list
+             if call.args[1] == (30, 205, 230)]
+    self.assertEqual(fills[0][2], 260)
+
   def test_point_and_level_pulses_follow_observed_state(self):
     tracker = GrimVisualTracker()
-    player = SimpleNamespace(pid=1, blood_points=19.2)
+    player = SimpleNamespace(pid=1, blood_points=9.2)
     tracker.update([player], 0)
     self.assertEqual(tracker.pulse(player, 0), (0.0, False))
-    player.blood_points = 20.1
+    player.blood_points = 10.1
     tracker.update([player], 1)
     self.assertEqual(tracker.pulse(player, 1), (1.0, True))
     self.assertEqual(tracker.pulse(player, 2), (0.0, False))
@@ -37,11 +71,12 @@ class GrimEffectsTests(unittest.TestCase):
   def test_game_level_increase_triggers_level_effect_without_healing_link(self):
     tracker = GrimVisualTracker()
     ball = SimpleNamespace(game_level=1)
-    player = SimpleNamespace(pid=1, blood_points=0.0, grim_active=True, match_ball=ball)
+    player = SimpleNamespace(pid=1, blood_points=0.0, grim_active=False, match_ball=ball,
+                             fixed_team=('Power', 'Speed', 'Grim Reaper'))
     tracker.update([player], 0)
     ball.game_level = 2
     tracker.update([player], 1)
-    self.assertEqual(tracker.pulse(player, 1), (0.0, False))
+    self.assertEqual(tracker.pulse(player, 1), (1.0, True))
     ball.game_level = 3
     tracker.update([player], 2)
     self.assertEqual(tracker.pulse(player, 2), (1.0, True))

@@ -221,7 +221,8 @@ def advance_comparison(app, dt):
     c.elapsed += dt
     if c.elapsed >= 2.0:
       if c.character == "Grim Reaper":
-        metrics = [("ブラッドポイント", p.blood_points), ("攻撃力", p.current_atk)]
+        from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
+        metrics = [("ブラッドレベル", blood_level(p)), ("攻撃力", p.current_atk)]
       elif c.character == "Shrine Maiden":
         metrics = [("攻撃力", p.current_atk), ("防御力", p.current_def), ("HP", p.hp)]
       elif c.character == "Giant":

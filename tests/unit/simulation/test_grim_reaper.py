@@ -45,31 +45,35 @@ class GrimReaperTests(unittest.TestCase):
 
   def test_blood_threshold_raises_stats_and_stamina_cap(self):
     (grim, _), _ = self.match()
+    base_atk = CHARACTER_STATS['Grim Reaper'].atk
     grim.blood_points = GRIM_BLOOD_THRESHOLD * 2
     self.assertEqual(blood_level(grim), 2)
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (20, 10, 50))
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk, 10, 50))
     grim.grim_active = True
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (22, 12, 56))
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk + 2, 12, 56))
 
-  def test_game_level_adds_to_blood_level_only_after_main_activation(self):
+  def test_game_level_always_adds_to_blood_level_but_stats_require_activation(self):
     (grim, enemy), ball = self.match()
+    base_atk = CHARACTER_STATS['Grim Reaper'].atk
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
-    self.assertEqual(blood_level(grim), 0)
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (20, 10, 50))
+    self.assertEqual(blood_level(grim), 1)
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk, 10, 50))
     grim.use_skill(2, ball)
     self.assertEqual(blood_level(grim), 1)
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (21, 11, 53))
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk + 1, 11, 53))
     grim.blood_points = GRIM_BLOOD_THRESHOLD
     ball.speed_hit_credit = 3 * GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
-    self.assertEqual(blood_level(grim), 3)
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (23, 13, 59))
+    self.assertEqual(blood_level(grim), 4)
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk + 4, 14, 62))
     self.assertEqual(blood_level(enemy), 0)
+    advance_player_timers(grim, 15)
+    self.assertEqual(blood_level(grim), 4)
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (base_atk, 10, 50))
 
-  def test_game_level_contributes_one_at_level_one_then_every_two_levels(self):
+  def test_game_level_contributes_one_blood_level_per_game_level(self):
     (grim, _), ball = self.match()
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
-    grim.use_skill(2, ball)
-    for game_level, expected in ((1, 1), (2, 1), (3, 2), (4, 2), (5, 3), (6, 3)):
+    for game_level, expected in ((1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)):
       with self.subTest(game_level=game_level):
         ball.speed_hit_credit = (game_level * GAME_LEVEL_PROGRESS_INTERVAL + 0.01) / BALL_SPEED_PER_HIT
         self.assertEqual(blood_level(grim), expected)
@@ -88,6 +92,46 @@ class GrimReaperTests(unittest.TestCase):
     apply_online_snapshot((client_grim, client_enemy), client_ball, snapshot)
     self.assertEqual(blood_level(client_grim), blood_level(server_grim))
     self.assertEqual(client_grim.current_atk, server_grim.current_atk)
+    self.assertEqual(client_grim.current_mag, server_grim.current_mag)
+    self.assertEqual(client_grim.current_speed, server_grim.current_speed)
+
+  def test_main_boosts_all_six_stats_and_smash_uses_increased_mag(self):
+    (grim, _), ball = self.match()
+    base = CHARACTER_STATS['Grim Reaper']
+    grim.blood_points = GRIM_BLOOD_THRESHOLD * 2
+    ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
+    grim.use_skill(2, ball)
+    self.assertEqual(blood_level(grim), 3)
+    self.assertEqual((grim.current_atk, grim.current_def, grim.current_mag,
+                      grim.max_hp, grim.max_stamina, grim.current_speed),
+                     (base.atk + 3, base.defense + 3, base.mag + 3,
+                      base.max_hp + 9, base.max_stamina + 9, base.speed + 9))
+    grim.sp = MAX_SP
+    grim.use_skill(3, ball)
+    self.assertEqual(ball.smash_mag_bonus, grim.current_mag - 10)
+
+  def test_temporary_speed_bonus_scales_and_combines_with_speed_skill(self):
+    (grim, _), ball = self.match()
+    grim.scale = 0.7
+    grim.base_speed = 370 * grim.scale
+    ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
+    grim.use_skill(2, ball)
+    grim.speed_timer = 4
+    self.assertAlmostEqual(grim.current_speed, (370 + 3) * 0.7 * 2)
+
+  def test_stamina_is_clamped_only_if_above_new_cap_when_main_expires(self):
+    for initial in (40, 53):
+      with self.subTest(initial=initial):
+        (grim, _), ball = self.match()
+        ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
+        grim.use_skill(2, ball)
+        self.assertEqual(grim.max_stamina, 53)
+        grim.stamina = initial
+        advance_player_timers(grim, 14)
+        self.assertEqual(grim.stamina, initial)
+        advance_player_timers(grim, 1)
+        self.assertEqual(grim.max_stamina, 50)
+        self.assertEqual(grim.stamina, min(initial, 50))
 
   def test_successful_smash_and_sub_skills_grant_points_before_and_during_main(self):
     (grim, enemy), ball = self.match()
@@ -162,11 +206,11 @@ class GrimReaperTests(unittest.TestCase):
     MatchManager.apply_input(room, client, {'seq': 5, 'move': [0, 0], 'events': [{'n': 5, 'slot': 0}]})
     self.assertEqual(grim.blood_points, 9)
 
-  def test_blood_threshold_is_20_points(self):
+  def test_blood_threshold_is_10_points(self):
     (grim, _), _ = self.match()
-    grim.blood_points = 19.99
+    grim.blood_points = 9.99
     self.assertEqual(blood_level(grim), 0)
-    grim.blood_points = 20
+    grim.blood_points = 10
     self.assertEqual(blood_level(grim), 1)
 
   def test_hp_bonus_preserves_ratio_on_gain_and_current_hp_on_expiration(self):
@@ -175,9 +219,12 @@ class GrimReaperTests(unittest.TestCase):
     grim.blood_points = GRIM_BLOOD_THRESHOLD * 14
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.use_skill(2, ball)
-    self.assertEqual((grim.hp, grim.max_hp), (90, 180))
-    advance_player_timers(grim, 4)
-    self.assertEqual((grim.hp, grim.max_hp), (90, 120))
+    self.assertEqual((grim.hp, grim.max_hp), (82.5, 165))
+    advance_player_timers(grim, 14)
+    self.assertTrue(grim.grim_active)
+    self.assertEqual((grim.hp, grim.max_hp), (82.5, 165))
+    advance_player_timers(grim, 1)
+    self.assertEqual((grim.hp, grim.max_hp), (82.5, 120))
     self.assertFalse(grim.grim_active)
     self.assertEqual(grim.grim_smashes_remaining, 2)
 
@@ -186,8 +233,8 @@ class GrimReaperTests(unittest.TestCase):
     grim.blood_points = GRIM_BLOOD_THRESHOLD * 14
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.use_skill(2, ball)
-    self.assertEqual((grim.hp, grim.max_hp), (180, 180))
-    advance_player_timers(grim, 4)
+    self.assertEqual((grim.hp, grim.max_hp), (165, 165))
+    advance_player_timers(grim, 15)
     self.assertEqual((grim.hp, grim.max_hp), (120, 120))
     self.assertEqual(grim.blood_points, GRIM_BLOOD_THRESHOLD * 14)
 
@@ -196,11 +243,12 @@ class GrimReaperTests(unittest.TestCase):
     grim.blood_points = GRIM_BLOOD_THRESHOLD
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.use_skill(2, ball)
-    self.assertEqual((grim.grim_main_timer, grim.grim_smashes_remaining), (4, 2))
-    advance_player_timers(grim, 4)
+    self.assertEqual((grim.grim_main_timer, grim.grim_smashes_remaining), (15, 2))
+    advance_player_timers(grim, 15)
     self.assertFalse(grim.grim_active)
     self.assertEqual(grim.grim_hp_bonus, 0)
-    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina), (20, 10, 50))
+    self.assertEqual((grim.current_atk, grim.current_def, grim.max_stamina),
+                     (CHARACTER_STATS['Grim Reaper'].atk, 10, 50))
     grim.use_skill(2, ball)
     self.assertFalse(grim.grim_active)
     advance_player_timers(grim, 60)
@@ -225,7 +273,7 @@ class GrimReaperTests(unittest.TestCase):
     self.assertTrue(grim.grim_active)
     self.assertEqual(grim.grim_smashes_remaining, 2)
     self.assertEqual(grim.blood_points, GRIM_BLOOD_THRESHOLD + 10)
-    self.assertEqual(grim.grim_hp_bonus, 8)
+    self.assertEqual(grim.grim_hp_bonus, 9)
 
   def test_two_smashes_during_active_effect_wait_until_effect_ends(self):
     (grim, _), ball = self.match()
@@ -238,28 +286,32 @@ class GrimReaperTests(unittest.TestCase):
     self.assertEqual(grim.grim_smashes_remaining, 0)
     grim.use_skill(2, ball)
     self.assertEqual(grim.grim_smashes_remaining, 0)
-    advance_player_timers(grim, 4)
+    advance_player_timers(grim, 15)
     grim.use_skill(2, ball)
     self.assertTrue(grim.grim_active)
     self.assertEqual(grim.grim_smashes_remaining, 2)
 
   def test_both_sides_actual_hp_damage_grants_points_without_main(self):
     (grim, enemy), ball = self.match()
+    before_enemy = enemy.hp
     ball._damage_castle(enemy, grim)
-    self.assertEqual(grim.blood_points, 15)
+    first_gain = (before_enemy - enemy.hp) / 3.0
+    self.assertAlmostEqual(grim.blood_points, first_gain)
+    before_grim = grim.hp
     ball._damage_castle(grim, enemy)
-    self.assertEqual(grim.blood_points, 30)
+    self.assertAlmostEqual(grim.blood_points, first_gain + (before_grim - grim.hp) / 3.0)
     self.assertFalse(grim.grim_active)
-    self.assertEqual(grim.current_atk, 20)
+    self.assertEqual(grim.current_atk, CHARACTER_STATS['Grim Reaper'].atk)
 
   def test_both_grim_reapers_gain_points_from_same_hp_loss(self):
     players, ball = make_match((['Power', 'Speed', 'Grim Reaper'],
                                 ['Power', 'Speed', 'Grim Reaper']))
     before = players[1].hp
     ball._damage_castle(players[1], players[0])
-    expected = (before - players[1].hp) * 0.5
+    expected = (before - players[1].hp) / 3.0
     self.assertGreater(expected, 0)
-    self.assertEqual((players[0].blood_points, players[1].blood_points), (expected, expected))
+    for player in players:
+      self.assertAlmostEqual(player.blood_points, expected)
 
   def test_shielded_damage_does_not_grant_points(self):
     (grim, enemy), ball = self.match()
@@ -274,10 +326,10 @@ class GrimReaperTests(unittest.TestCase):
                                       ['Power', 'Speed', 'Drinker']))
     enemy.alcohol = 80
     advance_drinker(enemy, 1)
-    self.assertAlmostEqual(grim.blood_points, 1)
+    self.assertAlmostEqual(grim.blood_points, 2 / 3)
     before = grim.hp
     grim.apply_corrosion(10)
-    self.assertAlmostEqual(grim.blood_points, 1 + (before - grim.hp) * 0.5)
+    self.assertAlmostEqual(grim.blood_points, 2 / 3 + (before - grim.hp) / 3.0)
 
   def test_fatal_damage_does_not_revive_the_grim_reaper(self):
     (grim, enemy), ball = self.match()
@@ -301,9 +353,9 @@ class GrimReaperTests(unittest.TestCase):
     bind_match(ball, (grim, teammate, enemy))
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.use_skill(2, ball)
-    self.assertEqual((grim.hp, teammate.hp, grim.max_hp, teammate.max_hp), (122, 122, 244, 244))
-    advance_player_timers(grim, 4)
-    self.assertEqual((grim.hp, teammate.hp, grim.max_hp, teammate.max_hp), (122, 122, 240, 240))
+    self.assertEqual((grim.hp, teammate.hp, grim.max_hp, teammate.max_hp), (121.5, 121.5, 243, 243))
+    advance_player_timers(grim, 15)
+    self.assertEqual((grim.hp, teammate.hp, grim.max_hp, teammate.max_hp), (121.5, 121.5, 240, 240))
 
   def test_online_snapshot_applies_temporary_max_hp_and_timer(self):
     from smash_demo.client.prediction.interpolator import apply_online_snapshot
@@ -318,8 +370,8 @@ class GrimReaperTests(unittest.TestCase):
     state = decode_message(encode_message(message)).payload
     (client_grim, client_enemy), client_ball = self.match()
     apply_online_snapshot((client_grim, client_enemy), client_ball, state)
-    self.assertEqual((client_grim.hp, client_grim.max_hp, client_grim.max_hp_ceiling), (62, 124, 124))
-    self.assertEqual((client_grim.grim_main_timer, client_grim.grim_hp_bonus), (4, 4))
+    self.assertEqual((client_grim.hp, client_grim.max_hp, client_grim.max_hp_ceiling), (61.5, 123, 123))
+    self.assertEqual((client_grim.grim_main_timer, client_grim.grim_hp_bonus), (15, 3))
 
   def test_growth_while_active_increases_max_and_current_hp_proportionally(self):
     from smash_demo.shared.simulation.abilities.grim_reaper import record_hp_loss
@@ -327,11 +379,11 @@ class GrimReaperTests(unittest.TestCase):
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.hp = 60
     grim.use_skill(2, ball)
-    self.assertEqual((grim.hp, grim.max_hp), (62, 124))
-    record_hp_loss(enemy, 50)
-    self.assertEqual((grim.hp, grim.max_hp), (64, 128))
-    advance_player_timers(grim, 4)
-    self.assertEqual((grim.hp, grim.max_hp), (64, 120))
+    self.assertEqual((grim.hp, grim.max_hp), (61.5, 123))
+    record_hp_loss(enemy, 60)
+    self.assertEqual((grim.hp, grim.max_hp), (64.5, 129))
+    advance_player_timers(grim, 15)
+    self.assertEqual((grim.hp, grim.max_hp), (64.5, 120))
 
   def test_doubles_shared_damage_is_counted_once(self):
     (grim, enemy), ball = self.match()
@@ -343,7 +395,7 @@ class GrimReaperTests(unittest.TestCase):
     before = enemy.hp
     ball._damage_castle(enemy, grim)
     self.assertEqual(teammate.hp, enemy.hp)
-    self.assertEqual(grim.blood_points, (before - enemy.hp) * 0.5)
+    self.assertAlmostEqual(grim.blood_points, (before - enemy.hp) / 3.0)
 
   def test_sub_increases_attack_and_heals_only_actual_enemy_hp_damage(self):
     (grim, enemy), ball = self.match(['Grim Reaper', 'Speed', 'Power'])
@@ -371,7 +423,7 @@ class GrimReaperTests(unittest.TestCase):
 
   def test_snapshot_round_trip_preserves_blood_and_sub_timer(self):
     (grim, enemy), ball = self.match()
-    grim.blood_points = 17.5
+    grim.blood_points = 7.5
     ball.speed_hit_credit = GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
     grim.use_skill(2, ball)
     grim.grim_sub_timer = 3.0
@@ -379,7 +431,7 @@ class GrimReaperTests(unittest.TestCase):
     message.payload['players'] = [SnapshotManager.player_state(grim, 1), SnapshotManager.player_state(enemy, 2)]
     decoded = decode_message(encode_message(message))
     state = decoded.payload['players'][0]
-    self.assertEqual((state['grim_active'], state['blood_points'], state['grim_sub_timer'], state['grim_main_timer'], state['grim_hp_bonus'], state['grim_smashes_remaining']), (True, 17.5, 3.0, 4.0, 4.0, 2))
+    self.assertEqual((state['grim_active'], state['blood_points'], state['grim_sub_timer'], state['grim_main_timer'], state['grim_hp_bonus'], state['grim_smashes_remaining']), (True, 7.5, 3.0, 15.0, 3.0, 2))
 
   def test_server_input_activates_and_updates_authoritative_state(self):
     players, ball = self.match()

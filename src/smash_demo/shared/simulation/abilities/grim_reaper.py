@@ -25,8 +25,9 @@ def record_hp_loss(target, amount):
 def blood_level(player):
   level = int(player.blood_points / GRIM_BLOOD_THRESHOLD)
   ball = getattr(player, 'match_ball', None)
-  if getattr(player, 'grim_active', False) and ball is not None:
-    level += (ball.game_level + 1) // 2
+  team = getattr(player, 'fixed_team', None)
+  if team and team[2] == 'Grim Reaper' and ball is not None:
+    level += ball.game_level
   return level
 
 
@@ -76,6 +77,7 @@ def advance_grim_timer(player, dt):
   player.grim_main_timer = max(0.0, player.grim_main_timer - dt)
   if player.grim_main_timer <= 0:
     player.grim_active = False
+    player.stamina = min(player.stamina, player.max_stamina)
   sync_max_hp(player)
 
 

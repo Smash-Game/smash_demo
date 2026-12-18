@@ -466,7 +466,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
     screen.blit(speed, (bx, 72))
     return
 
-  st_ratio = p.stamina / p.max_stamina
+  st_ratio = max(0.0, min(1.0, p.stamina / p.max_stamina))
   pygame_mod.draw.rect(screen, DARK_GRAY, (bx, 46, bar_w, 16))
   pygame_mod.draw.rect(
       screen,
@@ -492,8 +492,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   if not p.fixed_team:
     status_str += f"  Deck: {len(p.deck)}"
   elif p.fixed_team[2] == "Grim Reaper":
-    from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
-    status_str += f"  BLOOD {blood_level(p)} ({p.blood_points:.0f})"
+    status_str += f"  BLOOD LV {blood_level(p)}"
   info_txt = assets.font_s.render(
       status_str, True, YELLOW if p.sp >= MAX_SP else WHITE
   )

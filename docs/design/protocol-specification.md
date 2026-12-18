@@ -61,7 +61,7 @@ seqは送信方向ごとに進める。overflow時は連続する序列として
 
 ## 3. プロトコルバージョン
 
-`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`10.0`（`0x0A00`）。検証時はmajorを照合する。v10はGrim Reaperの再使用までに必要なスマッシュ回数をPlayer配列に追加し、v9とは互換性がない。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
+`protocol_version`はuint16とし、上位8bitをmajor、下位8bitをminorとする。現在の実装値は`11.0`（`0x0B00`）。検証時はmajorを照合する。v11はGrim Reaperのメイン効果時間の検証上限を15秒に変更し、v10とは互換性がない。Snapshot内のプレイヤー・ボール状態は固定順序配列で送信する。
 
 - メジャー変更：フィールド削除、意味変更、必須項目変更、互換性を失うシリアライズ変更。
 - マイナー変更：任意フィールドの追加、後方互換可能な追加型。
@@ -286,7 +286,7 @@ Player状態フィールド（wire上の配列順序は固定。末尾の拡張�
 | `grim_active` | bool | Grim Reaperのメイン効果が現在発動中か |
 | `blood_points` | float32 | ブラッドポイント、0以上 |
 | `grim_sub_timer` | float32 | サブ効果の残り秒数、0〜4 |
-| `grim_main_timer` | float32 | メイン効果の残り秒数、0〜4 |
+| `grim_main_timer` | float32 | メイン効果の残り秒数、0〜15 |
 | `grim_hp_bonus` | float32 | 効果中の最大HP増加量、0以上。未発動なら0 |
 | `grim_smashes_remaining` | uint8 | メインの再使用に必要な本人のスマッシュ残り回数、0〜2 |
 

@@ -226,7 +226,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("水: HP+6・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
         "Shrine Maiden": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
-        "Grim Reaper": ("ATK+3・HPダメージの30%回復 / 4秒", "Lv1から4秒強化 / スマッシュ2回で再使用"),
+        "Grim Reaper": ("ATK+3・HPダメージの30%回復 / 4秒", "Lv1から15秒強化 / スマッシュ2回で再使用"),
     }
   else:
     descriptions = {
@@ -255,7 +255,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("Water: HP +6, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
-        "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 4s buff / recharge with 2 smashes"),
+        "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 15s buff / recharge with 2 smashes"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu
   for player_index in range(1 if single_setup else 2):
