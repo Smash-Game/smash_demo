@@ -449,7 +449,7 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   label = (
       ("LEFT TEAM" if p.side == 1 else "RIGHT TEAM")
       if is_doubles_hud
-      else f"{p.pid}P(CPU)" if p.is_cpu else f"{p.pid}P"
+      else f"CPU Lv{p.cpu_level}" if p.is_cpu else f"{getattr(p, 'control_id', None) or p.pid}P"
   )
   stat = f"{label} HP: {math.ceil(total_hp)}/{math.ceil(p.max_hp)}"
   if p.shield_amount > 0:
@@ -1322,6 +1322,8 @@ def _control_labels(pygame_mod, app_state, controllers, player_index):
   if client is not None and client.pid != player_index + 1:
     return [""] * 4
   control_index = 0 if client is not None else player_index
+  if client is None and not app_state.doubles_mode and getattr(player, "control_id", None):
+    control_index = player.control_id - 1
   device = controllers.assignments[control_index] if controllers is not None else None
   is_controller = device is not None and device not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
   if controllers is not None and not controllers.auto_assign and device is None:

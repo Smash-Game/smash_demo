@@ -23,6 +23,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
   app_state.geometry = geom
   app_state.match_elapsed = 0.0
   app_state.extra_players = []
+  custom = app_state.custom_match
   if is_local_doubles:
     left_health, right_health = [MAX_HP], [MAX_HP]
     left_limit, right_limit = [MAX_HP], [MAX_HP]
@@ -32,6 +33,8 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
     for seat, (pid, side, y_ratio) in enumerate(seat_info):
       role = app_state.doubles_assignments[seat]
       control = 1 if role == "1P" else 2 if role == "2P" else None
+      if custom:
+        control = app_state.control_for(seat)
       key_map = (
           {
               "up": pygame_mod.K_w,
@@ -58,6 +61,8 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           if control
           else app_state.doubles_cpu_teams[seat]
       )
+      if custom:
+        team = app_state.local_teams["doubles"][seat].copy()
       img = assets.p1_img if side == 1 else assets.p2_img
       if img:
         diameter = max(2, round(PLAYER_CORE_RADIUS * 2 * DOUBLES_SCALE))
@@ -81,7 +86,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           geometry=geom,
       )
       player.doubles = True
-      player.cpu_level = min(app_state.cpu_level, 4)
+      player.cpu_level = (app_state.levels[seat] or 1) if custom else min(app_state.cpu_level, 4)
       double_players.append(player)
     double_players[0].teammate, double_players[1].teammate = (
         double_players[1],
@@ -119,61 +124,43 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
     bind_match(app_state.ball, double_players)
     return
 
-  p1 = Player(
-      1,
-      geom.field_left + 140,
-      geom.center_y_int,
-      GRAY,
-      {
-          "up": pygame_mod.K_w,
-          "down": pygame_mod.K_s,
-          "left": pygame_mod.K_a,
-          "right": pygame_mod.K_d,
-      },
-      app_state.key_config.keyboard_skill_keys.copy(),
-      assets.p1_img,
-      is_cpu=False,
-      fixed_team=(
-          app_state.teams[0]
-          if app_state.fixed_mode or app_state.online_mode
-          else None
-      ),
-      geometry=geom,
-  )
-  use_ex = (
-      app_state.cpu_level == 5 and app_state.fixed_mode and app_state.p2_is_cpu
-      and not app_state.online_mode and not app_state.doubles_mode
-      and getattr(app_state, "tutorial", None) is None
-  )
-  opponent = ExPlayer if use_ex else Player
-  p2 = opponent(
-      2,
-      geom.field_right - 140,
-      geom.center_y_int,
-      GRAY,
-      {
-          "up": pygame_mod.K_i,
-          "down": pygame_mod.K_k,
-          "left": pygame_mod.K_j,
-          "right": pygame_mod.K_l,
-      },
-      [pygame_mod.K_7, pygame_mod.K_8, pygame_mod.K_9, pygame_mod.K_0],
-      assets.p2_img,
-      is_cpu=app_state.p2_is_cpu and not app_state.online_mode,
-      fixed_team=(
-          (
-              app_state.cpu_team
-              if app_state.p2_is_cpu and not app_state.online_mode
-              else app_state.teams[1]
-          )
-          if app_state.fixed_mode or app_state.online_mode
-          else None
-      ),
-      geometry=geom,
-      **({"enemy": p1} if use_ex else {}),
-  )
-  if not use_ex:
-    p2.cpu_level = min(app_state.cpu_level, 4)
+  players = []
+  for seat in range(2):
+    pid = seat + 1
+    if custom:
+      level = app_state.levels[seat]
+      control = app_state.control_for(seat)
+      team = app_state.local_teams["fixed"][seat].copy() if app_state.fixed_mode else None
+    else:
+      cpu = seat == 1 and app_state.p2_is_cpu and not app_state.online_mode
+      level = app_state.cpu_level if cpu else 0
+      control = None if cpu else pid
+      team = app_state.cpu_team if cpu else app_state.teams[seat]
+      if not (app_state.fixed_mode or app_state.online_mode):
+        team = None
+    use_ex = (level == 5 and app_state.fixed_mode and not app_state.online_mode
+              and not app_state.doubles_mode and app_state.tutorial is None)
+    cls = ExPlayer if use_ex else Player
+    first = (control or pid) == 1
+    keys = ((pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d)
+            if first else (pygame_mod.K_i, pygame_mod.K_k, pygame_mod.K_j, pygame_mod.K_l))
+    player = cls(
+        pid, geom.field_left + 140 if seat == 0 else geom.field_right - 140,
+        geom.center_y_int, GRAY, dict(zip(("up", "down", "left", "right"), keys)),
+        app_state.key_config.keyboard_skill_keys.copy() if first else
+        [pygame_mod.K_7, pygame_mod.K_8, pygame_mod.K_9, pygame_mod.K_0],
+        assets.p1_img if seat == 0 else assets.p2_img,
+        is_cpu=bool(level), fixed_team=team, geometry=geom,
+        control_id=control if custom else None,
+        **({"enemy": None} if use_ex else {}),
+    )
+    if not use_ex:
+      player.cpu_level = min(level or app_state.cpu_level, 4)
+    players.append(player)
+  p1, p2 = players
+  for player, enemy in ((p1, p2), (p2, p1)):
+    if isinstance(player, ExPlayer):
+      player.enemy = enemy
   app_state.p1 = p1
   app_state.p2 = p2
   app_state.ball = Ball(assets.ball_img, assets.smash_ball_img, geometry=geom)

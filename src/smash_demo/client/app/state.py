@@ -15,6 +15,8 @@ from smash_demo.shared.rules import (
 )
 
 # The setup screen orders slots differently from the simulation's team data.
+RANDOM_PICK = "Random"
+SETUP_CHOICES = (*CHARACTERS, RANDOM_PICK)
 SETUP_ORDER = (2, 1, 0)
 SETUP_DUPLICATE_MESSAGE_DURATION = 1.2
 SETUP_DUPLICATE_SHAKE_DURATION = 0.6
@@ -84,13 +86,18 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
         else ("Fixed skills", "Card mode", "Doubles", "Tutorial")
     )
   if stage == "opponent":
-    if use_jp and app_state.fixed_mode and not app_state.doubles_mode:
-      return ("対人戦", "CPU戦", "オンライン対戦")
-    if use_jp:
-      return ("対人戦", "CPU戦")
+    local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
     if app_state.fixed_mode and not app_state.doubles_mode:
-      return ("Human", "CPU", "Online")
-    return ("Human", "CPU")
+      return (local, "オンライン対戦" if use_jp else "Online")
+    return (local,)
+  if stage == "local":
+    seats = tuple(app_state.seat_label(i) for i in range(len(app_state.levels)))
+    watch = 0 not in app_state.levels
+    start = ("観戦開始" if use_jp else "Watch match") if watch else (
+        "試合開始" if use_jp else "Start match")
+    if app_state.local_mode != "card" and app_state.levels.count(0) == 2:
+      seats += ("2人で同時編成" if use_jp else "Edit both players",)
+    return seats + (start,)
   if stage == "level":
     levels = (
         ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い")
@@ -170,7 +177,16 @@ class ClientAppState:
   cpu_level: int = 3
   menu_stage: str = "mode"
   menu_cursor: int = 0
-  cpu_custom_slot: int = 0
+  # 0 is a human. Positive values are the independent CPU levels.
+  local_levels: dict = field(default_factory=lambda: {
+      "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, 0, 3],
+  })
+  local_teams: dict = field(default_factory=lambda: {
+      "fixed": [["Power", "Rainbless", "Speed"], random.sample(CHARACTERS, 3)],
+      "doubles": [random.sample(CHARACTERS, 3) for _ in range(4)],
+  })
+  editing_seat: int | None = None
+  draft_team: list = field(default_factory=list)
   setup_player: int = 0
   setup_slot: int = 0
   setup_slots: list[int] = field(default_factory=lambda: [0, 0])
@@ -202,6 +218,40 @@ class ClientAppState:
   frame_metrics: dict | None = None
   next_frame_metrics_update: float = 0.0
   online_stock_limit_default: int = 1
+
+  @property
+  def local_mode(self):
+    return "doubles" if self.doubles_mode else "fixed" if self.fixed_mode else "card"
+
+  @property
+  def levels(self):
+    return self.local_levels[self.local_mode]
+
+  @property
+  def custom_match(self):
+    return self.menu_stage == "local" and not self.online_mode and self.tutorial is None
+
+  def control_for(self, seat):
+    return None if self.levels[seat] else self.levels[:seat + 1].count(0)
+
+  def seat_label(self, seat):
+    level = self.levels[seat]
+    if not level:
+      return f"{self.control_for(seat)}P"
+    return "CPU Lv5 EX" if level == 5 else f"CPU Lv{level}"
+
+  def change_seat(self, delta):
+    seat = self.menu_cursor
+    if seat >= len(self.levels):
+      return
+    count = 6 if self.local_mode == "fixed" else 5
+    level = (self.levels[seat] + delta) % count
+    if level == 0 and self.levels.count(0) >= 2:
+      level = delta % count
+    self.levels[seat] = level
+
+  def selection_team(self, player):
+    return self.draft_team if self.editing_seat is not None else self.teams[player]
 
   def team_valid(self, player_index: int) -> bool:
     return len(self.teams[player_index]) == 3 and team_is_valid(

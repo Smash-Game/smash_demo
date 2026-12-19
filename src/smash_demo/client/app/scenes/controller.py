@@ -9,7 +9,6 @@ from smash_demo.client.app.online_session import (
     start_online_session,
     submit_online_team,
 )
-from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.state import (
     current_online_gameover_choices,
     cycle_doubles_roles,
@@ -17,7 +16,7 @@ from smash_demo.client.app.state import (
 )
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
-    _cycle_character,
+    finish_seat, start_after_setup,
     reset_setup_navigation, setup_move, setup_confirm, setup_back,
     _ensure_key_config,
     _publish_pause_key_config,
@@ -370,26 +369,28 @@ def handle_controller_inputs(
         elif data["skill_edges"][2]:
           app_state.lobby_leave_confirm = False
         continue
-      if player_index == 1 and (app_state.online_mode or app_state.p2_is_cpu):
+      if player_index == 1 and (app_state.online_mode or app_state.p2_is_cpu or app_state.editing_seat is not None):
         continue
       edit_player = (app_state.setup_player if player_index == 0
                      and not app_state.online_mode and not app_state.p2_is_cpu
                      and controllers.assignments[1] is None else player_index)
+      if app_state.editing_seat is not None:
+        edit_player = 0
       if direction or horizontal:
         setup_move(app_state, edit_player, vertical=direction, horizontal=horizontal)
-      if (data["skill_edges"][0] and not app_state.online_mode
+      if (data["skill_edges"][0] and app_state.editing_seat is None and not app_state.online_mode
           and not app_state.p2_is_cpu and controllers.assignments[1] is None):
         app_state.setup_player = 1 - app_state.setup_player
       elif data["confirm_edge"]:
         if setup_confirm(app_state, edit_player):
+          if app_state.editing_seat is not None:
+            finish_seat(app_state, True)
+            break
           app_state.setup_ready[edit_player] = team_is_valid(app_state.teams[edit_player])
           if app_state.setup_ready[edit_player] and app_state.online_mode:
             submit_online_team(app_state)
           elif app_state.setup_ready[edit_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):
-            create_match_entities(pygame_mod, app_state, assets)
-            app_state.winner = None
-            app_state.show_help_in_game = False
-            app_state.state = "playing"
+            start_after_setup(app_state, pygame_mod, assets)
       elif data["skill_edges"][2]:
         if not setup_back(app_state, edit_player):
           if app_state.online_mode:
@@ -407,15 +408,8 @@ def handle_controller_inputs(
             direction,
             repeated,
         )
-      if (
-          app_state.menu_stage == "cpu_custom"
-          and app_state.menu_cursor < 3
-          and horizontal
-      ):
-        cur = app_state.cpu_team[app_state.menu_cursor]
-        app_state.cpu_team[app_state.menu_cursor] = CHARACTERS[
-            (CHARACTERS.index(cur) + horizontal) % len(CHARACTERS)
-        ]
+      if app_state.menu_stage == "local" and horizontal:
+        app_state.change_seat(horizontal)
       if data["confirm_edge"]:
         menu_confirm(app_state, assets, pygame_mod)
     elif (
@@ -433,7 +427,7 @@ def handle_controller_inputs(
               ),
               None,
           )
-          if app_state.doubles_mode
+          if app_state.doubles_mode or app_state.custom_match
           else (app_state.p1 if player_index == 0 else app_state.p2)
       )
       if player is not None and not player.is_cpu:

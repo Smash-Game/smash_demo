@@ -6,7 +6,7 @@ from functools import lru_cache
 from smash_demo.client.app.state import (
     SETUP_DUPLICATE_MESSAGE_DURATION,
     SETUP_DUPLICATE_SHAKE_DURATION,
-    SETUP_ORDER,
+    SETUP_ORDER, SETUP_CHOICES, RANDOM_PICK,
     lobby_leave_choices,
     menu_choices,
 )
@@ -70,7 +70,70 @@ def _draw_username(pygame_mod, screen, geom, app_state, assets, _controllers) ->
   screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + 125)))
 
 
+def _draw_local(pg, screen, geom, app, assets):
+  jp = assets.use_jp
+  cx = geom.center_x
+  screen.blit(_make_overlay(pg, geom, 236), (0, 0))
+  choices = menu_choices(app, jp)
+  muted = (169, 189, 212)
+  def label(font, value, x, y, color=WHITE):
+    image = font.render(value, True, color)
+    screen.blit(image, image.get_rect(center=(x, y)))
+
+  label(assets.font_l, "ローカルカスタムマッチ" if jp else "Local custom match", cx, 77)
+  modes = {"fixed": ("固定スキル", "Fixed skills"), "card": ("カード", "Cards"),
+           "doubles": ("ダブルス", "Doubles")}
+  mode = modes[app.local_mode][0 if jp else 1]
+  humans = app.levels.count(0)
+  status = (f"プレイヤー {humans}    CPU {len(app.levels)-humans}" if humans
+            else "CPU同士の観戦") if jp else (
+            f"Players {humans}    CPU {len(app.levels)-humans}" if humans else "CPU vs CPU")
+  label(assets.font_m, f"{mode}     /     {status}", cx, 125, CYAN)
+  per_side = len(app.levels) // 2
+  for seat in range(len(app.levels)):
+    side, row = divmod(seat, per_side)
+    x = cx + (265 if side else -265)
+    accent = (255, 149, 126) if side else (98, 211, 255)
+    if row == 0:
+      label(assets.font_m, "RIGHT" if side else "LEFT", x, 183, accent)
+    selected = app.menu_cursor == seat
+    y = 209 + row * 132 if app.doubles_mode else 250
+    h = 120 if app.doubles_mode else 164
+    box = pg.Rect(x - 226, y, 452, h)
+    pg.draw.rect(screen, (40, 64, 88) if selected else (25, 37, 56), box, border_radius=14)
+    pg.draw.rect(screen, accent if selected else (65, 82, 104), box, 3 if selected else 1, border_radius=14)
+    top = box.centery if app.local_mode == "card" else y + h // 4
+    label(assets.font_s, f"0{seat+1}", box.left + 28, top, accent)
+    label(assets.font_m, choices[seat], x, top)
+    for sign in (-1, 1):
+      ax = x + sign * 153
+      pg.draw.lines(screen, accent if selected else muted, False,
+                    [(ax, top - 6), (ax + sign*7, top), (ax, top + 6)], 2)
+    if app.local_mode != "card":
+      pg.draw.line(screen, (70, 88, 106), (x-200, box.centery-7), (x+200, box.centery-7))
+      for column, slot in enumerate(SETUP_ORDER):
+        name = app.local_teams[app.local_mode][seat][slot]
+        tx = x + (column - 1)*139
+        icon = _setup_skill_icon(pg, name, 25, colored=True)
+        screen.blit(icon, icon.get_rect(center=(tx, box.centery + 13)))
+        label(assets.font_s, name, tx, box.centery + 38, WHITE if not column else muted)
+  label(assets.font_m, "VS", cx, 333, muted)
+  for i in range(len(app.levels), len(choices)):
+    active = app.menu_cursor == i
+    button = pg.Rect(cx-215, 526 - 55*(len(choices)-1-i), 430, 46)
+    pg.draw.rect(screen, (24, 91, 91) if active else PANEL_BG, button, border_radius=10)
+    pg.draw.rect(screen, GREEN if active else GRAY, button, 3 if active else 1, border_radius=10)
+    label(assets.font_m, choices[i], cx, button.centery, GREEN if active else WHITE)
+  label(assets.font_s, "上下で枠を選択     左右でプレイヤー・CPUレベルを変更" if jp else
+        "Up / Down   Select seat       Left / Right   Player or CPU level", cx, 611, WHITE)
+  edit = ("決定で編成を変更" if jp else "Confirm a seat to edit skills") if app.local_mode != "card" else ""
+  label(assets.font_s, edit + ("      Enter / A  決定     Esc / B  戻る" if jp else
+                              "      Enter / A   Confirm      Esc / B   Back"), cx, 641, muted)
+
+
 def _draw_title(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
+  if app_state.menu_stage == "local":
+    return _draw_local(pygame_mod, screen, geom, app_state, assets)
   screen.blit(_make_overlay(pygame_mod, geom, 220), (0, 0))
   cx = geom.center_x
   titles = {
@@ -257,7 +320,9 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
         "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 15s buff / recharge with 2 smashes"),
     }
-  single_setup = app_state.online_mode or app_state.p2_is_cpu
+  editing = app_state.editing_seat
+  single_setup = editing is not None or app_state.online_mode or app_state.p2_is_cpu
+  random_label = "おまかせ" if assets.use_jp else "Random"
   for player_index in range(1 if single_setup else 2):
     panel_width = 640 if single_setup else 540
     panel_x = cx - panel_width // 2 if single_setup else (45 if player_index == 0 else geom.width - 45 - panel_width)
@@ -268,13 +333,18 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     cursor = app_state.setup_slots[player_index]
     picks = app_state.setup_picks[player_index]
     ready = app_state.setup_ready[player_index]
-    valid = team_is_valid(app_state.teams[player_index])
+    valid = team_is_valid(app_state.selection_team(player_index))
     status = ("READY" if ready else "SELECTING") if valid else "DUPLICATE"
     title = f"{'YOUR TEAM' if app_state.online_mode else str(player_index + 1) + 'P'}  {status}"
+    if editing is not None:
+      side = "LEFT" if editing < len(app_state.levels)//2 else "RIGHT"
+      title = f"{side}  /  {app_state.seat_label(editing)}"
     text = assets.font_m.render(title, True, GREEN if ready else CYAN if valid else RED)
     screen.blit(text, text.get_rect(center=(center, 132)))
     labels = (["クイックセレクト", "メイン", "サブ2", "サブ1", "決定 / 開始"] if assets.use_jp
               else ["QUICK SELECT", "MAIN", "SUB 2", "SUB 1", "READY / START"])
+    if editing is not None:
+      labels[4] = "保存して戻る" if assets.use_jp else "Save and return"
     for row in range(5):
       rect = pygame_mod.Rect(slot_x, 151 + row * 34, slot_width, 30)
       selected = mode == "top" and cursor == row and not ready
@@ -282,10 +352,10 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       character = None
       if 1 <= row <= 3:
         slot = SETUP_ORDER[row - 1]
-        character = app_state.teams[player_index][slot]
+        character = app_state.selection_team(player_index)[slot]
         if mode == "quick":
           character = picks[row - 1] if len(picks) >= row else "---"
-        value += "   " + character_display_name(character)
+        value += "   " + (random_label if character == RANDOM_PICK else character_display_name(character))
       color = SKILL_COLORS.get(character)
       pygame_mod.draw.rect(screen, (75, 95, 120) if selected else PANEL_BG, rect, border_radius=5)
       pygame_mod.draw.rect(screen, CYAN if selected else GRAY, rect, 2, border_radius=5)
@@ -308,22 +378,23 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     text = assets.font_s.render(prompt, True, YELLOW)
     screen.blit(text, text.get_rect(center=(center, 344)))
     cell_w = (panel_width - 18) // 4
-    for index, character in enumerate(CHARACTERS):
+    for index, character in enumerate(SETUP_CHOICES):
       selected = mode != "top" and app_state.setup_grid[player_index] == index
-      duplicate = mode == "quick" and character in picks
+      duplicate = mode == "quick" and character != RANDOM_PICK and character in picks
       now = time.monotonic()
       shake_until = (app_state.setup_error_until[player_index]
                      - SETUP_DUPLICATE_MESSAGE_DURATION + SETUP_DUPLICATE_SHAKE_DURATION)
       shake = int(5 * math.sin(now * 45)) if selected and now < shake_until else 0
       rect = pygame_mod.Rect(panel_x + (index % 4) * (cell_w + 6) + shake, grid_y + (index // 4) * 57, cell_w, 51)
-      color = SKILL_COLORS[character]
+      color = SKILL_COLORS.get(character, YELLOW)
       shade = 0.12 if duplicate else 0.26 if selected else 0.18
       background = tuple(min(255, round(18 + channel * shade)) for channel in color)
       pygame_mod.draw.rect(screen, background, rect, border_radius=6)
       pygame_mod.draw.rect(screen, RED if duplicate else CYAN if selected else color, rect, 3 if selected else 2, border_radius=6)
-      icon = _setup_skill_icon(pygame_mod, character, 28)
+      icon = (assets.font_m.render("?", True, YELLOW) if character == RANDOM_PICK
+              else _setup_skill_icon(pygame_mod, character, 28))
       screen.blit(icon, icon.get_rect(center=(rect.right - 22, rect.centery)))
-      text = assets.font_s.render(character_display_name(character), True, RED if duplicate else WHITE)
+      text = assets.font_s.render(random_label if character == RANDOM_PICK else character_display_name(character), True, RED if duplicate else WHITE)
       if text.get_width() > rect.width - 46:
         text = pygame_mod.transform.smoothscale(
             text, (rect.width - 46, max(1, round(text.get_height() * (rect.width - 46) / text.get_width())))
@@ -333,12 +404,19 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         text = assets.font_s.render(labels[picks.index(character) + 1], True, RED)
         screen.blit(text, text.get_rect(midleft=(rect.x + 10, rect.y + 37)))
     if mode != "top":
-      character = CHARACTERS[app_state.setup_grid[player_index]]
+      character = SETUP_CHOICES[app_state.setup_grid[player_index]]
       role = (len(picks) == 0) if mode == "quick" else cursor == 1
-      _draw_setup_character_details(
-          pygame_mod, screen, assets, slot_x, slot_width,
-          character, descriptions[character], role,
-      )
+      if character == RANDOM_PICK:
+        guide = ("3回連続OK！ 重複なしで抽選" if assets.use_jp else "Pick up to 3 times. No duplicates.")
+        if mode == "replace":
+          guide = "未選択のキャラから抽選" if assets.use_jp else "Random unused character"
+        note = assets.font_s.render(guide, True, CYAN)
+        screen.blit(note, note.get_rect(center=(center, 548)))
+      else:
+        _draw_setup_character_details(
+            pygame_mod, screen, assets, slot_x, slot_width,
+            character, descriptions[character], role,
+        )
     else:
       message = "サブスキルはクールタイムを共有" if assets.use_jp else "Sub skills share a cooldown"
       text = assets.font_s.render(message, True, YELLOW)

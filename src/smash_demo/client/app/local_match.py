@@ -43,11 +43,19 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
         if mouse_canvas_pos is not None
         else None
     )
+    right_control = getattr(app_state.p2, "control_id", None) or 2
     assigned_p1 = selected_move(app_state.p1, 1)
     assigned_p2 = ((0.0, 0.0) if getattr(app_state, "tutorial", None) is not None
-                   else selected_move(app_state.p2, 2))
+                   else selected_move(app_state.p2, right_control))
+    if right_control == 1 and assigned_p2 is None and mouse_canvas_pos is not None:
+      assigned_p2 = mouse_move_input((app_state.p2.x, app_state.p2.y), mouse_canvas_pos)
     if assigned_p1 is not None:
       mouse_move = assigned_p1
+    if getattr(app_state, "custom_match", False):
+      if app_state.p1.is_cpu:
+        mouse_move = None
+      if app_state.p2.is_cpu:
+        assigned_p2 = None
     locked = tutorial_locks_player_movement(getattr(app_state, "tutorial", None), app_state.ball, app_state.p1)
     if locked:
       mouse_move = (0.0, 0.0)
@@ -58,10 +66,10 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       app_state.p1.vx = app_state.p1.vy = 0.0
     if not (getattr(app_state, "tutorial", None) is not None and app_state.tutorial.solo):
       if getattr(app_state, "tutorial", None) is not None:
-        app_state.p2.update(dt, keys, app_state.ball, sticks[1],
+        app_state.p2.update(dt, keys, app_state.ball, sticks[right_control - 1],
                             move_override=assigned_p2, allow_cpu_skills=False)
       else:
-        app_state.p2.update(dt, keys, app_state.ball, sticks[1], move_override=assigned_p2)
+        app_state.p2.update(dt, keys, app_state.ball, sticks[right_control - 1], move_override=assigned_p2)
   if not (getattr(app_state, "tutorial", None) is not None and
           (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)):
     app_state.ball.update(
@@ -75,6 +83,9 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   if winner_pid is not None:
     if app_state.doubles_mode:
       app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
+    elif app_state.custom_match:
+      side = "LEFT" if winner_pid == 1 else "RIGHT"
+      app_state.winner = f"{side}  {app_state.seat_label(winner_pid - 1)} WIN!"
     elif winner_pid == 2 and app_state.p2.is_cpu:
       app_state.winner = "2P (CPU) WIN!"
     else:

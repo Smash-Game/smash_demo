@@ -17,7 +17,7 @@ from smash_demo.client.app.state import (
 )
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
-    _cycle_character,
+    finish_seat, start_after_setup,
     reset_setup_navigation, setup_move, setup_confirm, setup_back,
     _ensure_key_config,
     _publish_pause_key_config,
@@ -118,18 +118,15 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           menu_choices(app_state, use_jp)
       )
     elif (
-        app_state.menu_stage == "cpu_custom"
-        and app_state.menu_cursor < 3
+        app_state.menu_stage == "local"
+        and app_state.menu_cursor < len(app_state.levels)
         and key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_RIGHT, pygame_mod.K_d)
     ):
       delta = -1 if key in (pygame_mod.K_LEFT, pygame_mod.K_a) else 1
-      cur = app_state.cpu_team[app_state.menu_cursor]
-      app_state.cpu_team[app_state.menu_cursor] = CHARACTERS[
-          (CHARACTERS.index(cur) + delta) % len(CHARACTERS)
-      ]
+      app_state.change_seat(delta)
     elif key == pygame_mod.K_ESCAPE:
       menu_back(app_state)
-    elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN):
+    elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
       menu_confirm(app_state, assets, pygame_mod)
   elif st == "tutorial_select":
     from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
@@ -268,6 +265,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
                         if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)]
       if keyboard_slots:
         key_player = keyboard_slots[0]
+    if app_state.editing_seat is not None:
+      key_player = 0
     if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_i):
       setup_move(app_state, key_player, vertical=-1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s, pygame_mod.K_k):
@@ -287,14 +286,14 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.setup_player = 1 - app_state.setup_player
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
       if setup_confirm(app_state, key_player):
+        if app_state.editing_seat is not None:
+          finish_seat(app_state, True)
+          return
         app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
         if app_state.setup_ready[key_player] and app_state.online_mode:
           submit_online_team(app_state)
         elif app_state.setup_ready[key_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):
-          create_match_entities(pygame_mod, app_state, assets)
-          app_state.winner = None
-          app_state.show_help_in_game = False
-          app_state.state = "playing"
+          start_after_setup(app_state, pygame_mod, assets)
         elif app_state.setup_ready[key_player] and key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE):
           app_state.setup_player = 1 - key_player
     app_state.setup_slot = app_state.setup_slots[app_state.setup_player]
@@ -348,7 +347,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         if tutorial and player is not app_state.p1:
           continue
         if not player.is_cpu:
-          control = player.control_id if app_state.doubles_mode else player.pid
+          control = player.control_id or player.pid
           if not controllers.auto_assign:
             if control not in (1, 2) or controllers.assignments[control - 1] not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
               continue
@@ -356,7 +355,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
           else:
             skill_keys = (
                 app_state.key_config.keyboard_skill_keys
-                if player is app_state.p1 or player.control_id == 1
+                if control == 1
                 else player.skill_keys
             )
           for idx, k in enumerate(skill_keys):
