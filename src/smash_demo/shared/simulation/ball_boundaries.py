@@ -26,6 +26,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         right_player,
     )
     ball._damage_castle(target_player=left_player, attacker=attacker)
+    ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
@@ -41,8 +42,10 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         left_player,
     )
     ball._damage_castle(target_player=right_player, attacker=attacker)
+    ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
     ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}
+

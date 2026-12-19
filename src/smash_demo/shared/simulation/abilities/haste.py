@@ -145,7 +145,7 @@ def clear_haste_boost(ball) -> None:
   ball.haste_distance = 0.0
   speed = math.hypot(ball.vx, ball.vy)
   if speed:
-    target = ball.normal_speed * (2.0 if ball.is_smashed else 1.0)
+    target = ball.flight_speed * (2.0 if ball.is_smashed else 1.0)
     ball.vx *= target / speed
     ball.vy *= target / speed
 
@@ -206,3 +206,4 @@ def advance_haste_slashes(
         [next_x, slash_y, remaining, already_hit] if remaining > 0 else None
     )
   return adjust_haste_speed
+

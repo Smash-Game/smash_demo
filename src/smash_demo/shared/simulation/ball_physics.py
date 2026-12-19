@@ -15,6 +15,7 @@ from smash_demo.shared.rules.ball import (
 )
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.rules.player import BASE_MAG
+from smash_demo.shared.simulation.rub_speed import RubSpeed
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
 from smash_demo.shared.simulation.ball_motion import (
     apply_ball_spin,
@@ -107,7 +108,12 @@ class Ball:
   def base_damage(self):
     return BALL_BASE_DAMAGE + self.game_level
 
+  @property
+  def flight_speed(self):
+    return self.normal_speed * self.rub_speed.multiplier
+
   def reset(self):
+    self.rub_speed = RubSpeed()
     self.aura_slow.clear()
     self.aura_rearm.clear()
     self.x = float(self.geometry.center_x)
@@ -192,9 +198,11 @@ class Ball:
     normal_speed = prepare_ball_tick(self, dt, players)
     advance_grim_effects(self, players, dt)
 
-    target_speed = normalize_ball_speed(self, normal_speed)
+    self.rub_speed.advance(dt)
+    flight_speed = normal_speed * self.rub_speed.multiplier
+    target_speed = normalize_ball_speed(self, flight_speed)
     steps, step_dt = calculate_ball_substeps(
-        self, players, dt, normal_speed, target_speed
+        self, players, dt, flight_speed, target_speed
     )
     for step in range(steps):
       advance_castle_damage_cooldowns(self, step_dt)
@@ -211,7 +219,7 @@ class Ball:
         self.vy /= factor
       adjust_haste_speed = self._step_haste_slashes(players, step_dt)
       if adjust_haste_speed and math.hypot(self.vx, self.vy):
-        normalize_ball_speed(self, self.normal_speed)
+        normalize_ball_speed(self, self.flight_speed)
 
       resolve_vertical_boundary(self)
 

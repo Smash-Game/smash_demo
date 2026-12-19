@@ -20,7 +20,8 @@ def clear_smash(ball) -> None:
   if is_smashed(ball):
     speed = math.hypot(ball.vx, ball.vy)
     if speed > 0:
-      ball.vx = (ball.vx / speed) * ball.normal_speed
-      ball.vy = (ball.vy / speed) * ball.normal_speed
+      ball.vx = (ball.vx / speed) * ball.flight_speed
+      ball.vy = (ball.vy / speed) * ball.flight_speed
     ball.smash_owner = None
     ball.smash_mag_bonus = 0
+

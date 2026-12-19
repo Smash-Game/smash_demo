@@ -32,3 +32,8 @@ MIN_SPIN_TURN_RADIUS = (BASE_FIELD_BOTTOM - FIELD_TOP) * 0.6
 
 __all__ = [name for name in globals() if name.isupper()]
 
+
+# Depth-weighted tangential travel in unscaled field pixels.
+RUB_FULL_DISTANCE = 20.0
+RUB_MAX_MULTIPLIER = 1.5
+RUB_TRANSITION_SECONDS = 0.10

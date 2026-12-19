@@ -68,10 +68,14 @@ def apply_ball_spin(ball, step_dt: float) -> None:
   max_turn_rate = speed / (
       MIN_SPIN_TURN_RADIUS * ball.scale
   )
-  turn_rate = max(-max_turn_rate, min(max_turn_rate, ball.curve_rate))
+  # Preserve curvature per unit distance. EX projects its measured turn rate.
+  rub = getattr(ball, "rub_speed", None)
+  rate = ball.curve_rate * rub.multiplier if rub else ball.curve_rate
+  turn_rate = max(-max_turn_rate, min(max_turn_rate, rate))
   angle = turn_rate * average_strength * step_dt
   cosine, sine = math.cos(angle), math.sin(angle)
   ball.vx, ball.vy = (
       ball.vx * cosine - ball.vy * sine,
       ball.vx * sine + ball.vy * cosine,
   )
+

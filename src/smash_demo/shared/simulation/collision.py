@@ -37,6 +37,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
   dist = math.hypot(dx, dy)
   if dist >= ball.radius + player.radius:
     if ball.in_aura[player.pid]:
+      ball.rub_speed.release(player.pid)
       spin = ball.rubbing[player.pid]
       ball.curve_rate = spin if abs(spin) >= MIN_SPIN_RATE else 0.0
       if ball.curve_rate and not player.is_broken:
@@ -88,6 +89,8 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
         ),
     )
     tangent_speed = -player.vx * ny + player.vy * nx
+    travel = ball.rub_speed.travel
+    travel[player.pid] = travel.get(player.pid, 0.0) + abs(tangent_speed) * depth * step_dt / ball.scale
     spin_bonus = 0.0
     if ball.game_level >= SPIN_GROWTH_START_LEVEL:
       spin_steps = ((ball.game_level - SPIN_GROWTH_START_LEVEL)
@@ -126,7 +129,10 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
       and (hit or (core_contact and inward < 0))
   ):
     ball.detonate_booom(players)
+  if not hit and core_contact and inward < 0 and ball.rub_speed.owner != player.pid:
+    ball.rub_speed.cancel()
   if hit:
+    ball.rub_speed.hit(player.pid)
     ball.clear_smash()
     ball.last_touch_pid = player.pid
     ball.hit_count += 1
@@ -142,8 +148,8 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     ball.aura_locked[player.pid] = True
     ball.aura_timers[player.pid] = 0.0
     if not core_contact:
-      ball.vx = nx * ball.normal_speed
-      ball.vy = ny * ball.normal_speed
+      ball.vx = nx * ball.flight_speed
+      ball.vy = ny * ball.flight_speed
       if not pressing:
         ball.x = px + nx * (ball.radius + player.radius + 0.01)
         ball.y = py + ny * (ball.radius + player.radius + 0.01)
@@ -152,7 +158,8 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
       ball.vx -= 2 * inward * nx
       ball.vy -= 2 * inward * ny
     if hit and player.giant_timer > 0:
-      ball.vx += nx * ball.normal_speed * GIANT_OUTWARD_IMPULSE
-      ball.vy += ny * ball.normal_speed * GIANT_OUTWARD_IMPULSE
+      ball.vx += nx * ball.flight_speed * GIANT_OUTWARD_IMPULSE
+      ball.vy += ny * ball.flight_speed * GIANT_OUTWARD_IMPULSE
     ball.x = px + nx * (core_dist + 0.01)
     ball.y = py + ny * (core_dist + 0.01)
+
