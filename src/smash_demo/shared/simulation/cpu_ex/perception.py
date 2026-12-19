@@ -1,52 +1,96 @@
-"""Per-match, imperfect estimates for planning only. One sample per 60 Hz tick."""
-from copy import copy
-from math import cos, sin
+"""Visible ball samples for EX. Never pass the simulation ball to a planner."""
+from collections import deque
+from math import atan2, cos, hypot, sin
+from types import SimpleNamespace
 
-from smash_demo.shared.rules.ball import SPIN_DELAY_DISTANCE
+from smash_demo.shared.rules.ball import (
+    BALL_BASE_SPEED, MIN_SPIN_TURN_RADIUS, SPIN_DELAY_DISTANCE, SPIN_RAMP_DISTANCE,
+)
+
+
+class BallView(SimpleNamespace):
+  @property
+  def is_smashed(self):
+    return self.smash_owner is not None
 
 
 class Perception:
-  def __init__(self, rng):
-    self.rng = rng
-    self.hit = None
-    self.owner = None
-    self.spin_ticks = 0
-    self.smash_ticks = 0
-    self.age = 0
-    self.turn_until = 0
-    self.direction = 0
+  PERIOD = 1 / 20
 
-  def observe(self, ball, enemy):
-    # Keep a correlated error for the flight, not fresh jitter every frame.
-    view = copy(ball)
-    if self.hit != ball.hit_count:
+  def __init__(self):
+    self.samples = deque(maxlen=5)
+    self.elapsed = self.next_sample = 0.0
+    self.hit = self.owner = None
+    self.turn_until = self.direction = 0
+    self.vx = self.vy = self.rate = 0.0
+    self.normal_speed = BALL_BASE_SPEED
+    self.observed_hit = -1
+    self.smash_visible_at = 0.0
+
+  def _sample(self, x, y, scale, smashed, near_wall):
+    now = self.elapsed
+    history = self.samples
+    if history:
+      t, px, py = history[-1]
+      dt = now - t
+      vx, vy = (x - px) / dt, (y - py) / dt
+      speed = hypot(vx, vy)
+      # Abrupt turns including wall rebounds invalidate the old arc.
+      rebound = near_wall and (self.vx * vx < 0 or self.vy * vy < 0)
+      if rebound or self.vx * vx + self.vy * vy < 0.80 * hypot(self.vx, self.vy) * speed:
+        history.clear()
+        self.rate = 0.0
+      self.vx, self.vy = vx, vy
+      self.observed_hit = self.hit
+      if speed > 0:
+        self.normal_speed = speed / (2 if smashed else 1)
+    history.append((now, x, y))
+    if len(history) < 5:
+      return
+    t0, x0, y0 = history[0]
+    tm, xm, ym = history[2]
+    ax, ay = xm - x0, ym - y0
+    bx, by = x - xm, y - ym
+    angle = atan2(ax * by - ay * bx, ax * bx + ay * by)
+    # Ignore pixel-scale wobble and extrapolate the latest tangent.
+    if abs(angle) < 0.037:
+      angle = 0.0
+    limit = hypot(bx, by) / ((now - tm) * MIN_SPIN_TURN_RADIUS * scale)
+    self.rate = max(-limit, min(limit, 2 * angle / (now - t0)))
+    turn = self.rate * (now - tm) / 2
+    self.vx = (bx * cos(turn) - by * sin(turn)) / (now - tm)
+    self.vy = (bx * sin(turn) + by * cos(turn)) / (now - tm)
+
+  def observe(self, ball, enemy, dt=1/60):
+    self.elapsed += dt
+    x, y = round(ball.x), round(ball.y)
+    if ball.hit_count != self.hit or self.owner != ball.smash_owner:
+      self.samples.clear()
+      self.vx = self.vy = self.rate = 0.0
+      self.next_sample = self.elapsed
       self.hit = ball.hit_count
-      self.age = self.spin_ticks = 0
-      self.angle = self.rng.uniform(-0.047, 0.047)
-      self.speed = self.rng.uniform(-0.04, 0.04)
-      self.spin = self.rng.uniform(0.82, 1.18)
-    confidence_error = max(0.22, 1 - self.age / 16)
-    self.age += 1
-    angle = self.angle * confidence_error
-    scale = 1 + self.speed * confidence_error
-    if ball.smash_owner == enemy.pid:
-      if self.owner != enemy.pid:
-        self.smash_ticks = 4
-      if self.smash_ticks:
-        self.smash_ticks -= 1
-        view.smash_owner = None
-        scale *= 0.5
-    self.owner = ball.smash_owner
-    view.vx = scale * (ball.vx * cos(angle) - ball.vy * sin(angle))
-    view.vy = scale * (ball.vy * cos(angle) + ball.vx * sin(angle))
-    view.x, view.y = round(ball.x / 3) * 3, round(ball.y / 3) * 3
-    if ball.curve_rate and ball.spin_distance > SPIN_DELAY_DISTANCE:
-      self.spin_ticks += 1
-    else:
-      self.spin_ticks = 0
-    view.curve_rate *= self.spin * min(1, max(0, self.spin_ticks - 4) / 6)
-    view.spin_distance = round(ball.spin_distance / 12) * 12 if view.curve_rate else 0
-    return view
+      self.owner = ball.smash_owner
+      self.smash_visible_at = self.elapsed + (4 / 60 if self.owner == enemy.pid else 0)
+    visible = self.elapsed + 1e-9 >= self.smash_visible_at
+    if self.elapsed + 1e-9 >= self.next_sample and (not self.samples or visible):
+      g = ball.geometry
+      near_wall = min(x - g.field_left, g.field_right - x, y - g.field_top,
+                      g.field_bottom - y) <= ball.radius + 35 * ball.scale
+      self._sample(x, y, ball.scale, self.owner is not None, near_wall)
+      self.next_sample += self.PERIOD
+      if self.next_sample <= self.elapsed:
+        self.next_sample = self.elapsed + self.PERIOD
+    # The measured rate already includes any spin ramp. Project it as
+    # instantaneous curvature, without consulting the real spin clock.
+    return BallView(
+        x=x, y=y, vx=self.vx, vy=self.vy, curve_rate=self.rate,
+        spin_elapsed=0.0, spin_distance=SPIN_DELAY_DISTANCE + SPIN_RAMP_DISTANCE,
+        normal_speed=self.normal_speed, scale=ball.scale, geometry=ball.geometry,
+        radius=ball.radius, hit_count=self.observed_hit, last_touch_pid=ball.last_touch_pid,
+        smash_owner=self.owner if visible else None, game_level=ball.game_level,
+        progress=ball.progress, booom_owner=ball.booom_owner, booom_stacks=ball.booom_stacks,
+        haste_boost=ball.haste_boost, haste_distance=ball.haste_distance,
+    )
 
   def movement_delay(self, frame, dy):
     # Only charge a reversal when a substantial vertical commitment changes.

@@ -82,10 +82,13 @@ class ExTests(unittest.TestCase):
     ball.vx = -500
     cpu.update(1 / 60, None, ball)
     self.assertIn(8, cpu.queue)
-    ball.vx = 500
-    cpu.update(1 / 60, None, ball)
-    self.assertIn(10, cpu.queue)
-    self.assertNotIn(9, cpu.queue)
+    # Internal velocity alone must not tell EX about a turn.
+    ball.vx = -500
+    for _ in range(3):
+      ball.x += 8
+      cpu.update(1 / 60, None, ball)
+    self.assertIn(12, cpu.queue)
+    self.assertNotIn(11, cpu.queue)
 
   def test_smash_is_delayed_and_spent_once(self):
     cpu = self.spawn()
@@ -95,9 +98,12 @@ class ExTests(unittest.TestCase):
     ball.y = 210  # Open lane above the defender.
     ball.vx = -500
     ball.vy = 0
-    for _ in range(12):
+    # Three ticks to measure the velocity, then twelve ticks of input lag.
+    for _ in range(15):
+      ball.x -= 8
       cpu.update(1 / 60, None, ball)
     self.assertFalse(ball.is_smashed)
+    ball.x -= 8
     cpu.update(1 / 60, None, ball)
     self.assertTrue(ball.is_smashed)
     self.assertEqual(cpu.sp, 50)

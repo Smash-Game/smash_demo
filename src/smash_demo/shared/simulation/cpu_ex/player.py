@@ -81,7 +81,7 @@ class ExPlayer(Player):
       hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
     )
     self.rng = random.Random(seed)
-    self.perception = Perception(self.rng)
+    self.perception = Perception()
     self.habits = Habits()
     self.last_input = -1
     self.motor = 8
@@ -96,13 +96,14 @@ class ExPlayer(Player):
 
   def _cpu_update_skills(self, dt, b):
     """Run reaction delays on a 60 Hz clock even when rendering slows."""
+    self.observation = self.perception.observe(b, self.enemy, dt)
     self.tick_credit += dt * 60
     while self.tick_credit >= 1 - 1e-09:
       self.tick_credit -= 1
       self._think(1 / 60, b)
 
   def _think(self, dt, ball):
-    b = self.perception.observe(ball, self.enemy)
+    b = self.observation
     f = self.frame
     self.frame += 1
     e = self.enemy

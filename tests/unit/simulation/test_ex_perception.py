@@ -30,8 +30,40 @@ class ExPerceptionTests(unittest.TestCase):
       self.assertLess(view.vx, 530)
     view = self.p.perception.observe(b, self.e)
     self.assertTrue(view.is_smashed)
-    self.assertGreater(view.curve_rate, 0)
+    self.assertEqual(view.curve_rate, 0)  # Stationary coordinates reveal no spin.
     self.assertEqual((b.vx, b.vy, b.curve_rate), (1000, 0, 1))
+
+  def test_hidden_physics_are_never_read(self):
+    class VisibleOnly:
+      def __getattr__(inner, key):
+        if key in ("vx", "vy", "normal_speed", "curve_rate", "spin_distance", "spin_elapsed"):
+          raise AssertionError(key)
+        return getattr(self.b, key)
+    ball = VisibleOnly()
+    for _ in range(20):
+      self.b.x -= 6
+      self.p._cpu_update_skills(1/60, ball)
+    self.assertAlmostEqual(self.p.observation.vx, -360)
+    self.assertEqual(self.p.observation.curve_rate, 0)
+
+  def test_arc_and_rebound(self):
+    for k, y in enumerate((179, 171, 165, 161, 159)):
+      self.b.x, self.b.y = 500 + 20*k, y
+      view = self.p.perception.observe(self.b, self.e, 0.05)
+    self.assertGreater(view.curve_rate, 0)
+    self.b.x, self.b.y = 600, 162
+    view = self.p.perception.observe(self.b, self.e, 0.05)
+    self.assertEqual(view.curve_rate, 0)
+    self.assertGreater(view.vy, 0)
+
+  def test_velocity_is_frame_rate_independent(self):
+    from smash_demo.shared.simulation.cpu_ex.perception import Perception
+    for fps in (30, 60, 144):
+      tracker = Perception()
+      for i in range(fps):
+        self.b.x = 200 + 300*i/fps
+        view = tracker.observe(self.b, self.e, 1/fps)
+      self.assertAlmostEqual(view.vx, 300, delta=12)
 
   def test_reversal(self):
     delay = self.p.perception.movement_delay
