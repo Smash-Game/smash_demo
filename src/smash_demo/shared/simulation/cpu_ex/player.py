@@ -166,6 +166,9 @@ class ExPlayer(Player):
             continue
           if i < 2 and self.stamina <= self.stamina_cost(10) + STAMINA_COST_ON_HIT:
             continue
+        if i == 2 and self.slots[2] == "Haste" and self.haste_rift is not None:
+          if not timing.slash(self, e, b, 0):
+            continue
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue

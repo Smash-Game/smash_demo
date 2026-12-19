@@ -23,17 +23,26 @@ from smash_demo.shared.simulation.abilities.haste import (
 )
 
 
-def slash(p, b, d):
+def slash(p, e, b, delay):
+  """Spend the rift only on a threatening, interceptable incoming shot."""
+  d = 1 if p.side == 1 else -1
+  if p.haste_rift is None or b.vx * d >= 0 or b.smash_owner == p.pid:
+    return False
+  hit = STAMINA_COST_ON_HIT + (POWER_EXTRA_STAMINA_DMG if e.power_timer > 0 else 0)
+  reserve = STAMINA_COST_ON_HIT + SMASH_EXTRA_STAMINA_COST
+  low = p.stamina <= p.stamina_cost(hit) + reserve
+  if not (low or b.is_smashed or hypot(b.vx, b.vy) >= 700 * b.scale):
+    return False
   x, y = p.haste_rift
-  if not -30 < (b.x - x) * d < 170 + abs(b.vx) * 0.11:
+  if not -30 < (b.x + b.vx * delay - x) * d < 170 + abs(b.vx) * 0.11:
     return False
   t = 0
   while t < HASTE_SLASH_LIFETIME:
     end = min(t + 1 / 120, HASTE_SLASH_LIFETIME)
     v = d * HASTE_SLASH_SPEED
     strength = haste_slash_contact(
-      b.x + b.vx * end,
-      b.y + b.vy * end,
+      b.x + b.vx * (delay + end),
+      b.y + b.vy * (delay + end),
       b.radius,
       x + v * t,
       x + v * end,
@@ -42,7 +51,7 @@ def slash(p, b, d):
       haste_slash_size(HASTE_SLASH_LIFETIME - end),
     )
     if strength:
-      return end < 0.062 or abs(b.y - y) > 45 or abs(b.vx) > 700
+      return True
     t = end
   return False
 
@@ -135,7 +144,7 @@ def decide(p, e, b):
       if p.haste_rift is None:
         if abs(p.y - g.center_y) < 100 or near < 140:
           press(2)
-      elif b.smash_owner != p.pid and slash(p, b, d):
+      elif slash(p, e, b, p.choice / 60):
         press(2)
     elif main == "Grim Reaper":
       if not p.grim_active and (not p.grim_smashes_remaining) and (b.game_level >= 1):
