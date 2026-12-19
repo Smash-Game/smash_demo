@@ -135,7 +135,7 @@ def plan(p, e, b, delay):
             tx, ty = (xx, y)
             break
         if (
-          p.allow_spin
+          p.allow_spin and not e.is_broken
           and (not p.action)
           and (st > price + reserve + getattr(p, "spin_buffer", 13))
           and (not b.is_smashed)

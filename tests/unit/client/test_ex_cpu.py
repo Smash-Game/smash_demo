@@ -92,6 +92,7 @@ class ExTests(unittest.TestCase):
     ball = self.state.ball
     cpu.sp = 100
     ball.x = 450
+    ball.y = 210  # Open lane above the defender.
     ball.vx = -500
     ball.vy = 0
     for _ in range(12):

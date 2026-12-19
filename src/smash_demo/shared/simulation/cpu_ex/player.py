@@ -8,6 +8,7 @@ from . import adaptation, feint, timing
 from .counter import counter
 from .hybrid import hybrid
 from .pressure import pressure
+from .perception import Perception
 from .rally import rally
 from .strategy import plan
 
@@ -80,6 +81,7 @@ class ExPlayer(Player):
       hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
     )
     self.rng = random.Random(seed)
+    self.perception = Perception(self.rng)
     self.habits = Habits()
     self.last_input = -1
     self.motor = 8
@@ -99,7 +101,8 @@ class ExPlayer(Player):
       self.tick_credit -= 1
       self._think(1 / 60, b)
 
-  def _think(self, dt, b):
+  def _think(self, dt, ball):
+    b = self.perception.observe(ball, self.enemy)
     f = self.frame
     self.frame += 1
     e = self.enemy
@@ -134,7 +137,8 @@ class ExPlayer(Player):
     dx, dy = rally(self, e, b, dx, dy)
     dx, dy = adaptation.adjust(self, e, b, dx, dy)
     dx, dy = feint.decide(self, e, b, dx, dy)
-    self.queue.setdefault(f + self.motor, []).append(
+    turn = self.perception.movement_delay(f, dy)
+    self.queue.setdefault(f + self.motor + turn, []).append(
       (f, (self.x + dx, self.y + dy), [], None, None)
     )
     if self.requests:
@@ -152,12 +156,14 @@ class ExPlayer(Player):
       for i in req:
         if f - getattr(self, "pressed" + str(i), -999) < 12:
           continue
+        if i == 3 and not timing.smash_lane(self, e, b):
+          continue
         setattr(self, "pressed" + str(i), f)
         old = self.move_input
         if i < 3 and self.slots[i] == "Speed" and aim:
           self.move_input = aim
         before = tuple(self.slot_cooldowns)
-        self.use_skill(i, b)
+        self.use_skill(i, ball)
         self.move_input = old
         if (
           i < 3

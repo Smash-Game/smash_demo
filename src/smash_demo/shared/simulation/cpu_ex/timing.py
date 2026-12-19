@@ -1,6 +1,10 @@
 """Fixed singles only. Run inside the normal Player.update skill hook."""
 
 from math import hypot
+from copy import copy
+from .strategy import path
+from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT, SMASH_EXTRA_STAMINA_COST
+from smash_demo.shared.rules.skills import POWER_EXTRA_STAMINA_DMG
 
 from smash_demo.shared.rules.skills import (
   BOOOM_BLAST_RADIUS_PER_STACK,
@@ -39,6 +43,35 @@ def slash(p, b, d):
       return end < 0.062 or abs(b.y - y) > 45 or abs(b.vx) > 700
     t = end
   return False
+
+
+def smash_lane(p, e, b):
+  """Estimate the gap at the defender, including spin and wall bounces."""
+  d = 1 if p.side == 1 else -1
+  if b.vx * d <= 0 or b.is_smashed:
+    return False
+  distance = (e.x - b.x) * d
+  if distance < -e.radius - b.radius:
+    return True
+  cost = STAMINA_COST_ON_HIT + SMASH_EXTRA_STAMINA_COST
+  if p.power_timer > 0:
+    cost += POWER_EXTRA_STAMINA_DMG
+  if not e.is_broken and e.stamina <= e.stamina_cost(cost):
+    return True
+  shot = copy(b)
+  shot.vx *= 2
+  shot.vy *= 2
+  shot.smash_owner = p.pid
+  future = e.y + max(-55, min(55, e.vy * 0.15))
+  margin = -distance
+  for t, x, y in path(shot):
+    radius = b.radius + (e.core_radius if t < e.break_timer else e.radius)
+    margin = abs(future - y) - radius
+    if hypot(x - e.x, y - future) < radius + 12:
+      return False
+    if (x - e.x) * d > radius:
+      return True
+  return margin > 32
 
 
 def decide(p, e, b):
@@ -109,7 +142,9 @@ def decide(p, e, b):
     and (not haste_blocks_smash(p, b))
     and (ux > 0)
     and (
-      eta < 0.08
+      (b.last_touch_pid == p.pid and (e.x - b.x) / b.vx < 0.70
+       and smash_lane(p, e, b))
+      or eta < 0.08
       or (attack and (e.is_broken or e.stamina <= 18 or p.sp >= 90))
       or p.grim_smashes_remaining > 0
     )

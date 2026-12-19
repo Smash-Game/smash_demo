@@ -12,7 +12,12 @@ def estimate(e, p, b, lag):
   dash = "Speed" in e.slots[:2] and max(e.slot_cooldowns[:2]) <= 0
   fallback = None
   for t, x, y in path(b):
-    if t < e.break_timer or t < e.booom_flinch_timer:
+    if t < e.break_timer:
+      # A broken core still reflects the ball, without spending stamina.
+      if hypot(x - e.x, y - e.y) <= e.core_radius + b.radius:
+        return (t, e.stamina, e.sp)
+      continue
+    if t < e.booom_flinch_timer:
       continue
     if (x - g.center_x) * d > -108 + e.radius + b.radius:
       continue
