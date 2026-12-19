@@ -29,34 +29,38 @@ def compute_cpu_move(player, ball) -> tuple[float, float]:
   if player.doubles:
     return compute_doubles_cpu_move(player, ball)
   geom = player.geometry
+  # Evaluate singles in right-side coordinates without mutating match state.
+  direction = -1 if player.side == 1 else 1
+  player_x = 2 * geom.center_x - player.x if direction < 0 else player.x
+  ball_x = 2 * geom.center_x - ball.x if direction < 0 else ball.x
   right_limit = geom.field_right - player.core_radius - PLAYER_CASTLE_CORE_GAP * player.scale
   home_x = geom.field_right - 90
   center_y = geom.center_y
 
-  if ball.x >= player.x - 10:
+  if ball_x >= player_x - 10:
     target_x = right_limit
     safe_dist = player.radius + ball.radius + 28
     if abs(ball.y - player.y) < safe_dist:
       target_y = ball.y + safe_dist if ball.y < center_y else ball.y - safe_dist
     else:
       target_y = player.y
-  elif ball.vx > 0 or ball.x > geom.center_x:
+  elif direction * ball.vx > 0 or ball_x > geom.center_x:
     target_y = ball.y
-    if geom.center_x + 60 < ball.x < player.x - 15:
-      target_x = max(geom.center_x + 80, ball.x + 15)
+    if geom.center_x + 60 < ball_x < player_x - 15:
+      target_x = max(geom.center_x + 80, ball_x + 15)
     else:
       target_x = home_x
   else:
     target_x = home_x
     target_y = center_y + (ball.y - center_y) * 0.4
 
-  dx = target_x - player.x
+  dx = target_x - player_x
   dy = target_y - player.y
   if abs(dx) < 8:
     dx = 0.0
   if abs(dy) < 8:
     dy = 0.0
-  return dx, dy
+  return direction * dx, dy
 
 
 def formation_score(player, ball) -> float:
