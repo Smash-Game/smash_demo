@@ -691,7 +691,9 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
     app_state._damage_skill_ball = app_state.ball
     app_state._damage_skill_tracker = DamageSkillTracker()
   app_state._damage_skill_tracker.update(app_state.ball, players)
-  positions = [reconciled_draw_position(p, app_state.online_client) for p in players]
+  interpolated = getattr(app_state, "draw_positions", None)
+  positions = (interpolated[:-1] if interpolated else
+               [reconciled_draw_position(p, app_state.online_client) for p in players])
   if getattr(app_state, '_grim_effect_ball', None) is not app_state.ball:
     app_state._grim_effect_ball = app_state.ball
     app_state._grim_visual_tracker = GrimVisualTracker()
@@ -793,7 +795,12 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
   ball_lights = ball_reflection_sources(lights, players, positions, gem_activity)
   draw_wind_spin_trail(pygame_mod, screen, wind_spin, app_state.match_elapsed)
   if not movement_practice:
-    _draw_ball(pygame_mod, screen, app_state.ball, players, app_state.match_elapsed, ball_lights,
+    draw_ball = app_state.ball
+    if interpolated:
+      from copy import copy
+      draw_ball = copy(draw_ball)
+      draw_ball.x, draw_ball.y = interpolated[-1]
+    _draw_ball(pygame_mod, screen, draw_ball, players, app_state.match_elapsed, ball_lights,
                ball_power_origin, wind_spin.wind_spin, haste_visual.active)
   if getattr(app_state, '_hit_effect_ball', None) is not app_state.ball:
     app_state._hit_effect_ball = app_state.ball

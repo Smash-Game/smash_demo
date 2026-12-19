@@ -42,6 +42,7 @@ class OnlineClient:
     self.pending_controls = {}
     self.initial_request_sent = False
     self.match_id = None
+    self.countdown_ticks = 0
     self.pid = None
     self.started = False
     self.phase = "lobby"
@@ -292,6 +293,7 @@ class OnlineClient:
     if tick <= self.last_tick:
       return None
     self.last_tick = tick
+    self.countdown_ticks = payload.get("countdown_ticks", 0)
     phase = payload["phase"]
     if phase != self.phase:
       self.phase_changed_from = self.phase

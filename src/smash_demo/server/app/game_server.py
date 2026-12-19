@@ -395,6 +395,9 @@ class GameServer:
           member["last_seq"] = -1
           member["ack"] = 0
           member["events"].clear()
+        room["countdown_ticks"] = 180
+        for member in room["clients"].values():
+          member["move"] = [0.0, 0.0]
         room["phase"] = "playing"
         self.broadcast_status(room)
         print(
@@ -440,6 +443,8 @@ class GameServer:
       if session is None:
         continue
       snapshot = SnapshotManager.payload(room, client, room["tick"], ball_state)
+      if room.get("countdown_ticks", 0):
+        snapshot["countdown_ticks"] = room["countdown_ticks"]
       self.send_protocol(
           session,
           MessageType.SNAPSHOT,
@@ -506,6 +511,10 @@ class GameServer:
         if room["finished_snapshot_sent"]:
           continue
       if room["phase"] == "playing":
+        if room.get("countdown_ticks", 0):
+          self._send_room_snapshots(room)
+          room["countdown_ticks"] -= 1
+          continue
         winner_pid = MatchManager.update(room, dt)
         if winner_pid is not None:
           room["winner"] = f"{winner_pid}P WIN!"

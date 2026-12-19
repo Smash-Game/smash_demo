@@ -181,6 +181,7 @@ class ClientAppState:
   setup_ready: list[bool] = field(default_factory=lambda: [False, False])
   show_help_in_game: bool = False
   match_elapsed: float = 0.0
+  draw_positions: list | None = None
   tutorial: Any = None
 
   p1: Any = None

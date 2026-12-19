@@ -57,7 +57,7 @@ class MatchManager:
   def apply_input(room, client, converted):
     if converted["seq"] is not None:
       client["last_seq"] = converted["seq"]
-      client["move"] = list(converted["move"])
+      client["move"] = [0.0, 0.0] if room.get("countdown_ticks") else list(converted["move"])
     for event in converted.get("events", ()):
       event_no = int(event["n"])
       slot = int(event["slot"])
@@ -67,7 +67,8 @@ class MatchManager:
           and event_no not in client["events"]
       ):
         client["events"].add(event_no)
-        room["players"][client["pid"] - 1].use_skill(slot, room["ball"])
+        if not room.get("countdown_ticks"):
+          room["players"][client["pid"] - 1].use_skill(slot, room["ball"])
         while client["ack"] + 1 in client["events"]:
           client["ack"] += 1
           client["events"].discard(client["ack"])

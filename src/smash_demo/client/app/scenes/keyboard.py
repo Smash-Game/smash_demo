@@ -342,7 +342,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         tutorial_confirm(app_state, assets, pygame_mod)
     elif key == pygame_mod.K_SPACE and keyboard_is_1p and app_state.online_client is None and not getattr(app_state, "tutorial", None):
       app_state.show_help_in_game = not app_state.show_help_in_game
-    elif key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game and app_state.online_client is None:
+    elif (key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game
+          and app_state.online_client is None and (tutorial or app_state.match_elapsed > 0)):
       for player in (app_state.p1, app_state.p2, *app_state.extra_players):
         if tutorial and player is not app_state.p1:
           continue

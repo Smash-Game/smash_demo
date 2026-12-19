@@ -5,6 +5,10 @@ import os
 import sys
 import time
 
+from smash_demo.client.app.pacing import (
+    Countdown, LocalClock, Presenter, Spikes, blend, positions, render_limit,
+)
+from smash_demo.client.presentation.hud_renderer import _damage_number_font
 from smash_demo.client.app.online_session import (
     leave_online_session,
     step_online_session,
@@ -29,14 +33,13 @@ from smash_demo.client.input import (
 from smash_demo.client.input.controller import KEY_MOUSE_DEVICE
 from smash_demo.client.input.sdl_controller import create_sdl_controller_backend
 from smash_demo.client.presentation import (
-    BLACK,
     draw_damage_popups,
     draw_field,
     draw_hud,
     draw_overlay,
     load_assets,
 )
-from smash_demo.client.presentation.effects import prepare_slime_textures
+from smash_demo.client.presentation.effects import prepare_slime_textures, prepare_match_lights
 from smash_demo.shared.rules import (
     BALL_RADIUS,
     PLAYER_CORE_RADIUS,
@@ -112,11 +115,25 @@ async def main() -> None:
     if screen.get_size() != (target.width, target.height):
       screen = pygame_mod.Surface((target.width, target.height))
 
+  clock = LocalClock(FPS)
+  presenter = Presenter()
+  spikes = Spikes()
+  previous = None
+  prepared_ball = None
+  countdown = None
+  last_positions = None
+  render_fps = render_limit(os.getenv("SMASH_FPS"))
+  frame = 0
   previous_frame_time = time.perf_counter()
   next_frame_time = previous_frame_time
   frame_interval = 1.0 / FPS
   while app_state.running:
-    next_frame_time += frame_interval
+    fast_draw = (
+        render_fps > FPS and app_state.state == "playing"
+        and app_state.online_client is None and app_state.tutorial is None
+        and not app_state.show_help_in_game and app_state.match_elapsed > 0
+    )
+    next_frame_time += 1 / render_fps if fast_draw else frame_interval
     remaining = next_frame_time - time.perf_counter()
     if remaining > 0:
       if sys.platform == "emscripten":
@@ -127,6 +144,10 @@ async def main() -> None:
       # Do not render a burst of catch-up frames after a slow frame.
       next_frame_time = time.perf_counter()
     frame_started_at = time.perf_counter()
+    frame += 1
+    if previous is not None:
+      spikes.record(*previous, frame_started_at)
+    previous = None
     frame_time_ms = (frame_started_at - previous_frame_time) * 1000.0
     previous_frame_time = frame_started_at
     dt = min(frame_time_ms / 1000.0, 0.05)
@@ -169,6 +190,7 @@ async def main() -> None:
       app_state.ime_text = ""
       app_state.text_input_active = False
 
+    was_playing = app_state.state == "playing" and not app_state.show_help_in_game
     pairing_events = []
     for event in pygame_mod.event.get():
       if event.type == pygame_mod.QUIT:
@@ -258,7 +280,45 @@ async def main() -> None:
             (mouse_y - mouse_top) / mouse_scale,
         )
 
-    if app_state.online_client is not None:
+    input_done = time.perf_counter()
+    local_play = (
+        app_state.online_client is None and app_state.state == "playing"
+        and not app_state.show_help_in_game and app_state.tutorial is None
+    )
+    app_state.draw_positions = None
+    remaining_start = None
+    if not local_play or not was_playing:
+      clock.reset()
+      last_positions = None
+    if local_play:
+      if prepared_ball is not app_state.ball:
+        prepared_ball = app_state.ball
+        countdown = Countdown(prepare_match_lights(
+            pygame_mod, prepared_ball,
+            [app_state.p1, app_state.p2, *app_state.extra_players],
+        ))
+        _damage_number_font(pygame_mod)
+        last_positions = None
+        clock.reset()
+        dt = 0.0
+      if not app_state.match_elapsed and countdown.advance(dt):
+        remaining_start = max(0.001, 3 - countdown.elapsed)
+      else:
+        if not app_state.match_elapsed:
+          dt = clock.step
+        for _ in range(clock.ticks(dt)):
+          if render_fps > FPS:
+            last_positions = positions(app_state)
+          step_local_match(app_state, pygame_mod, clock.step, sticks, mouse_canvas_pos, controllers)
+          if app_state.state != "playing":
+            break
+        if fast_draw and last_positions and app_state.state == "playing":
+          app_state.draw_positions = blend(
+              last_positions, positions(app_state), max(0, clock.credit)
+          )
+        if app_state.match_elapsed < 0.4:
+          remaining_start = 0
+    elif app_state.online_client is not None:
       step_online_session(
           app_state,
           pygame_mod,
@@ -269,6 +329,20 @@ async def main() -> None:
           mouse_canvas_pos,
           assets.use_jp,
       )
+      client = app_state.online_client
+      ticks = getattr(client, "countdown_ticks", 0)
+      if client and app_state.state == "playing" and ticks:
+        match_id = getattr(client, "match_id", None)
+        if countdown is None or prepared_ball != match_id:
+          prepared_ball = match_id
+          countdown = Countdown(prepare_match_lights(
+              pygame_mod, app_state.ball, [app_state.p1, app_state.p2],
+          ))
+          _damage_number_font(pygame_mod)
+        countdown.advance(dt)
+        remaining_start = ticks / FPS
+      elif client and countdown and 0 < app_state.match_elapsed < 0.4:
+        remaining_start = 0
     elif app_state.state == "playing" and not app_state.show_help_in_game:
       if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
         observe_tutorial(app_state)
@@ -288,7 +362,9 @@ async def main() -> None:
     ):
       app_state.ball.advance_damage_popups(dt)
 
+    updated = time.perf_counter()
     draw_field(pygame_mod, screen, active_geom, app_state, assets)
+    field_done = time.perf_counter()
     draw_hud(pygame_mod, screen, active_geom, app_state, assets, controllers)
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
     if app_state.state in ("playing", "paused", "gameover"):
@@ -299,24 +375,23 @@ async def main() -> None:
           skill_popups=getattr(getattr(app_state, '_damage_skill_tracker', None), 'popup_styles', ()),
       )
 
+    if remaining_start is not None and app_state.state == "playing":
+      countdown.draw(pygame_mod, screen, assets.font_l, remaining_start)
+    hud_done = time.perf_counter()
     display = pygame_mod.display.get_surface()
-    display_width, display_height = display.get_size()
-    if display_width > 0 and display_height > 0:
-      scale = min(
-          display_width / active_geom.width, display_height / active_geom.height
-      )
-      scaled_size = (
-          max(1, round(active_geom.width * scale)),
-          max(1, round(active_geom.height * scale)),
-      )
-      display.fill(BLACK)
-      scaled_screen = pygame_mod.transform.scale(screen, scaled_size)
-      display.blit(
-          scaled_screen,
-          scaled_screen.get_rect(center=(display_width // 2, display_height // 2)),
-      )
+    if min(display.get_size()) > 0:
+      presenter.draw(pygame_mod, screen, display)
+      scaled = time.perf_counter()
       pygame_mod.display.flip()
+      if local_play and app_state.match_elapsed > 0:
+        previous = (frame, frame_started_at, input_done, updated, field_done,
+                    hud_done, scaled, time.perf_counter())
     await asyncio.sleep(0)
 
   leave_online_session(app_state)
   pygame_mod.quit()
+  if sys.platform != "emscripten":
+    try:
+      spikes.save(".local/frame_spikes.csv")
+    except OSError:
+      logging.warning("Could not save frame timings")

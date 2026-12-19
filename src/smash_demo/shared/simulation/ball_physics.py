@@ -3,12 +3,15 @@ import math
 import random
 
 from smash_demo.shared.rules.ball import (
+    AURA_SLOW_DURATION,
+    AURA_SLOW_MARGIN,
     BALL_BASE_SPEED,
     BALL_BASE_DAMAGE,
     GAME_LEVEL_PROGRESS_INTERVAL,
     BALL_RADIUS,
-    BALL_SPEED_PER_HIT,
-    BALL_SPEED_PER_SECOND,
+    PROGRESS_MULTIPLIER,
+    RAW_SPEED_PER_HIT,
+    RAW_SPEED_PER_SECOND,
 )
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.rules.player import BASE_MAG
@@ -66,6 +69,8 @@ class Ball:
     self.speed_hit_credit = 0.0
     self.aura_timers = {1: 0.0, 2: 0.0}
     self.aura_locked = {1: False, 2: False}
+    self.aura_slow = {}
+    self.aura_rearm = {}
     self.in_aura = {1: False, 2: False}
     self.rubbing = {1: 0.0, 2: 0.0}
     self.castle_damage_cooldowns = {1: 0.0, 2: 0.0}
@@ -85,13 +90,14 @@ class Ball:
   @property
   def progress(self):
     return max(0.0, (
-        self.elapsed * BALL_SPEED_PER_SECOND
-        + self.speed_hit_credit * BALL_SPEED_PER_HIT
-    ) * self.level_growth)
+        self.elapsed * RAW_SPEED_PER_SECOND
+        + self.speed_hit_credit * RAW_SPEED_PER_HIT
+    ) * (self.level_growth * PROGRESS_MULTIPLIER))
 
   @property
   def game_level(self):
-    return int(self.progress / GAME_LEVEL_PROGRESS_INTERVAL)
+    # Avoid losing a level to round-off at an exact progress boundary.
+    return int((self.progress + 1e-9) / GAME_LEVEL_PROGRESS_INTERVAL)
 
   @property
   def normal_speed(self):
@@ -102,6 +108,8 @@ class Ball:
     return BALL_BASE_DAMAGE + self.game_level
 
   def reset(self):
+    self.aura_slow.clear()
+    self.aura_rearm.clear()
     self.x = float(self.geometry.center_x)
     self.y = float(self.geometry.center_y_int)
     angle = random.choice(
@@ -153,6 +161,29 @@ class Ball:
 
   def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float) -> None:
     collide_player(self, p, players, step, dt, step_dt)
+    # One pulse per entry. Even an ineligible entry must exit to rearm.
+    pid = p.pid
+    if self.in_aura[pid]:
+      if pid not in self.aura_slow:
+        ready = self.elapsed >= self.aura_rearm.get(pid, 0) and not self.is_smashed
+        self.aura_slow[pid] = 0.0 if ready else AURA_SLOW_DURATION
+      else:
+        self.aura_slow[pid] += step_dt
+    elif pid in self.aura_slow:
+      del self.aura_slow[pid]
+      self.aura_rearm[pid] = self.elapsed + AURA_SLOW_DURATION
+
+  def _aura_factor(self, players):
+    if not self.aura_slow or self.is_smashed or self.haste_strength():
+      return 1.0
+    slow = 0.0
+    for player in players:
+      age = self.aura_slow.get(player.pid, AURA_SLOW_DURATION)
+      if age < AURA_SLOW_DURATION:
+        u = age / AURA_SLOW_DURATION
+        margin = self.normal_speed - player.base_speed + AURA_SLOW_MARGIN * self.scale
+        slow = max(slow, (1 - u*u*(3 - 2*u)) * max(0.0, margin))
+    return 1.0 - slow / self.normal_speed if slow else 1.0
 
   def update(self, dt, p1, p2, extra_players=()):
     self.advance_damage_popups(dt)
@@ -168,8 +199,16 @@ class Ball:
     for step in range(steps):
       advance_castle_damage_cooldowns(self, step_dt)
       self._apply_spin(step_dt)
+      # Affect travel only. Preserve incident velocity for collision response.
+      factor = self._aura_factor(players)
+      if factor != 1.0:
+        self.vx *= factor
+        self.vy *= factor
       self.x += self.vx * step_dt
       self.y += self.vy * step_dt
+      if factor != 1.0:
+        self.vx /= factor
+        self.vy /= factor
       adjust_haste_speed = self._step_haste_slashes(players, step_dt)
       if adjust_haste_speed and math.hypot(self.vx, self.vy):
         normalize_ball_speed(self, self.normal_speed)
@@ -188,3 +227,4 @@ class Ball:
 
   def _damage_castle(self, target_player, attacker):
     apply_castle_damage(self, target_player, attacker)
+

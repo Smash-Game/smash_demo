@@ -90,13 +90,18 @@ class OnlineClientIntegrationTests(unittest.TestCase):
       self.assertEqual(
           first.snapshot_history[-1][1]["state"]["mode"], "fixed")
       initial_x = first.snapshot_history[-1][1]["state"]["players"][0]["x"]
-      deadline = time.monotonic() + 3.0
+      self.assertGreater(first.countdown_ticks, 0)
+      self.assertGreater(second.countdown_ticks, 0)
+      deadline = time.monotonic() + 6.0
       while time.monotonic() < deadline:
         first.poll()
         second.poll()
         first.send_input((1.0, 0.0), [], 1 / 60)
         second.send_input((0.0, 0.0), [], 1 / 60)
         latest_x = first.snapshot_history[-1][1]["state"]["players"][0]["x"]
+        if first.countdown_ticks:
+          self.assertEqual(latest_x, initial_x)
+          self.assertEqual(first.snapshot_history[-1][1]["state"]["ball"]["elapsed"], 0)
         if latest_x > initial_x + 1.0:
           break
         time.sleep(0.005)

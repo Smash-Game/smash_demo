@@ -12,7 +12,7 @@ def rub_at_level(level):
   ball = game.Ball(None)
   ball.elapsed = level * 100 / game.BALL_SPEED_PER_SECOND
   ball.x, ball.y = player.x + 52, player.y
-  player.vx, player.vy = 0, 100
+  player.vx, player.vy = 0, 50
   ball.aura_locked[player.pid] = True
   collide_player(ball, player, (player, opponent), 0, 0.035, 0.035)
   accumulated = ball.rubbing[player.pid]
@@ -62,8 +62,8 @@ class SpinGrowthTests(unittest.TestCase):
         accumulated, _ = rub_at_level(level)
         self.assertAlmostEqual(accumulated, baseline * multiplier)
 
-  def test_growth_can_make_a_short_rub_trigger_spin(self):
+  def test_short_rub_has_no_dead_zone(self):
     _, before = rub_at_level(2)
     _, after = rub_at_level(3)
-    self.assertEqual(before, 0.0)
-    self.assertGreater(after, 0.0)
+    self.assertGreater(before, 0.0)
+    self.assertGreater(after, before)

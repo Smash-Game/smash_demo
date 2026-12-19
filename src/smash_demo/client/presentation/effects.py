@@ -1427,3 +1427,24 @@ def draw_grim_blood_link(pg, screen, source, target, elapsed, pulse):
     screen.blit(particle, (round(x) - radius, round(y) - radius))
 
 
+
+
+def prepare_match_lights(pg, ball, players):
+  """Yield after each cached texture so input stays live during countdown."""
+  radius = max(1, round(ball.radius))
+  yield _dark_slime_body(pg, radius)
+  yield _environment_reflection(pg, radius)
+  for strong, color in ((False, (245, 247, 255)), (True, SMASH_LIGHT_COLOR)):
+    yield _scattered_light(pg, radius, max(1, round(radius * 0.28)), color)
+    yield _ball_inner_light(pg, radius, color, strong)
+    yield _gem_halo(pg, max(1, round(radius * 1.55)), color, 4)
+  for level in range(5):
+    yield _gem_texture(pg, GRAY, False, level)
+  for player in players:
+    color = tuple(gem_light_color(player))
+    for level in range(5):
+      yield _gem_texture(pg, color, True, level)
+    for multiplier in (1, GIANT_AURA_MULTIPLIER):
+      radius = max(1, round(PLAYER_RADIUS * player.scale * multiplier))
+      yield _environment_reflection(pg, radius)
+      yield _scattered_light(pg, radius, max(1, round(player.core_radius)), color)

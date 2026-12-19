@@ -416,6 +416,10 @@ def _validate_payload(message_type: MessageType, payload: Mapping[str, Any]) -> 
     )
     if not isinstance(payload["match_id"], bytes) or len(payload["match_id"]) != 16:
       raise ProtocolError("snapshot.match_id must be 16 bytes")
+    if "countdown_ticks" in payload:
+      _uint32(payload["countdown_ticks"], "snapshot.countdown_ticks")
+      if payload["countdown_ticks"] > 180:
+        raise ProtocolError("countdown exceeds three seconds")
     _uint32(payload["server_tick"], "snapshot.server_tick")
     _uint32(payload["input_ack"], "snapshot.input_ack")
     _uint32(payload["skill_ack"], "snapshot.skill_ack")

@@ -327,7 +327,7 @@ def step_online_session(
       if app_state.state != "paused":
         app_state.ball.spin_elapsed += dt if app_state.ball.curve_rate else 0.0
       if app_state.state == "playing":
-        if client.role == "player":
+        if client.role == "player" and not getattr(client, "countdown_ticks", 0):
           keys = pygame_mod.key.get_pressed()
           from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
           device = controllers.assignments[0]
@@ -365,6 +365,7 @@ def step_online_session(
         client.send_input((0, 0), [], dt)
     if (
         app_state.online_client is not None
+        and not getattr(app_state.online_client, "countdown_ticks", 0)
         and app_state.online_client.phase == "playing"
         and app_state.state == "playing"
     ):

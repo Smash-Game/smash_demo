@@ -421,6 +421,7 @@ def handle_controller_inputs(
     elif (
         app_state.state == "playing"
         and not app_state.show_help_in_game
+        and (tutorial or app_state.match_elapsed > 0)
         and app_state.online_client is None
     ):
       player = (

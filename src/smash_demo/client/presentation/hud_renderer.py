@@ -629,8 +629,13 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
   return "READY", 1.0
 
 
+@lru_cache(maxsize=192)
+def _cached_label(font, label, color):
+  return font.render(label, True, color)
+
+
 def _draw_fitted_text(pygame_mod, screen, font, label, color, position, width):
-  text = font.render(label, True, color)
+  text = _cached_label(font, label, color)
   actual_width = text.get_width()
   if isinstance(actual_width, (int, float)) and actual_width > width:
     text = pygame_mod.transform.smoothscale(text, (width, text.get_height()))
@@ -824,6 +829,11 @@ def _motif_line_points(pygame_mod, skill):
   return tuple(points[::max(1, math.ceil(len(points) / 64))])
 
 
+@lru_cache(maxsize=8)
+def _motif_layers(pg, dim):
+  return tuple(pg.Surface((dim, dim), pg.SRCALPHA) for _ in range(3))
+
+
 def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed,
                          intensity=1.0, stacks=None, main_effect=None, growth=0):
   """Emanate each skill's distinctive energy from its symbol's actual strokes."""
@@ -831,9 +841,10 @@ def _draw_motif_emission(pygame_mod, screen, center, size, skill, color, elapsed
   flame_scale = min(3.0, 1.0 + max(0, growth) * 0.12) if grim_main else 1.0
   margin = max(14, size // 2, math.ceil(size * (0.30 * flame_scale + 0.1))) if grim_main else max(14, size // 2)
   dim = size + 2 * margin
-  haze = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
-  sparks = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
-  accents = pygame_mod.Surface((dim, dim), pygame_mod.SRCALPHA)
+  haze, sparks, accents = _motif_layers(pygame_mod, dim)
+  for layer in (haze, sparks, accents):
+    layer.fill((0, 0, 0, 0))
+  sparks.set_alpha(255)
   fire = skill in ('Power', 'power', 'MikoPower')
   water = skill in ('Rainbless', 'heal', 'MikoHeal')
   guard = skill == 'MikoGuard'
@@ -1296,7 +1307,7 @@ def _draw_doubles_slots(pygame_mod, screen, player, ball, x, y, key_labels_1p, k
 
 
 def _draw_control_label(pygame_mod, screen, font, label, x, y, max_width, color):
-  text = font.render(label, True, color)
+  text = _cached_label(font, label, color)
   if text.get_width() > max_width:
     text = pygame_mod.transform.smoothscale(text, (max_width, text.get_height()))
   screen.blit(text, (x, y))
