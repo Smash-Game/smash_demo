@@ -6,7 +6,7 @@ from smash_demo.shared.simulation import Ball, Player
 from smash_demo.shared.simulation.ball_boundaries import resolve_vertical_boundary, resolve_horizontal_boundary
 from smash_demo.shared.simulation.ball_motion import apply_ball_spin
 from smash_demo.shared.simulation.collision import collide_player
-from smash_demo.shared.simulation.rub_speed import RubSpeed, rub_multiplier
+from smash_demo.shared.simulation.rub_speed import RubSpeed, rub_multiplier, smoothstep
 
 
 class RubTests(unittest.TestCase):
@@ -17,10 +17,10 @@ class RubTests(unittest.TestCase):
     self.b = Ball(None)
 
   def test_curve_and_ramp(self):
-    self.assertEqual([rub_multiplier(d) for d in (0, 10, 20, 50)], [1, 1.25, 1.5, 1.5])
+    self.assertEqual([rub_multiplier(d) for d in (0, 375, 750, 1000)], [1, 1.25, 1.5, 1.5])
     for fps in (30, 60, 144):
       speed = RubSpeed()
-      speed.travel[3] = 40
+      speed.sample(3, 750, 750, 1, 1)
       speed.hit(3)
       speed.release(3)
       self.assertEqual(speed.multiplier, 1)
@@ -35,7 +35,7 @@ class RubTests(unittest.TestCase):
       speed.advance(0.05)
       self.assertAlmostEqual(speed.multiplier, 1)
 
-  def test_tangential_travel_and_return(self):
+  def test_tangential_speed_and_return(self):
     for sign in (1, -1):
       self.setUp()
       b = self.b
@@ -44,7 +44,7 @@ class RubTests(unittest.TestCase):
       collide_player(b, self.p, self.players, 0, .01, .01)
       b.x = 300
       collide_player(b, self.p, self.players, 0, .01, .01)
-      self.assertAlmostEqual(b.rub_speed.target, rub_multiplier(5 * 6 / 11))
+      self.assertAlmostEqual(b.rub_speed.target, rub_multiplier(500 * smoothstep(6 / 11)))
       self.assertGreater(b.curve_rate * sign, 0)
       b.rub_speed.advance(.1)
       b.x, b.y = 948, 350
@@ -52,10 +52,46 @@ class RubTests(unittest.TestCase):
       self.assertEqual(b.rub_speed.target, 1)
       self.assertGreater(b.rub_speed.multiplier, 1)
 
+  def test_slow_rub_never_accumulates_speed(self):
+    for count in (1, 60, 144):
+      speed = RubSpeed()
+      speed.hit(1)
+      for _ in range(count):
+        speed.sample(1, 75, 75, 1, 1)
+      speed.release(1)
+      self.assertAlmostEqual(speed.target, 1.014)
+
+  def test_long_forward_press_can_spin_without_boost(self):
+    b = self.b
+    b.x, b.y, b.vx, b.vy = 252, 350, 0, 0
+    self.p.vx, self.p.vy = 360, 100
+    for _ in range(30):
+      collide_player(b, self.p, self.players, 0, 1/60, 1/60)
+    b.x = 300
+    collide_player(b, self.p, self.players, 0, 1/60, 1/60)
+    self.assertGreater(b.hit_count, 0)
+    self.assertGreater(b.curve_rate, 0)
+    self.assertEqual(b.rub_speed.target, 1)
+
+  def test_brief_diagonal_sweep_and_glancing_contact(self):
+    for scale in (1, 1.5):
+      for sign in (-1, 1):
+        speed = RubSpeed()
+        speed.hit(2)
+        speed.sample(2, sign * 650 * scale, 750 * scale, 1, scale)
+        speed.sample(2, 0, 750 * scale, 1, scale)
+        speed.release(2)
+        self.assertGreater(speed.target, 1.35)
+        self.assertLess(speed.target, 1.5)
+        speed.hit(2)
+        speed.sample(2, 750 * scale, 750 * scale, 0.1, scale)
+        speed.release(2)
+        self.assertLess(speed.target, 1.01)
+
   def test_smash_walls_and_reset(self):
     b = self.b
     b.rub_speed.hit(1)
-    b.rub_speed.travel[1] = 32
+    b.rub_speed.sample(1, 750, 750, 1, 1)
     b.rub_speed.release(1)
     b.activate_smash(1)
     b.update(.10, *self.players)

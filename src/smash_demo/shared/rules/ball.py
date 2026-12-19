@@ -30,10 +30,11 @@ SPIN_DELAY_DISTANCE = BALL_BASE_SPEED * SPIN_DELAY
 SPIN_RAMP_DISTANCE = BALL_BASE_SPEED * SPIN_RAMP_DURATION
 MIN_SPIN_TURN_RADIUS = (BASE_FIELD_BOTTOM - FIELD_TOP) * 0.6
 
-__all__ = [name for name in globals() if name.isupper()]
-
-
-# Depth-weighted tangential travel in unscaled field pixels.
-RUB_FULL_DISTANCE = 20.0
+# Tangential speed in unscaled pixels per second, and fraction of total motion.
+RUB_FULL_SPEED = 750.0
+RUB_MIN_SIDE_RATIO = 0.5
+RUB_FULL_SIDE_RATIO = 0.95
 RUB_MAX_MULTIPLIER = 1.5
 RUB_TRANSITION_SECONDS = 0.10
+
+__all__ = [name for name in globals() if name.isupper()]

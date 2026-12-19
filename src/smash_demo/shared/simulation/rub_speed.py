@@ -1,6 +1,7 @@
 """Return-local speed bonus, independent of signed spin and level growth."""
 from smash_demo.shared.rules.ball import (
-    RUB_FULL_DISTANCE, RUB_MAX_MULTIPLIER, RUB_TRANSITION_SECONDS,
+    RUB_FULL_SPEED, RUB_MAX_MULTIPLIER, RUB_TRANSITION_SECONDS,
+    RUB_MIN_SIDE_RATIO, RUB_FULL_SIDE_RATIO,
 )
 
 
@@ -9,8 +10,8 @@ def smoothstep(value):
   return u * u * (3 - 2 * u)
 
 
-def rub_multiplier(distance):
-  return 1.0 + (RUB_MAX_MULTIPLIER - 1.0) * smoothstep(distance / RUB_FULL_DISTANCE)
+def rub_multiplier(intensity):
+  return 1.0 + (RUB_MAX_MULTIPLIER - 1.0) * smoothstep(intensity / RUB_FULL_SPEED)
 
 
 class RubSpeed:
@@ -18,7 +19,7 @@ class RubSpeed:
     self.multiplier = self.start = self.target = 1.0
     self.elapsed = RUB_TRANSITION_SECONDS
     self.owner = None
-    self.travel = {}
+    self.peak = {}
 
   def _aim(self, target):
     if self.target != target:
@@ -28,20 +29,30 @@ class RubSpeed:
 
   def cancel(self):
     self.owner = None
-    self.travel.clear()
+    self.peak.clear()
     self._aim(1.0)
+
+  def sample(self, pid, tangent, speed, depth, scale):
+    """Score a single sweep relative to the contact normal, never its duration."""
+    if speed <= 0:
+      return
+    ratio = abs(tangent) / speed
+    lateral = smoothstep((ratio - RUB_MIN_SIDE_RATIO) / (RUB_FULL_SIDE_RATIO - RUB_MIN_SIDE_RATIO))
+    intensity = abs(tangent) / scale * lateral * smoothstep(depth)
+    if intensity > self.peak.get(pid, 0.0):
+      self.peak[pid] = intensity
 
   def hit(self, pid):
     # Include any rubbing during the pre-hit aura contact delay.
-    distance = self.travel.get(pid, 0.0)
+    intensity = self.peak.get(pid, 0.0)
     self.cancel()
     self.owner = pid
-    self.travel[pid] = distance
+    self.peak[pid] = intensity
 
   def release(self, pid):
-    distance = self.travel.pop(pid, 0.0)
+    intensity = self.peak.pop(pid, 0.0)
     if pid == self.owner:
-      self._aim(rub_multiplier(distance))
+      self._aim(rub_multiplier(intensity))
       self.owner = None
 
   def advance(self, dt):

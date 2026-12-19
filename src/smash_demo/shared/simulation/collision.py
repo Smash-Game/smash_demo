@@ -89,8 +89,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
         ),
     )
     tangent_speed = -player.vx * ny + player.vy * nx
-    travel = ball.rub_speed.travel
-    travel[player.pid] = travel.get(player.pid, 0.0) + abs(tangent_speed) * depth * step_dt / ball.scale
+    ball.rub_speed.sample(player.pid, tangent_speed, math.hypot(player.vx, player.vy), depth, ball.scale)
     spin_bonus = 0.0
     if ball.game_level >= SPIN_GROWTH_START_LEVEL:
       spin_steps = ((ball.game_level - SPIN_GROWTH_START_LEVEL)
