@@ -4,7 +4,7 @@ from smash_demo.shared.rules.player import (
     CORROSION_FLASH_DURATION,
     PLAYER_RADIUS,
 )
-from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER, HEAL_AMOUNT
+from smash_demo.shared.rules.skills import GIANT_AURA_MULTIPLIER, RAINBLESS_MAIN_HEAL
 from smash_demo.shared.simulation.abilities.booom import advance_booom_charge
 from smash_demo.shared.simulation.abilities.drinker import advance_drinker
 from smash_demo.shared.simulation.abilities.miko import advance_miko
@@ -36,7 +36,7 @@ def advance_player_timers(player, dt):
   )
   if player.heal_timer > 0:
     heal_dt = min(dt, player.heal_timer)
-    player.restore_hp(HEAL_AMOUNT * heal_dt / 5.0)
+    player.restore_hp(RAINBLESS_MAIN_HEAL * heal_dt / 5.0)
     player.heal_timer = max(0.0, player.heal_timer - dt)
 
   old_special_cooldown = player.slot_cooldowns[2]
@@ -55,3 +55,4 @@ def advance_player_timers(player, dt):
   if player.sp_flash_timer > 0:
     player.sp_flash_timer = max(0.0, player.sp_flash_timer - dt)
   return forced_delay, flinch
+

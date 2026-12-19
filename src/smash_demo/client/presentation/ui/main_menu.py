@@ -272,7 +272,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"攻撃力+{BASIC_POWER_ATK_BONUS} / 4秒",
             f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒",
         ),
-        "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計40回復"),
+        "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計30回復"),
         "Speed": (
             f"移動速度に応じてダッシュ / ST-{15 if is_local_doubles else 10}",
             "速度2倍 / 4秒（Break解除なし）",
@@ -301,7 +301,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"ATK +{BASIC_POWER_ATK_BONUS} / 4s",
             f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s",
         ),
-        "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +40 over 5s"),
+        "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +30 over 5s"),
         "Speed": (
             f"Speed-based dash / ST -{15 if is_local_doubles else 10}",
             "Speed x2 / 4s",

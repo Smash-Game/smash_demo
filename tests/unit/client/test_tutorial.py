@@ -128,7 +128,7 @@ class TutorialTests(unittest.TestCase):
         elif kind == "main" and character == "Rainbless":
           self.assertFalse(t.cleared_for)
           from smash_demo.shared.simulation.player_timers import advance_player_timers
-          advance_player_timers(player, 0.7)
+          advance_player_timers(player, 1.0)
           observe_tutorial(self.app)
         elif kind == "sub" and character == "Haste":
           self.assertFalse(t.cleared_for)

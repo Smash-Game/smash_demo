@@ -47,9 +47,9 @@ class GiantTests(unittest.TestCase):
         self.assertEqual(player.radius, game.PLAYER_RADIUS)
         self.assertEqual(player.core_radius, core_radius)
 
-  def test_main_cooldowns_giant_twelve_power_fourteen(self):
+  def test_main_cooldowns_giant_and_power_fourteen(self):
     for doubles in (False, True):
-      for skill, cooldown in (('Giant', 12), ('Power', 14)):
+      for skill, cooldown in (('Giant', 14), ('Power', 14)):
         with self.subTest(doubles=doubles, skill=skill):
           player = game.Player(1, 200, 350, (0, 0, 0), {}, [], None,
                                fixed_team=['Speed', 'Haste', skill])
