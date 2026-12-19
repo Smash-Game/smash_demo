@@ -140,14 +140,16 @@ class ExPlayer(Player):
     dx, dy = feint.decide(self, e, b, dx, dy)
     turn = self.perception.movement_delay(f, dy)
     self.queue.setdefault(f + self.motor + turn, []).append(
-      (f, (self.x + dx, self.y + dy), [], None, None)
+      (f, (self.x + dx, self.y + dy), [], None, None, None)
     )
     if self.requests:
+      # Preserve attach vs remote intent and discard stale requests after a return.
+      bomb = (b.booom_owner, b.hit_count) if self.slots[2] == "Booom" and 2 in self.requests else None
       self.queue.setdefault(f + self.choice, []).append(
-        (f, None, self.requests, self.aim, self.action)
+        (f, None, self.requests, self.aim, self.action, bomb)
       )
     self.requests = None
-    for when, target, req, aim, action in self.queue.pop(f, []):
+    for when, target, req, aim, action, bomb in self.queue.pop(f, []):
       if target is not None:
         if when > self.last_input:
           self.target, self.last_input = (target, when)
@@ -157,6 +159,9 @@ class ExPlayer(Player):
       for i in req:
         if f - getattr(self, "pressed" + str(i), -999) < 12:
           continue
+        if i == 2 and bomb is not None:
+          if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
+            continue
         if i == 3 and not timing.smash_lane(self, e, b):
           continue
         setattr(self, "pressed" + str(i), f)

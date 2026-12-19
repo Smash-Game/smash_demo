@@ -11,6 +11,8 @@ from smash_demo.shared.rules.skills import (
   BOOOM_MAX_STACK_BLAST_MULTIPLIER,
   BOOOM_MAX_STACKS,
   BOOOM_STACK_EFFECT_RATIO,
+  BOOOM_REMOTE_DELAY,
+  FIXED_COOLDOWNS,
   HASTE_SLASH_LIFETIME,
   HASTE_SLASH_SPEED,
 )
@@ -74,6 +76,38 @@ def smash_lane(p, e, b):
   return margin > 32
 
 
+def bomb_window(p, e, b, delay):
+  """Plan with the observed trajectory, then recheck at the actual button press."""
+  d = 1 if p.side == 1 else -1
+  g = b.geometry
+  if b.vx * d <= 0 or p.is_broken or p.booom_flinch_timer > 0:
+    return False
+  x, y = b.x, b.y
+  if delay:
+    for t, x, y in path(b):
+      if t >= delay:
+        break
+    else:
+      return False
+  goal = g.field_right if d == 1 else g.field_left
+  gap = (goal - x) * d
+  if gap <= b.radius:
+    return False
+  if b.booom_owner == p.pid:
+    elapsed = FIXED_COOLDOWNS[2] - p.slot_cooldowns[2]
+    if elapsed + delay < BOOOM_REMOTE_DELAY:
+      return False
+    radius = (BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS
+              * BOOOM_STACK_EFFECT_RATIO[b.booom_stacks] * b.scale)
+    if b.booom_stacks == BOOOM_MAX_STACKS:
+      radius *= BOOOM_MAX_STACK_BLAST_MULTIPLIER
+    return gap <= radius or hypot(x - e.x - e.vx * delay, y - e.y - e.vy * delay) <= radius + e.radius
+  boundary = g.left_move_limit if d == 1 else g.right_move_limit
+  return (b.booom_owner is None and p.booom_stacks > 0 and p.slot_cooldowns[2] <= 0
+          and (x - boundary) * d > 0
+          and hypot(x - p.x, y - p.y) > p.radius + b.radius + 20 * b.scale)
+
+
 def decide(p, e, b):
   if p.is_broken or p.booom_flinch_timer > 0:
     return
@@ -94,14 +128,8 @@ def decide(p, e, b):
   due = 4 + 9 * (b.is_smashed and b.smash_owner != p.pid) + 5 * (e.power_timer > 0)
   main = p.slots[2]
   press = p.requests.append
-  if main == "Booom" and b.booom_owner == p.pid:
-    radius = (
-      BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS * BOOOM_STACK_EFFECT_RATIO[b.booom_stacks]
-    )
-    if b.booom_stacks == BOOOM_MAX_STACKS:
-      radius *= BOOOM_MAX_STACK_BLAST_MULTIPLIER
-    if gap <= radius or (opp < radius + e.radius and ux > 0 and (gap > radius + 60)):
-      press(2)
+  if main == "Booom" and bomb_window(p, e, b, p.choice / 60):
+    press(2)
   if p.slot_cooldowns[2] <= 0:
     if main == "Haste":
       if p.haste_rift is None:
@@ -111,9 +139,6 @@ def decide(p, e, b):
         press(2)
     elif main == "Grim Reaper":
       if not p.grim_active and (not p.grim_smashes_remaining) and (b.game_level >= 1):
-        press(2)
-    elif main == "Booom":
-      if b.booom_owner is None and p.booom_stacks and (ux > 0) and (eta < 0.27 or opp < 130):
         press(2)
     elif main == "Giant":
       if ux < 0 and near < 210 and ((b.x - p.x) * d > -90) or near < 96:
