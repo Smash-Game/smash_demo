@@ -17,7 +17,10 @@ class RubTests(unittest.TestCase):
     self.b = Ball(None)
 
   def test_curve_and_ramp(self):
-    self.assertEqual([rub_multiplier(d) for d in (0, 375, 750, 1000)], [1, 1.25, 1.5, 1.5])
+    self.assertEqual([rub_multiplier(d) for d in (0, 375, 750, 1000)], [1, 1.25, 1.3, 1.3])
+    for d in range(426):
+      self.assertEqual(rub_multiplier(d), 1 + 0.5 * smoothstep(d / 750))
+    self.assertEqual(rub_multiplier(426), 1.3)
     for fps in (30, 60, 144):
       speed = RubSpeed()
       speed.sample(3, 750, 750, 1, 1)
@@ -28,10 +31,10 @@ class RubTests(unittest.TestCase):
         old = speed.multiplier
         speed.advance(1 / fps)
         self.assertLessEqual(old, speed.multiplier)
-      self.assertAlmostEqual(speed.multiplier, 1.5)
+      self.assertAlmostEqual(speed.multiplier, 1.3)
       speed.cancel()
       speed.advance(0.05)
-      self.assertAlmostEqual(speed.multiplier, 1.25)
+      self.assertAlmostEqual(speed.multiplier, 1.15)
       speed.advance(0.05)
       self.assertAlmostEqual(speed.multiplier, 1)
 
@@ -81,8 +84,7 @@ class RubTests(unittest.TestCase):
         speed.sample(2, sign * 650 * scale, 750 * scale, 1, scale)
         speed.sample(2, 0, 750 * scale, 1, scale)
         speed.release(2)
-        self.assertGreater(speed.target, 1.35)
-        self.assertLess(speed.target, 1.5)
+        self.assertEqual(speed.target, 1.3)
         speed.hit(2)
         speed.sample(2, 750 * scale, 750 * scale, 0.1, scale)
         speed.release(2)
@@ -95,10 +97,10 @@ class RubTests(unittest.TestCase):
     b.rub_speed.release(1)
     b.activate_smash(1)
     b.update(.10, *self.players)
-    self.assertAlmostEqual(math.hypot(b.vx, b.vy), 3 * b.normal_speed)
+    self.assertAlmostEqual(math.hypot(b.vx, b.vy), 2.6 * b.normal_speed)
     b.y = b.geometry.field_top
     resolve_vertical_boundary(b)
-    self.assertEqual(b.rub_speed.target, 1.5)
+    self.assertEqual(b.rub_speed.target, 1.3)
     b.x = b.geometry.field_right
     resolve_horizontal_boundary(b, self.players, *self.players)
     self.assertEqual(b.rub_speed.target, 1)

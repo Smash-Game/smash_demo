@@ -11,7 +11,8 @@ def smoothstep(value):
 
 
 def rub_multiplier(intensity):
-  return 1.0 + (RUB_MAX_MULTIPLIER - 1.0) * smoothstep(intensity / RUB_FULL_SPEED)
+  # Clip only the peak so ordinary sweeps retain their original speed.
+  return min(RUB_MAX_MULTIPLIER, 1.0 + 0.5 * smoothstep(intensity / RUB_FULL_SPEED))
 
 
 class RubSpeed:
