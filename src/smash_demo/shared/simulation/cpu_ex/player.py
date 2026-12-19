@@ -4,13 +4,14 @@ import random
 from collections import defaultdict
 
 from ..player_sim import Player
+from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
 from . import adaptation, feint, timing
 from .counter import counter
 from .hybrid import hybrid
 from .pressure import pressure
 from .perception import Perception
 from .rally import rally
-from .strategy import plan
+from .strategy import plan, spin_ready
 
 
 class Habits:
@@ -159,6 +160,12 @@ class ExPlayer(Player):
       for i in req:
         if f - getattr(self, "pressed" + str(i), -999) < 12:
           continue
+        # A queued attack can become obsolete during the reaction delay.
+        if i < 3 and self.slots[i] == "Speed" and action == "spin":
+          if not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
+            continue
+          if i < 2 and self.stamina <= self.stamina_cost(10) + STAMINA_COST_ON_HIT:
+            continue
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue

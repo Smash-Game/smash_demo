@@ -3,7 +3,8 @@
 from math import hypot
 from types import SimpleNamespace
 
-from smash_demo.shared.rules.player import PLAYER_BASE_SPEED
+from smash_demo.shared.rules.player import MAX_SP, PLAYER_BASE_SPEED
+from ..abilities.haste import haste_blocks_smash
 from smash_demo.shared.rules.skills import (
   DASH_DISTANCE,
   DASH_DURATION,
@@ -53,6 +54,11 @@ def path(b):
     if not g.field_left + b.radius < q.x < g.field_right - b.radius:
       break
     yield (i / 30, q.x, q.y)
+
+
+def spin_ready(p, b):
+  """Only spend Speed on an offensive sweep with a usable smash stock."""
+  return p.sp >= MAX_SP and not b.is_smashed and not haste_blocks_smash(p, b)
 
 
 def plan(p, e, b, delay):
@@ -136,6 +142,7 @@ def plan(p, e, b, delay):
             break
         if (
           p.allow_spin and not e.is_broken
+          and ((boost and p.speed_timer > 0) or spin_ready(p, b))
           and (not p.action)
           and (st > price + reserve + getattr(p, "spin_buffer", 13))
           and (not b.is_smashed)
