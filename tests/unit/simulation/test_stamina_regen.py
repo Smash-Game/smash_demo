@@ -6,7 +6,28 @@ from smash_demo.shared.simulation import player_stamina
 
 
 class StaminaRegenTests(unittest.TestCase):
-  def test_regeneration_is_eight_percent_of_maximum_per_second(self):
+  def test_progress_curve(self):
+    rate = player_stamina.regen_ratio
+    self.assertEqual(rate(0), 0.08)
+    self.assertAlmostEqual(rate(100), 0.08566937)
+    self.assertAlmostEqual(rate(300), 0.09264241)
+    self.assertLess(rate(99.99), rate(100))
+    self.assertLess(rate(100), rate(100.01))
+    self.assertLessEqual(rate(1e6), 0.10)
+
+  def test_player_update_uses_ball_progress_after_delay(self):
+    from smash_demo.shared.simulation import Ball, Player
+    ball = Ball(None)
+    ball.elapsed = 500
+    player = Player(1, 200, 350, None, {}, [], None)
+    player.stamina = 1
+    player.stamina_regen_delay = 0.25
+    player.update(1, None, ball, move_override=(0, 0))
+    expected = player.max_stamina * player_stamina.regen_ratio(ball.progress) * 0.75
+    self.assertAlmostEqual(player.stamina, 1 + expected)
+    self.assertEqual(player.sp, 0)
+
+  def test_initial_regeneration_is_eight_percent_of_maximum_per_second(self):
     for maximum in (50.0, 100.0):
       with self.subTest(maximum=maximum):
         player = SimpleNamespace(stamina=0.0, max_stamina=maximum, stamina_regen_delay=0.0,

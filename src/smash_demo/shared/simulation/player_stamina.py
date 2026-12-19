@@ -1,5 +1,7 @@
 """Playerのスタミナ消費・回復、Break、SP獲得。"""
 
+from math import expm1
+
 from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
 from smash_demo.shared.simulation.abilities.drinker import finish_drinker_break
 from smash_demo.shared.rules.player import (
@@ -9,6 +11,8 @@ from smash_demo.shared.rules.player import (
     MAX_SP,
     SP_READY_FLASH_DURATION,
     STAMINA_REGEN_RATIO_PER_SEC,
+    STAMINA_REGEN_MAX_RATIO,
+    STAMINA_REGEN_PROGRESS_SCALE,
     STAMINA_COST_ON_HIT,
 )
 
@@ -44,7 +48,13 @@ def consume_stamina(player, amount, ball_contact=False):
     player.break_timer = BREAK_DURATION
 
 
-def advance_stamina(player, dt, forced_delay):
+def regen_ratio(progress):
+  """Natural recovery per second as a fraction of current maximum stamina."""
+  growth = -expm1(-max(0.0, progress) / STAMINA_REGEN_PROGRESS_SCALE)
+  return STAMINA_REGEN_RATIO_PER_SEC + (STAMINA_REGEN_MAX_RATIO - STAMINA_REGEN_RATIO_PER_SEC) * growth
+
+
+def advance_stamina(player, dt, forced_delay, progress=0.0):
   regen_dt = max(
       0.0,
       dt
@@ -62,5 +72,6 @@ def advance_stamina(player, dt, forced_delay):
       finish_drinker_break(player)
   elif player.stamina < player.max_stamina:
     player.stamina = min(
-        player.max_stamina, player.stamina + player.max_stamina * STAMINA_REGEN_RATIO_PER_SEC * regen_dt
+        player.max_stamina, player.stamina + player.max_stamina * regen_ratio(progress) * regen_dt
     )
+

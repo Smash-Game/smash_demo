@@ -2,6 +2,7 @@
 
 from math import hypot
 
+from ..player_stamina import regen_ratio
 from .strategy import path, plan
 
 
@@ -32,7 +33,7 @@ def estimate(e, p, b, lag):
     st = (
       e.max_stamina
       if e.is_broken
-      else min(e.max_stamina, e.stamina + max(0, t - e.stamina_regen_delay) * e.max_stamina * 0.08)
+      else min(e.max_stamina, e.stamina + max(0, t - e.stamina_regen_delay) * e.max_stamina * regen_ratio(b.progress))
     )
     if cost and st <= cost:
       continue

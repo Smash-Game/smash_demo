@@ -230,7 +230,7 @@ class Player:
       if allow_cpu_skills:
         self._cpu_update_skills(dt, ball)
 
-    advance_stamina(self, dt, forced_delay)
+    advance_stamina(self, dt, forced_delay, getattr(ball, "progress", 0.0))
 
     dx, dy = resolve_move_input(self, dt, keys, ball, stick, move_override)
 

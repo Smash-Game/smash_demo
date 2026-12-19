@@ -28,7 +28,7 @@ def draw_howto_panel(
         ("", WHITE),
         ("■ スタミナ と Break（スタン）", YELLOW),
         ("  反射時ST-4（スマッシュは-13）、接触中-5/秒。", WHITE),
-        ("  離れて1秒後に最大STの8%/秒を回復。スピンでも消費。", WHITE),
+        ("  離れて1秒後から毎秒8〜10%回復。試合進行で加速。スピンでも消費。", WHITE),
         ("  STが0になると3秒間 Break状態 になり、", WHITE),
         ("  移動速度が0.1倍に低下＆オーラが無効！", RED),
     ]
@@ -59,7 +59,7 @@ def draw_howto_panel(
         ("", WHITE),
         ("STAMINA & BREAK (STUN)", YELLOW),
         ("  Hit costs 4 ST (13 vs Smash), aura costs 5/s.", WHITE),
-        ("  Recovers 8% max ST/s after 1s away. Spin costs ST.", WHITE),
+        ("  After 1s away, regen rises from 8% to 10%/s. Spin costs ST.", WHITE),
         ("  At 0 ST: Break for 3s (0.1x speed, no aura!)", RED),
     ]
     right_lines = [
