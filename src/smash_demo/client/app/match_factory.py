@@ -86,7 +86,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           geometry=geom,
       )
       player.doubles = True
-      player.cpu_level = (app_state.levels[seat] or 1) if custom else min(app_state.cpu_level, 4)
+      player.cpu_level = max(1, app_state.levels[seat]) if custom else min(app_state.cpu_level, 4)
       double_players.append(player)
     double_players[0].teammate, double_players[1].teammate = (
         double_players[1],
@@ -128,7 +128,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
   for seat in range(2):
     pid = seat + 1
     if custom:
-      level = app_state.levels[seat]
+      level = max(0, app_state.levels[seat])
       control = app_state.control_for(seat)
       team = app_state.local_teams["fixed"][seat].copy() if app_state.fixed_mode else None
     else:

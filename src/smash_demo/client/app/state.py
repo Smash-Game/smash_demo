@@ -91,13 +91,16 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
       return (local, "オンライン対戦" if use_jp else "Online")
     return (local,)
   if stage == "local":
+    if app_state.picker == "role":
+      return ("1P", "2P", "CPU")
+    if app_state.picker == "level":
+      return tuple(f"Lv{i}" for i in range(1, 5)) + (("Lv5 EX",) if app_state.fixed_mode else ())
     seats = tuple(app_state.seat_label(i) for i in range(len(app_state.levels)))
-    watch = 0 not in app_state.levels
-    start = ("観戦開始" if use_jp else "Watch match") if watch else (
-        "試合開始" if use_jp else "Start match")
-    if app_state.local_mode != "card" and app_state.levels.count(0) == 2:
-      seats += ("2人で同時編成" if use_jp else "Edit both players",)
-    return seats + (start,)
+    if app_state.local_mode != "card":
+      return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
+    if min(app_state.levels) > 0:
+      return seats + (("観戦開始" if use_jp else "Watch match"),)
+    return seats + (("試合開始" if use_jp else "Start match"),)
   if stage == "level":
     levels = (
         ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い")
@@ -177,16 +180,18 @@ class ClientAppState:
   cpu_level: int = 3
   menu_stage: str = "mode"
   menu_cursor: int = 0
-  # 0 is a human. Positive values are the independent CPU levels.
+  # 0 = 1P, -1 = 2P. Positive values are the independent CPU levels.
   local_levels: dict = field(default_factory=lambda: {
-      "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, 0, 3],
+      "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, -1, 3],
   })
   local_teams: dict = field(default_factory=lambda: {
       "fixed": [["Power", "Rainbless", "Speed"], random.sample(CHARACTERS, 3)],
       "doubles": [random.sample(CHARACTERS, 3) for _ in range(4)],
   })
-  editing_seat: int | None = None
-  draft_team: list = field(default_factory=list)
+  picker: str = ""
+  picker_seat: int = 0
+  setup_page: int = 0
+  pending_teams: list = field(default_factory=list)
   setup_player: int = 0
   setup_slot: int = 0
   setup_slots: list[int] = field(default_factory=lambda: [0, 0])
@@ -232,26 +237,31 @@ class ClientAppState:
     return self.menu_stage == "local" and not self.online_mode and self.tutorial is None
 
   def control_for(self, seat):
-    return None if self.levels[seat] else self.levels[:seat + 1].count(0)
+    return None if self.levels[seat] > 0 else 1 - self.levels[seat]
 
   def seat_label(self, seat):
     level = self.levels[seat]
-    if not level:
+    if level <= 0:
       return f"{self.control_for(seat)}P"
     return "CPU Lv5 EX" if level == 5 else f"CPU Lv{level}"
 
-  def change_seat(self, delta):
-    seat = self.menu_cursor
-    if seat >= len(self.levels):
-      return
-    count = 6 if self.local_mode == "fixed" else 5
-    level = (self.levels[seat] + delta) % count
-    if level == 0 and self.levels.count(0) >= 2:
-      level = delta % count
-    self.levels[seat] = level
+  def panel_seat(self, panel):
+    return self.setup_page + panel * (len(self.levels) // 2)
+
+  def panel_owner(self, panel):
+    # A single operator can edit both panels, including CPU vs CPU.
+    if 0 not in self.levels or -1 not in self.levels:
+      return 1
+    return self.control_for(self.panel_seat(panel)) or 1
+
+  def panel_for(self, operator):
+    for panel in (self.setup_player, 1 - self.setup_player):
+      if self.panel_owner(panel) == operator:
+        return panel
+    return None
 
   def selection_team(self, player):
-    return self.draft_team if self.editing_seat is not None else self.teams[player]
+    return self.teams[player]
 
   def team_valid(self, player_index: int) -> bool:
     return len(self.teams[player_index]) == 3 and team_is_valid(

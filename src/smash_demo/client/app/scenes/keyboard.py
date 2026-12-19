@@ -17,7 +17,7 @@ from smash_demo.client.app.state import (
 )
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
-    finish_seat, start_after_setup,
+    confirm_panel, start_after_setup,
     reset_setup_navigation, setup_move, setup_confirm, setup_back,
     _ensure_key_config,
     _publish_pause_key_config,
@@ -117,13 +117,6 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.menu_cursor = (app_state.menu_cursor + 1) % len(
           menu_choices(app_state, use_jp)
       )
-    elif (
-        app_state.menu_stage == "local"
-        and app_state.menu_cursor < len(app_state.levels)
-        and key in (pygame_mod.K_LEFT, pygame_mod.K_a, pygame_mod.K_RIGHT, pygame_mod.K_d)
-    ):
-      delta = -1 if key in (pygame_mod.K_LEFT, pygame_mod.K_a) else 1
-      app_state.change_seat(delta)
     elif key == pygame_mod.K_ESCAPE:
       menu_back(app_state)
     elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
@@ -265,8 +258,21 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
                         if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)]
       if keyboard_slots:
         key_player = keyboard_slots[0]
-    if app_state.editing_seat is not None:
-      key_player = 0
+    if app_state.custom_match:
+      if key == pygame_mod.K_q and keyboard_is_1p:
+        app_state.setup_player = 1 - app_state.setup_player
+        return
+      if not controllers.auto_assign and keyboard_slots:
+        key_player = app_state.panel_for(keyboard_slots[0] + 1)
+      elif key in (pygame_mod.K_i, pygame_mod.K_k, pygame_mod.K_j, pygame_mod.K_l,
+                 pygame_mod.K_7, pygame_mod.K_BACKSPACE):
+        key_player = app_state.panel_for(2)
+      elif key in (pygame_mod.K_w, pygame_mod.K_a, pygame_mod.K_s, pygame_mod.K_d, pygame_mod.K_1):
+        key_player = app_state.panel_for(1)
+      else:
+        key_player = app_state.setup_player
+      if key_player is None:
+        return
     if key in (pygame_mod.K_UP, pygame_mod.K_w, pygame_mod.K_i):
       setup_move(app_state, key_player, vertical=-1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s, pygame_mod.K_k):
@@ -286,8 +292,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       app_state.setup_player = 1 - app_state.setup_player
     elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_1, pygame_mod.K_7):
       if setup_confirm(app_state, key_player):
-        if app_state.editing_seat is not None:
-          finish_seat(app_state, True)
+        if app_state.custom_match:
+          confirm_panel(app_state, key_player, pygame_mod, assets)
           return
         app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
         if app_state.setup_ready[key_player] and app_state.online_mode:

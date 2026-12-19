@@ -114,7 +114,7 @@ def back_to_title(app_state) -> None:
   from smash_demo.client.app.tutorial import end_tutorial
   end_tutorial(app_state)
   leave_online_session(app_state)
-  app_state.editing_seat = None
+  app_state.picker = ""
   app_state.state = "title"
   app_state.menu_stage, app_state.menu_cursor = "mode", 0
 
@@ -134,51 +134,65 @@ def proceed_to_setup(app_state, assets, pygame_mod) -> None:
     app_state.show_help_in_game = False
     app_state.state = "playing"
 
-def local_confirm(app, assets, pg):
-  seat = app.menu_cursor
-  if seat == len(app.levels) and app.local_mode != "card" and app.levels.count(0) == 2:
-    app.p2_is_cpu = False
-    app.teams = [app.local_teams[app.local_mode][i].copy()
-                 for i, level in enumerate(app.levels) if level == 0]
-    proceed_to_setup(app, assets, pg)
-    return
-  if seat >= len(app.levels):
-    app.p2_is_cpu = bool(app.levels[1])
-    create_match_entities(pg, app, assets)
-    app.winner = None
-    app.show_help_in_game = False
-    app.state = "playing"
-    return
-  if app.local_mode == "card":
-    app.change_seat(1)
-    return
-  app.editing_seat = seat
-  app.draft_team = app.local_teams[app.local_mode][seat].copy()
-  app.setup_player = app.setup_slot = 0
+def open_panels(app, page):
+  app.setup_page = page
+  app.teams = [app.pending_teams[app.panel_seat(i)].copy() for i in range(2)]
+  app.setup_player = 0
+  app.setup_player = app.panel_for(1) or 0
+  app.setup_slot = 0
   app.setup_slots = [0, 0]
   app.setup_ready = [False, False]
+  app.p2_is_cpu = False
   reset_setup_navigation(app)
   app.state = "setup"
 
 
+def local_confirm(app, assets, pg):
+  cursor = app.menu_cursor
+  if app.picker:
+    seat = app.picker_seat
+    if app.picker == "role" and cursor == 2:
+      app.picker = "level"
+      app.menu_cursor = (app.levels[seat] if app.levels[seat] > 0 else 3) - 1
+      return
+    value = cursor + 1 if app.picker == "level" else -cursor
+    if value <= 0 and value in app.levels:
+      app.levels[app.levels.index(value)] = app.levels[seat]
+    app.levels[seat] = value
+    app.picker = ""
+    app.menu_cursor = seat
+  elif cursor < len(app.levels):
+    app.picker_seat = cursor
+    app.picker = "role"
+    app.menu_cursor = 2 if app.levels[cursor] > 0 else -app.levels[cursor]
+  elif app.local_mode == "card":
+    start_after_setup(app, pg, assets)
+  else:
+    app.pending_teams = [t.copy() for t in app.local_teams[app.local_mode]]
+    open_panels(app, 0)
+
+
+def confirm_panel(app, panel, pg, assets):
+  app.setup_ready[panel] = team_is_valid(app.teams[panel])
+  if not all(app.setup_ready):
+    app.setup_player = 1 - panel
+    return
+  for i in range(2):
+    app.pending_teams[app.panel_seat(i)] = app.teams[i].copy()
+  if app.doubles_mode and app.setup_page == 0:
+    open_panels(app, 1)
+    return
+  app.local_teams[app.local_mode] = app.pending_teams
+  start_after_setup(app, pg, assets)
+
+
 def start_after_setup(app, pg, assets):
   if app.custom_match:
-    for seat, level in enumerate(app.levels):
-      if level == 0:
-        app.local_teams[app.local_mode][seat] = app.teams[app.control_for(seat)-1].copy()
-    app.p2_is_cpu = bool(app.levels[1])
+    app.p2_is_cpu = app.levels[len(app.levels)//2] > 0
   create_match_entities(pg, app, assets)
   app.winner = None
   app.show_help_in_game = False
   app.state = "playing"
-
-
-def finish_seat(app, save):
-  if save:
-    app.local_teams[app.local_mode][app.editing_seat] = app.draft_team.copy()
-  app.menu_cursor = app.editing_seat
-  app.editing_seat = None
-  app.state = "title"
 
 
 def menu_confirm(app_state, assets, pygame_mod) -> None:
@@ -228,6 +242,12 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   app_state.menu_cursor = 0
 
 def menu_back(app_state) -> None:
+  if app_state.menu_stage == "local" and app_state.picker:
+    if app_state.picker == "level":
+      app_state.picker, app_state.menu_cursor = "role", 2
+    else:
+      app_state.picker, app_state.menu_cursor = "", app_state.picker_seat
+    return
   app_state.menu_stage = {
       "opponent": "mode",
       "local": "opponent",
@@ -259,8 +279,11 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
   ):
     leave_online_session(app_state)
     app_state.state = "room_menu"
-  elif st == "setup" and app_state.editing_seat is not None:
-    finish_seat(app_state, False)
+  elif st == "setup" and app_state.custom_match:
+    if app_state.setup_page:
+      open_panels(app_state, 0)
+    else:
+      app_state.state, app_state.menu_cursor = "title", len(app_state.levels)
   elif st == "setup":
     app_state.setup_ready = [False, False]
     app_state.state, app_state.menu_cursor = "title", 0
@@ -364,6 +387,7 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
   elif sel == 1 and app_state.custom_match:
     back_one_step(app_state, assets, pygame_mod)
     if app_state.local_mode != "card":
+      app_state.menu_cursor = len(app_state.levels)
       local_confirm(app_state, assets, pygame_mod)
   elif sel in (1, 2):
     back_one_step(app_state, assets, pygame_mod)

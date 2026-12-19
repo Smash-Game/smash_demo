@@ -84,51 +84,53 @@ def _draw_local(pg, screen, geom, app, assets):
   modes = {"fixed": ("固定スキル", "Fixed skills"), "card": ("カード", "Cards"),
            "doubles": ("ダブルス", "Doubles")}
   mode = modes[app.local_mode][0 if jp else 1]
-  humans = app.levels.count(0)
+  humans = sum(v <= 0 for v in app.levels)
+  if app.picker == "level" and app.levels[app.picker_seat] <= 0:
+    humans -= 1
   status = (f"プレイヤー {humans}    CPU {len(app.levels)-humans}" if humans
             else "CPU同士の観戦") if jp else (
             f"Players {humans}    CPU {len(app.levels)-humans}" if humans else "CPU vs CPU")
   label(assets.font_m, f"{mode}     /     {status}", cx, 125, CYAN)
   per_side = len(app.levels) // 2
-  for seat in range(len(app.levels)):
-    side, row = divmod(seat, per_side)
-    x = cx + (265 if side else -265)
-    accent = (255, 149, 126) if side else (98, 211, 255)
-    if row == 0:
-      label(assets.font_m, "RIGHT" if side else "LEFT", x, 183, accent)
-    selected = app.menu_cursor == seat
-    y = 209 + row * 132 if app.doubles_mode else 250
-    h = 120 if app.doubles_mode else 164
-    box = pg.Rect(x - 226, y, 452, h)
-    pg.draw.rect(screen, (40, 64, 88) if selected else (25, 37, 56), box, border_radius=14)
-    pg.draw.rect(screen, accent if selected else (65, 82, 104), box, 3 if selected else 1, border_radius=14)
-    top = box.centery if app.local_mode == "card" else y + h // 4
-    label(assets.font_s, f"0{seat+1}", box.left + 28, top, accent)
-    label(assets.font_m, choices[seat], x, top)
-    for sign in (-1, 1):
-      ax = x + sign * 153
-      pg.draw.lines(screen, accent if selected else muted, False,
-                    [(ax, top - 6), (ax + sign*7, top), (ax, top + 6)], 2)
-    if app.local_mode != "card":
-      pg.draw.line(screen, (70, 88, 106), (x-200, box.centery-7), (x+200, box.centery-7))
-      for column, slot in enumerate(SETUP_ORDER):
-        name = app.local_teams[app.local_mode][seat][slot]
-        tx = x + (column - 1)*139
-        icon = _setup_skill_icon(pg, name, 25, colored=True)
-        screen.blit(icon, icon.get_rect(center=(tx, box.centery + 13)))
-        label(assets.font_s, name, tx, box.centery + 38, WHITE if not column else muted)
-  label(assets.font_m, "VS", cx, 333, muted)
-  for i in range(len(app.levels), len(choices)):
-    active = app.menu_cursor == i
-    button = pg.Rect(cx-215, 526 - 55*(len(choices)-1-i), 430, 46)
-    pg.draw.rect(screen, (24, 91, 91) if active else PANEL_BG, button, border_radius=10)
-    pg.draw.rect(screen, GREEN if active else GRAY, button, 3 if active else 1, border_radius=10)
-    label(assets.font_m, choices[i], cx, button.centery, GREEN if active else WHITE)
-  label(assets.font_s, "上下で枠を選択     左右でプレイヤー・CPUレベルを変更" if jp else
-        "Up / Down   Select seat       Left / Right   Player or CPU level", cx, 611, WHITE)
-  edit = ("決定で編成を変更" if jp else "Confirm a seat to edit skills") if app.local_mode != "card" else ""
-  label(assets.font_s, edit + ("      Enter / A  決定     Esc / B  戻る" if jp else
-                              "      Enter / A   Confirm      Esc / B   Back"), cx, 641, muted)
+  active = app.picker_seat if app.picker else app.menu_cursor
+  height = 49 if app.doubles_mode else 60
+  y = 166 if app.doubles_mode else 184
+  for seat in range(len(app.levels) + 1):
+    last = seat == len(app.levels)
+    selected = seat == active
+    accent = GREEN if last else CYAN if seat < per_side else (255, 151, 122)
+    box = pg.Rect(cx - 300, y, 600, height - 6)
+    pg.draw.rect(screen, (36, 62, 85) if selected else PANEL_BG, box, border_radius=9)
+    pg.draw.rect(screen, accent if selected else (60, 78, 98), box, 2 if selected else 1, border_radius=9)
+    if last:
+      label(assets.font_m, choices[-1] if not app.picker else
+            (("次へ" if jp else "Next") if app.local_mode != "card" else
+             ("開始" if jp else "Start")), cx, box.centery, GREEN)
+      break
+    side = "LEFT" if seat < per_side else "RIGHT"
+    if per_side == 2:
+      side += f"  {seat % 2 + 1}"
+    label(assets.font_m, side, cx - 190, box.centery, accent)
+    label(assets.font_m, "CPU" if selected and app.picker == "level" else app.seat_label(seat),
+          cx + 48, box.centery)
+    pg.draw.lines(screen, accent if selected else muted, False,
+                  [(cx+247, box.centery-3), (cx+254, box.centery+4), (cx+261, box.centery-3)], 2)
+    y += height
+    if selected and app.picker:
+      for n, name in enumerate(choices):
+        focus = n == app.menu_cursor
+        rect = pg.Rect(cx-258, y, 516, 34)
+        pg.draw.rect(screen, (30, 82, 101) if focus else (21, 32, 47), rect, border_radius=6)
+        if focus:
+          pg.draw.rect(screen, CYAN, rect, 2, border_radius=6)
+        if app.picker == "role" and n < 2 and -n in app.levels and app.levels[seat] != -n:
+          name += "   /   入れ替え" if jp else "   /   Swap"
+        label(assets.font_m, name, cx, rect.centery, WHITE if focus else muted)
+        y += 37
+      y += 4
+  hint = ("上下で選択    Enter / A  決定    Esc / B  戻る" if jp else
+          "Up / Down to select     Enter / A to confirm     Esc / B to go back")
+  label(assets.font_s, hint, cx, 638, muted)
 
 
 def _draw_title(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
@@ -254,6 +256,8 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   cx = geom.center_x
   cy = geom.height // 2
   heading = "固定スキル編成" if assets.use_jp else "FIXED SKILL TEAM"
+  if app_state.custom_match and app_state.doubles_mode:
+    heading += f"   {app_state.setup_page + 1} / 2"
   heading_txt = assets.font_l.render(heading, True, WHITE)
   screen.blit(heading_txt, heading_txt.get_rect(center=(cx, 100)))
   roles = (
@@ -320,8 +324,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
         "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 15s buff / recharge with 2 smashes"),
     }
-  editing = app_state.editing_seat
-  single_setup = editing is not None or app_state.online_mode or app_state.p2_is_cpu
+  single_setup = app_state.online_mode or app_state.p2_is_cpu
   random_label = "おまかせ" if assets.use_jp else "Random"
   for player_index in range(1 if single_setup else 2):
     panel_width = 640 if single_setup else 540
@@ -336,18 +339,25 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     valid = team_is_valid(app_state.selection_team(player_index))
     status = ("READY" if ready else "SELECTING") if valid else "DUPLICATE"
     title = f"{'YOUR TEAM' if app_state.online_mode else str(player_index + 1) + 'P'}  {status}"
-    if editing is not None:
-      side = "LEFT" if editing < len(app_state.levels)//2 else "RIGHT"
-      title = f"{side}  /  {app_state.seat_label(editing)}"
+    focused = not app_state.custom_match or app_state.setup_player == player_index
+    if app_state.custom_match:
+      seat = app_state.panel_seat(player_index)
+      title = f"{app_state.seat_label(seat)}   /   {status}"
+      if focused:
+        title = ">   " + title
     text = assets.font_m.render(title, True, GREEN if ready else CYAN if valid else RED)
     screen.blit(text, text.get_rect(center=(center, 132)))
     labels = (["クイックセレクト", "メイン", "サブ2", "サブ1", "決定 / 開始"] if assets.use_jp
               else ["QUICK SELECT", "MAIN", "SUB 2", "SUB 1", "READY / START"])
-    if editing is not None:
-      labels[4] = "保存して戻る" if assets.use_jp else "Save and return"
+    if app_state.custom_match:
+      labels[4] = "決定" if assets.use_jp else "Ready"
+      if min(app_state.levels) > 0 and (not app_state.doubles_mode or app_state.setup_page):
+        labels[4] = "決定 / 両側決定で観戦" if assets.use_jp else "Ready / Watch when both ready"
     for row in range(5):
       rect = pygame_mod.Rect(slot_x, 151 + row * 34, slot_width, 30)
       selected = mode == "top" and cursor == row and not ready
+      if app_state.custom_match and app_state.panel_owner(0) == app_state.panel_owner(1):
+        selected = selected and focused
       value = labels[row]
       character = None
       if 1 <= row <= 3:
@@ -435,6 +445,11 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   elif not single_setup:
     hint = ("1P: WASD / 1   2P: IJKL / 7   1台操作: 左ボタンで切替" if assets.use_jp
             else "1P: WASD / 1   2P: IJKL / 7   One pad: X switches player")
+    if app_state.custom_match:
+      hint = ("Q / X  左右切替    片側を決定すると自動切替" if assets.use_jp else
+              "Q / X switches sides    Ready switches automatically")
+      if app_state.panel_owner(0) != app_state.panel_owner(1):
+        hint = "1P  WASD / 1     2P  IJKL / 7     Q / X  " + ("左右切替" if assets.use_jp else "Switch sides")
     text = assets.font_s.render(hint, True, WHITE)
     screen.blit(text, text.get_rect(center=(cx, 608)))
 
