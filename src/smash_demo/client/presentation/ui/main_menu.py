@@ -285,7 +285,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計30回復"),
         "Speed": (
             f"移動速度に応じてダッシュ / ST-{15 if is_local_doubles else 10}",
-            "速度2倍 約2.67秒・CT約9.33秒（Break解除なし）",
+            "速度2倍 3秒・CT10秒（Break解除なし）",
         ),
         "Giant": (
             f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復"
@@ -314,7 +314,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +30 over 5s"),
         "Speed": (
             f"Speed-based dash / ST -{15 if is_local_doubles else 10}",
-            "Speed x2 ~2.67s / CD ~9.33s",
+            "Speed x2 3s / CD 10s",
         ),
         "Giant": (
             f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}"
