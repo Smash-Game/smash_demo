@@ -12,6 +12,7 @@ from .hybrid import hybrid
 from .pressure import pressure
 from .perception import Perception
 from .rally import rally
+from .recovery import recover
 from .strategy import plan, spin_ready
 
 
@@ -142,6 +143,9 @@ class ExPlayer(Player):
     dx, dy = rally(self, e, b, dx, dy)
     dx, dy = adaptation.adjust(self, e, b, dx, dy)
     dx, dy = feint.decide(self, e, b, dx, dy)
+    recovery = recover(self, b)
+    if recovery is not None:
+      dx, dy = recovery
     turn = self.perception.movement_delay(f, dy)
     self.queue.setdefault(f + self.motor + turn, []).append(
       (f, (self.x + dx, self.y + dy), [], None, None, None)
@@ -179,6 +183,8 @@ class ExPlayer(Player):
           if not damage_score(self, e, b, self.slots[i], 0, smash, detonate):
             continue
         # A queued attack can become obsolete during the reaction delay.
+        if i < 2 and self.slots[i] == "Speed" and action == "save" and (b.x-self.x)*sign < 0:
+          continue
         if i < 3 and self.slots[i] == "Speed" and action == "spin":
           if not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
             continue
