@@ -179,11 +179,11 @@ def draw_tutorial_spotlight(pg, screen, geom, tutorial):
   screen.blit(_tutorial_film(pg, geom.width, geom.height, regions, opacity), (0, 0))
 
 COMPARISON_NOTES = {
-    ("main", "Power"): ("4秒間ATK+19。効果中は相手の球接触ST消費も+5。", "城に当たる前に効果が切れると、城ダメージは戻る。"),
+    ("main", "Power"): ("4秒間ATK×2。効果中は相手の球接触ST消費も+5。", "城に当たる前に効果が切れると、城ダメージは戻る。"),
     ("sub", "Power"): (f"4秒間ATK+{BASIC_POWER_ATK_BONUS}。城に届く時の効果にも注目。",),
     ("main", "Rainbless"): ("5秒でHPを合計30回復。ここでは最初の2秒を比べる。",),
     ("sub", "Rainbless"): ("HPを回復し、残りのHP枠に2秒間のシールドを得る。",),
-    ("main", "Speed"): ("4秒間、移動速度が2倍。計測には操作の違いも含まれる。",),
+    ("main", "Speed"): ("約2.67秒間、移動速度が2倍（CT約9.33秒）。計測には操作の違いも含まれる。",),
     ("sub", "Speed"): ("入力方向へダッシュしてSTを消費。時間には操作差も含まれる。",),
     ("main", "Giant"): (f"4秒間オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減少。STの回復待ちもなくなる。",),
     ("sub", "Giant"): ("STを即時回復。ここでは2秒間の自然回復と比べる。",),
@@ -195,7 +195,7 @@ COMPARISON_NOTES = {
     ("sub", "Drinker"): ("水でHP+8・ST+10。自然回復との違いを比べる。",),
     ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
     ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
-    ("main", "Grim Reaper"): ("HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。",),
+    ("main", "Grim Reaper"): ("常時、移動速度を除く初期6ステが各2pt低下。", "HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。"),
     ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
 }
 

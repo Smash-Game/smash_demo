@@ -7,6 +7,7 @@ from ..player_sim import Player
 from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
 from . import adaptation, feint, timing
 from .counter import counter
+from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
 from .pressure import pressure
 from .perception import Perception
@@ -77,6 +78,8 @@ class ExPlayer(Player):
     self.queue = {}
     self.target = (self.x, self.y)
     self.last_attack = -500
+    self.last_drink_hit = -1
+    self.drink_follow = None
     self.tick_credit = 0.0
     self.planner = (
       hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
@@ -150,6 +153,14 @@ class ExPlayer(Player):
         (f, None, self.requests, self.aim, self.action, bomb)
       )
     self.requests = None
+    if self.drink_follow and f >= self.drink_follow[0]:
+      _, remaining, attack = self.drink_follow
+      self.drink_follow = None
+      if (b.hit_count == self.last_drink_hit and attack == (sign * b.vx > 0)
+          and timing.drink_window(self, e, b, 0, False, follow=True)):
+        count = min(remaining, timing.drink_count(self, e, b, False))
+        if count:
+          self._drink(ball, b, f, count, attack)
     for when, target, req, aim, action, bomb in self.queue.pop(f, []):
       if target is not None:
         if when > self.last_input:
@@ -160,6 +171,13 @@ class ExPlayer(Player):
       for i in req:
         if f - getattr(self, "pressed" + str(i), -999) < 12:
           continue
+        if i < 2 and self.slots[i] in DAMAGE_SUBS:
+          smash = (3 in req and f - getattr(self, "pressed3", -999) >= 12
+                   and timing.smash_lane(self, e, b))
+          detonate = (bomb == (b.booom_owner, b.hit_count) and timing.bomb_window(self, e, b, 0)
+                      and f - getattr(self, "pressed2", -999) >= 12)
+          if not damage_score(self, e, b, self.slots[i], 0, smash, detonate):
+            continue
         # A queued attack can become obsolete during the reaction delay.
         if i < 3 and self.slots[i] == "Speed" and action == "spin":
           if not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
@@ -169,6 +187,14 @@ class ExPlayer(Player):
         if i == 2 and self.slots[2] == "Haste" and self.haste_rift is not None:
           if not timing.slash(self, e, b, 0):
             continue
+        drinking = i == 2 and self.slots[2] == "Drinker"
+        if drinking:
+          smash = 3 in req and timing.smash_lane(self, e, b)
+          if timing.drink_window(self, e, b, 0, smash):
+            count = timing.drink_count(self, e, b, smash)
+            if count:
+              self._drink(ball, b, f, count, sign * b.vx > 0)
+          continue
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue
@@ -179,7 +205,14 @@ class ExPlayer(Player):
         if i < 3 and self.slots[i] == "Speed" and aim:
           self.move_input = aim
         before = tuple(self.slot_cooldowns)
+        rain = i < 2 and self.slots[i] == "Rainbless"
+        if rain:
+          uses = self.basic_uses[i]
+          pairing = uses >= 2 and timing.two_cast_window(
+              self.hp, self.max_hp, max(timing.threats(self, e, b, timing.FIXED_COOLDOWNS[i])))
         self.use_skill(i, ball)
+        if rain and self.basic_uses[i] < uses:
+          self.rain_follow = pairing
         self.move_input = old
         if (
           i < 3
@@ -189,3 +222,12 @@ class ExPlayer(Player):
         ):
           self.last_attack = f
       self.last_skill = when
+
+  def _drink(self, ball, b, frame, count, attack):
+    before = self.drinker_bottles
+    self.use_skill(2, ball)
+    if self.drinker_bottles < before:
+      self.pressed2 = frame
+      self.last_drink_hit = b.hit_count
+      if count > 1:
+        self.drink_follow = (frame + timing.DRINK_INTERVAL, count - 1, attack)

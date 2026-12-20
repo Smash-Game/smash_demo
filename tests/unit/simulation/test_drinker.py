@@ -77,7 +77,7 @@ class DrinkerTests(unittest.TestCase):
     p.update(0.11, None, ball, move_override=(0, 0))
     self.assertFalse(p.is_broken)
     self.assertEqual(p.alcohol, 0)
-    self.assertEqual(p.stamina, game.MAX_STAMINA)
+    self.assertEqual(p.stamina, p.max_stamina)
     self.assertAlmostEqual(p.hp, 52)
     p.update(1, None, ball, move_override=(0, 0))
     self.assertAlmostEqual(p.hp, 52)

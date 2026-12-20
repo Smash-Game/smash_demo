@@ -33,7 +33,7 @@ class ExTests(unittest.TestCase):
     self.assertIsInstance(cpu, ExPlayer)
     self.assertIs(cpu.enemy, s.p1)
     self.assertEqual(
-      (cpu.current_atk, cpu.current_def, cpu.current_mag, cpu.max_hp), (20, 8, 2, 130)
+      (cpu.current_atk, cpu.current_def, cpu.current_mag, cpu.max_hp), (18, 8, 2, 120)
     )
     cpu.rng.seed(11)
     for _ in range(4):

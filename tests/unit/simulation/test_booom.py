@@ -101,7 +101,7 @@ class BooomTests(unittest.TestCase):
     self.ball.update(0.01, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
     self.assertIsNotNone(self.ball.booom_blast)
-    self.assertEqual(self.target.hp, game.MAX_HP - 15 - 30)
+    self.assertEqual(self.target.hp, self.target.max_hp - 16 - 32)
 
   def test_remote_detonation_requires_one_second_and_preserves_cooldown(self):
     p = self.attacker
@@ -145,15 +145,15 @@ class BooomTests(unittest.TestCase):
     self.target.x = 1090
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 20)
-    self.assertAlmostEqual(self.target.stamina, game.MAX_STAMINA - 10)
+    self.assertEqual(self.target.hp, self.target.max_hp - 21)
+    self.assertAlmostEqual(self.target.stamina, self.target.max_stamina - 10)
     self.assertEqual(self.target.booom_forced_delay, 2 * game.STAMINA_REGEN_DELAY)
     self.assertGreater(self.target.booom_knockback_x, 0)
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 20)
+    self.assertEqual(self.target.hp, self.target.max_hp - 21)
 
   def test_stack_effects_scale_towards_three_stack_strength(self):
-    for stacks, expected_ratio, expected_damage in ((1, 0.6, 15), (2, 0.8, 20), (3, 1.0, 24)):
+    for stacks, expected_ratio, expected_damage in ((1, 0.6, 16), (2, 0.8, 21), (3, 1.0, 26)):
       with self.subTest(stacks=stacks):
         target = make_player(2, ["Booom", "Power", "Speed"])
         target.x = 1090
@@ -162,9 +162,9 @@ class BooomTests(unittest.TestCase):
         self.ball.detonate_booom((self.attacker, target))
         range_bonus = 1.25 if stacks == 3 else 1.0
         self.assertAlmostEqual(self.ball.booom_blast[2], 117 * expected_ratio * range_bonus)
-        self.assertEqual(target.hp, game.MAX_HP - expected_damage)
+        self.assertEqual(target.hp, target.max_hp - expected_damage)
         expected_cost = {1: 9, 2: 10, 3: 13}[stacks]
-        self.assertAlmostEqual(target.stamina, game.MAX_STAMINA - expected_cost)
+        self.assertAlmostEqual(target.stamina, target.max_stamina - expected_cost)
         self.assertEqual(target.booom_forced_delay, 1.3 if stacks == 1 else 2)
         self.assertAlmostEqual(target.booom_knockback_x, 60 * expected_ratio)
 
@@ -174,7 +174,7 @@ class BooomTests(unittest.TestCase):
     self.attacker.basic_power_timer = 4
     self.ball.speed_hit_credit = 200 / game.BALL_SPEED_PER_HIT
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertEqual(self.target.hp, game.MAX_HP - 35)
+    self.assertEqual(self.target.hp, self.target.max_hp - 36)
 
   def test_forced_delay_blocks_giant_regeneration(self):
     p = self.target
@@ -184,7 +184,7 @@ class BooomTests(unittest.TestCase):
     p.update(1, None, self.ball, move_override=(0, 0))
     self.assertEqual(p.stamina, 20)
     p.update(1.5, None, self.ball, move_override=(0, 0))
-    self.assertEqual(p.stamina, 22)
+    self.assertAlmostEqual(p.stamina, 20 + p.max_stamina * 0.04)
 
   def test_knockback_is_followed_by_a_brief_movement_flinch(self):
     self.ball.x, self.ball.y = 950, 350

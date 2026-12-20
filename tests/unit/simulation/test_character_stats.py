@@ -33,7 +33,7 @@ class CharacterStatsTests(unittest.TestCase):
       p.miko_timers[:2] = [1, 1]
       self.assertEqual((p.current_atk, p.current_def, p.current_mag), (41, 22, 17))
       self.assertEqual(player().current_atk, 20)
-      self.assertEqual(player(['Speed', 'Shrine Maiden', 'Power']).current_atk, 20)
+      self.assertEqual(player(['Speed', 'Shrine Maiden', 'Power']).current_atk, 22)
 
   def test_hp_stamina_and_speed_use_the_main_character_definition(self):
     with patch.dict(CHARACTER_STATS, {'Speed': CharacterStats(20, 10, 10, 180, 80, 410)}):

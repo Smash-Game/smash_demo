@@ -134,9 +134,9 @@ class CpuAttackSkillsTests(unittest.TestCase):
     for side in (1, 2):
       enemy = 100 if side == 1 else -100
       far = 500 if side == 1 else 700
-      for vx, hp, ball_x, expected in ((enemy, game.MAX_HP, None, True),
+      for vx, hp, ball_x, expected in ((enemy, 125, None, True),
                                        (-enemy, 100, None, True),
-                                       (-enemy, game.MAX_HP, None, False),
+                                       (-enemy, 125, None, False),
                                        (0, 100, far, False)):
         with self.subTest(side=side, vx=vx, hp=hp, ball_x=ball_x):
           cpu, _ = self.skill_decision(team, 4, side, vx, hp=hp, ball_x=ball_x)

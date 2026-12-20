@@ -17,8 +17,8 @@ class MikoTests(unittest.TestCase):
   def test_stats_depend_on_main_character(self):
     main = player(['Power', 'Speed', 'Shrine Maiden'])
     sub = player(['Shrine Maiden', 'Speed', 'Power'])
-    self.assertEqual((main.current_atk, main.current_def, main.current_mag), (15, 7, 18))
-    self.assertEqual((sub.current_atk, sub.current_def, sub.current_mag), (20, 10, 10))
+    self.assertEqual((main.current_atk, main.current_def, main.current_mag), (14, 8, 17))
+    self.assertEqual((sub.current_atk, sub.current_def, sub.current_mag), (22, 9, 9))
 
   def test_main_uses_displayed_blessing_then_rolls_next(self):
     for blessing in range(3):
@@ -30,8 +30,8 @@ class MikoTests(unittest.TestCase):
         self.assertEqual(p.miko_timers[blessing], 15)
         self.assertEqual(p.miko_next, 1 if blessing == 0 else 0)
         self.assertEqual(p.slot_cooldowns[2], 15)
-        self.assertEqual(p.current_atk, 25 if blessing == 0 else 15)
-        self.assertEqual(p.current_def, 17 if blessing == 1 else 7)
+        self.assertEqual(p.current_atk, 24 if blessing == 0 else 14)
+        self.assertEqual(p.current_def, 18 if blessing == 1 else 8)
 
   def test_sub_roll_and_duration(self):
     for blessing in range(3):

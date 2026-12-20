@@ -27,8 +27,8 @@ def player_state(player_id):
       "side": "left" if player_id == 1 else "right",
       "x": float(player_id * 100),
       "y": 250.0,
-      "hp": 120.0,
-      "stamina": 50.0,
+      "hp": 115.0,
+      "stamina": 48.0,
       "break_timer": 0.0,
       "hit_cooldown_timer": 0.0,
       "power_timer": 0.0,
@@ -56,7 +56,7 @@ def player_state(player_id):
       "haste_rift": None,
       "haste_slash": None,
       "haste_warp_trail": None,
-      "max_hp": 120.0,
+      "max_hp": 115.0,
       "corrosion_flash": 0.0,
   }
 
@@ -246,7 +246,7 @@ class ProtocolTests(unittest.TestCase):
     self.assertIsInstance(wire_packet["payload"]["players"][0], list)
     decoded = decode_message(encoded)
     self.assertEqual(decoded.server_tick, 420)
-    self.assertEqual(decoded.payload["players"][0]["hp"], 120)
+    self.assertEqual(decoded.payload["players"][0]["hp"], 115)
     self.assertEqual(decoded.payload["ball"]["vx"], 290.0)
 
   def test_rejects_malformed_compact_snapshot_array(self):

@@ -35,6 +35,7 @@ from smash_demo.shared.rules import (
     DRINKER_DAMAGE_THRESHOLD,
     DRINKER_MAX_BOTTLES,
     FIXED_COOLDOWNS,
+    SPEED_MAIN_COOLDOWN,
     MAX_SMASH_STOCK,
     MAX_SP,
     MIKO_MAIN_DURATION,
@@ -606,6 +607,8 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
       duration = MIKO_MAIN_DURATION
     if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Giant':
       duration = GIANT_MAIN_COOLDOWN
+    if getattr(player, "fixed_team", None) and index == 2 and skill == "Speed":
+      duration = SPEED_MAIN_COOLDOWN
     return f"{cooldown:.1f}s", max(0.0, min(1.0, 1 - cooldown / duration))
   if _haste_second_stage(player, index, skill, cooldown) and haste_second_stage_blocked(player, ball):
     return "SEALED", 0.0

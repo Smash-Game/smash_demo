@@ -6,10 +6,10 @@ from smash_demo.shared.rules.skills import (
     BASIC_POWER_ATK_BONUS,
     HASTE_MAG_BONUS,
     MIKO_STAT_BONUS,
-    POWER_ATK_BONUS,
+    POWER_ATK_BONUS, POWER_MAIN_ATK_MULTIPLIER,
     SPEED_MULTIPLIER,
     DRINKER_ALCOHOL_PER_ATK,
-    GRIM_ATK_PER_LEVEL, GRIM_DEF_PER_LEVEL, GRIM_MAG_PER_LEVEL,
+    GRIM_ATK_PER_LEVEL, GRIM_DEF_PER_LEVEL, GRIM_MAG_PER_LEVEL, GRIM_UPR_PER_LEVEL,
     GRIM_STAMINA_PER_LEVEL, GRIM_SPEED_PER_LEVEL, GRIM_SUB_ATK_BONUS,
 )
 from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
@@ -21,18 +21,23 @@ def base_stats(player):
 
 def current_atk(player):
   atk = base_stats(player).atk + int(player.alcohol / DRINKER_ALCOHOL_PER_ATK) + (blood_level(player) * GRIM_ATK_PER_LEVEL if player.grim_active else 0)
-  if player.power_timer > 0:
-    atk += POWER_ATK_BONUS
   if player.basic_power_timer > 0:
     atk += BASIC_POWER_ATK_BONUS
   if player.miko_timers[0] > 0:
     atk += MIKO_STAT_BONUS
-  return atk + (GRIM_SUB_ATK_BONUS if player.grim_sub_timer > 0 else 0)
+  atk += (GRIM_SUB_ATK_BONUS if player.grim_sub_timer > 0 else 0)
+  if player.power_timer > 0:
+    return atk * POWER_MAIN_ATK_MULTIPLIER if player.fixed_team else atk + POWER_ATK_BONUS
+  return atk
 
 
 def current_def(player):
   return (base_stats(player).defense + (blood_level(player) * GRIM_DEF_PER_LEVEL if player.grim_active else 0)
           + (MIKO_STAT_BONUS if player.miko_timers[1] > 0 else 0))
+
+
+def current_upr(player):
+  return base_stats(player).upr + (blood_level(player) * GRIM_UPR_PER_LEVEL if player.grim_active else 0)
 
 
 def current_mag(player):
@@ -53,3 +58,4 @@ def current_speed(player):
 
 def blood_stamina_bonus(player):
   return blood_level(player) * GRIM_STAMINA_PER_LEVEL if player.grim_active else 0
+

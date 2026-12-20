@@ -207,6 +207,10 @@ class Player:
     return player_stats.current_def(self)
 
   @property
+  def upr(self):
+    return player_stats.current_upr(self)
+
+  @property
   def current_mag(self):
     return player_stats.current_mag(self)
 

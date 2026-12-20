@@ -13,7 +13,7 @@ from smash_demo.client.app.state import (
 from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW, character_display_name
 from smash_demo.client.presentation.hud_renderer import _skill_motif
 from smash_demo.client.presentation.ui.menu_common import _make_overlay
-from smash_demo.shared.rules.characters import CHARACTER_STATS
+from smash_demo.shared.rules.characters import BASE_CHARACTER_STATS, CHARACTER_STATS
 from smash_demo.shared.rules import (
     CHARACTERS,
     BASIC_HEAL_AMOUNT,
@@ -25,7 +25,7 @@ from smash_demo.shared.rules import (
     HASTE_MAG_BONUS,
     HASTE_RIFT_DELAY,
     HASTE_SPECIAL_COOLDOWN,
-    POWER_ATK_BONUS,
+    POWER_MAIN_ATK_MULTIPLIER,
     team_is_valid,
 )
 
@@ -226,10 +226,12 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
   pygame_mod.draw.rect(screen, CYAN, rect, 2, border_radius=8)
   heading = assets.font_m.render(character_display_name(character), True, WHITE)
   screen.blit(heading, heading.get_rect(center=(rect.centerx, 180)))
-  base = CHARACTER_STATS[character]
+  base = BASE_CHARACTER_STATS[character] if character == "Grim Reaper" else CHARACTER_STATS[character]
   label = "メイン時" if assets.use_jp else "MAIN"
+  if character == "Grim Reaper":
+    label = "基礎" if assets.use_jp else "BASE"
   stats = (f"{label}  HP {base.max_hp:g}  ST {base.max_stamina:g}  SPD {base.speed:g}"
-           f"  ATK {base.atk}  DEF {base.defense}  MAG {base.mag}")
+           f"  ATK {base.atk}  DEF {base.defense}  MAG {base.mag}  UPR {base.upr}%")
   stat_text = assets.font_s.render(stats, True, CYAN)
   if stat_text.get_width() > panel_width - 24:
     stat_text = pygame_mod.transform.smoothscale(stat_text, (panel_width - 24, stat_text.get_height()))
@@ -243,8 +245,16 @@ def _draw_setup_character_details(pygame_mod, screen, assets, panel_x, panel_wid
     if text.get_width() > panel_width - 24:
       text = pygame_mod.transform.smoothscale(text, (panel_width - 24, text.get_height()))
     screen.blit(text, text.get_rect(midleft=(panel_x + 12, 230 + index * 36)))
-  if character == "Shrine Maiden":
+  if character == "Grim Reaper":
+    real = CHARACTER_STATS[character]
+    label = "メイン常時 全6種−2pt後" if assets.use_jp else "MAIN passive −2pt each"
+    effects = (f"{label}  HP {real.max_hp:g}  ST {real.max_stamina:g}  ATK {real.atk}"
+               f"  DEF {real.defense}  MAG {real.mag}  UPR {real.upr}%")
+  elif character == "Shrine Maiden":
     effects = "力 ATK+10  守 DEF+10  癒 HP毎秒2%" if assets.use_jp else "ATK +10 / DEF +10 / HP +2% per sec"
+  else:
+    return
+  if effects:
     text = assets.font_s.render(effects, True, CYAN)
     if text.get_width() > panel_width - 24:
       text = pygame_mod.transform.smoothscale(text, (panel_width - 24, text.get_height()))
@@ -270,12 +280,12 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     descriptions = {
         "Power": (
             f"攻撃力+{BASIC_POWER_ATK_BONUS} / 4秒",
-            f"攻撃力+{POWER_ATK_BONUS}・相手ST消費増 / 4秒",
+            f"攻撃力×{POWER_MAIN_ATK_MULTIPLIER}・相手ST消費増 / 4秒",
         ),
         "Rainbless": (f"HPを{BASIC_HEAL_AMOUNT}回復＋2秒シールド", "5秒かけてHPを合計30回復"),
         "Speed": (
             f"移動速度に応じてダッシュ / ST-{15 if is_local_doubles else 10}",
-            "速度2倍 / 4秒（Break解除なし）",
+            "速度2倍 約2.67秒・CT約9.33秒（Break解除なし）",
         ),
         "Giant": (
             f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復"
@@ -299,12 +309,12 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     descriptions = {
         "Power": (
             f"ATK +{BASIC_POWER_ATK_BONUS} / 4s",
-            f"ATK +{POWER_ATK_BONUS} & enemy ST drain / 4s",
+            f"ATK ×{POWER_MAIN_ATK_MULTIPLIER} & enemy ST drain / 4s",
         ),
         "Rainbless": (f"HP +{BASIC_HEAL_AMOUNT} & shield for 2s", "HP +30 over 5s"),
         "Speed": (
             f"Speed-based dash / ST -{15 if is_local_doubles else 10}",
-            "Speed x2 / 4s",
+            "Speed x2 ~2.67s / CD ~9.33s",
         ),
         "Giant": (
             f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}"

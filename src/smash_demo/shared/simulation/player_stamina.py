@@ -42,7 +42,7 @@ def consume_stamina(player, amount, ball_contact=False):
   player.stamina -= spent
   if ball_contact:
     old_sp = player.sp
-    player.sp = min(MAX_SP * MAX_SMASH_STOCK, player.sp + spent)
+    player.sp = min(MAX_SP * MAX_SMASH_STOCK, player.sp + spent * (player.upr / 100.0))
     if int(old_sp // MAX_SP) < int(player.sp // MAX_SP):
       player.sp_flash_timer = SP_READY_FLASH_DURATION
   if player.stamina <= 0:
