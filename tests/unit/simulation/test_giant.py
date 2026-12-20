@@ -39,10 +39,10 @@ class GiantTests(unittest.TestCase):
         core_radius = player.core_radius
         player.use_skill(2, ball)
         player.update(0.01, None, ball, move_override=(0, 0))
-        self.assertEqual(player.radius, round(game.PLAYER_RADIUS * 3.5))
+        self.assertEqual(player.radius, round(game.PLAYER_RADIUS * 3.3))
         self.assertEqual(player.core_radius, core_radius)
         player.update(3.98, None, ball, move_override=(0, 0))
-        self.assertEqual(player.radius, round(game.PLAYER_RADIUS * 3.5))
+        self.assertEqual(player.radius, round(game.PLAYER_RADIUS * 3.3))
         player.update(0.02, None, ball, move_override=(0, 0))
         self.assertEqual(player.radius, game.PLAYER_RADIUS)
         self.assertEqual(player.core_radius, core_radius)

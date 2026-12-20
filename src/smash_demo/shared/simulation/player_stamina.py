@@ -2,10 +2,13 @@
 
 from math import expm1
 
+from smash_demo.shared.rules.ball import GAME_LEVEL_PROGRESS_INTERVAL
+
 from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
 from smash_demo.shared.simulation.abilities.drinker import finish_drinker_break
 from smash_demo.shared.rules.player import (
     BREAK_DURATION,
+    STAMINA_REGEN_DELAY,
     HIT_COOLDOWN,
     MAX_SMASH_STOCK,
     MAX_SP,
@@ -21,7 +24,7 @@ def calculate_stamina_cost(player, amount):
   if player.doubles:
     amount *= DOUBLES_STAMINA_MULTIPLIER
   if player.giant_timer > 0:
-    amount *= 0.75
+    amount *= 0.80
   return max(0.0, amount)
 
 
@@ -46,6 +49,13 @@ def consume_stamina(player, amount, ball_contact=False):
   if player.stamina <= 0:
     player.stamina = 0.0
     player.break_timer = BREAK_DURATION
+
+
+def regen_delay(progress):
+  """GLv1からGLv8まで通常の回復待ちを連続的に半減する。"""
+  level = progress / GAME_LEVEL_PROGRESS_INTERVAL
+  fraction = min(1.0, max(0.0, (level - 1.0) / 7.0))
+  return STAMINA_REGEN_DELAY * (1.0 - 0.5 * fraction)
 
 
 def regen_ratio(progress):

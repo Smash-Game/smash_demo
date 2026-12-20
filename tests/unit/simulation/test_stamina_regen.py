@@ -6,6 +6,10 @@ from smash_demo.shared.simulation import player_stamina
 
 
 class StaminaRegenTests(unittest.TestCase):
+  def test_delay_scales_continuously_from_level_one_to_eight(self):
+    for progress, expected in ((0, 1), (100, 1), (450, 0.75), (800, 0.5), (1200, 0.5)):
+      self.assertAlmostEqual(player_stamina.regen_delay(progress), expected)
+
   def test_progress_curve(self):
     rate = player_stamina.regen_ratio
     self.assertEqual(rate(0), 0.08)

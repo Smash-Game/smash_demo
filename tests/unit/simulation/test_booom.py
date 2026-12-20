@@ -120,6 +120,14 @@ class BooomTests(unittest.TestCase):
     self.assertIsNotNone(self.ball.booom_blast)
     self.assertEqual(p.slot_cooldowns[2], cooldown)
 
+  def test_blast_uses_current_regen_delay_at_level_eight(self):
+    from smash_demo.shared.rules.ball import GAME_LEVEL_PROGRESS_INTERVAL, BALL_SPEED_PER_HIT
+    self.ball.speed_hit_credit = 8 * GAME_LEVEL_PROGRESS_INTERVAL / BALL_SPEED_PER_HIT
+    self.ball.x, self.ball.y = self.target.x, self.target.y
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertAlmostEqual(self.target.booom_forced_delay, 1.0)
+
   def test_maximum_blast_radius_has_extra_range(self):
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
     self.ball.detonate_booom((self.attacker, self.target))

@@ -1,5 +1,6 @@
 """BallとPlayerの接触判定・衝突応答。"""
 import math
+from smash_demo.shared.simulation.player_stamina import regen_delay
 from smash_demo.shared.simulation.abilities.haste import clear_haste_smash_seals
 
 from smash_demo.shared.rules.ball import (
@@ -20,7 +21,6 @@ from smash_demo.shared.rules.modes import (
 from smash_demo.shared.rules.player import (
     AURA_STAMINA_COST_PER_SEC,
     SMASH_EXTRA_STAMINA_COST,
-    STAMINA_REGEN_DELAY,
 )
 from smash_demo.shared.rules.skills import (
     BOOOM_BASIC_REGEN_DELAY_MULTIPLIER,
@@ -53,7 +53,7 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     return
 
   player.stamina_regen_delay = (
-      STAMINA_REGEN_DELAY
+      regen_delay(ball.progress)
       * (DOUBLES_STAMINA_MULTIPLIER if player.doubles else 1.0)
       * (
           BOOOM_BASIC_REGEN_DELAY_MULTIPLIER

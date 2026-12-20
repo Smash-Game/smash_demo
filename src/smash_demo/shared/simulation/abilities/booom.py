@@ -15,7 +15,7 @@ from smash_demo.shared.rules.skills import (
     BOOOM_STAMINA_DAMAGE_PER_STACK,
     FIXED_COOLDOWNS,
 )
-from smash_demo.shared.rules.player import STAMINA_REGEN_DELAY
+from smash_demo.shared.simulation.player_stamina import regen_delay
 
 
 def apply_booom_skill(player, special: bool, ball) -> tuple[bool, float | None]:
@@ -87,7 +87,7 @@ def detonate_booom(ball, players) -> None:
     if distance <= radius + player.radius:
       player.consume_stamina(BOOOM_STAMINA_DAMAGE_PER_STACK * BOOOM_MAX_STACKS * ratio)
       player.booom_forced_delay = max(
-          player.booom_forced_delay, STAMINA_REGEN_DELAY * 2
+          player.booom_forced_delay, regen_delay(ball.progress) * 2
       )
       player.booom_flinch_timer = max(player.booom_flinch_timer, BOOOM_FLINCH_DURATION)
       nx, ny = (
@@ -113,3 +113,4 @@ def detonate_booom(ball, players) -> None:
     from smash_demo.shared.simulation.abilities.grim_reaper import heal_from_damage, record_hp_loss
     record_hp_loss(target, actual_damage)
     heal_from_damage(attacker, target, actual_damage)
+
