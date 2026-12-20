@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from ..player_sim import Player
 from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
-from . import adaptation, feint, timing
+from . import adaptation, burst, feint, timing
 from .counter import counter
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
@@ -79,6 +79,8 @@ class ExPlayer(Player):
     self.queue = {}
     self.target = (self.x, self.y)
     self.recovery_route = None
+    self.burst_until = self.finish_until = -1
+    self.burst_kind = None
     self.last_attack = -500
     self.last_drink_hit = -1
     self.drink_follow = None
@@ -98,6 +100,8 @@ class ExPlayer(Player):
     feint.setup(self)
 
   def _cpu_get_move(self, ball):
+    if self.frame <= self.burst_until and self.observation.vx*(3-2*self.side) < 0:
+      return self.burst_target[0]-self.x, self.burst_target[1]-self.y
     return (self.target[0] - self.x, self.target[1] - self.y)
 
   def _cpu_update_skills(self, dt, b):
@@ -141,12 +145,25 @@ class ExPlayer(Player):
     ):
       self.action = self.aim = None
     timing.decide(self, e, b)
+    # Prepare a possible emergency save early enough for the skill delay.
+    # This queues a check, not an unconditional activation.
+    intent = self.action
+    if (self.slots[2] == "Speed" and not intent and not self.is_broken
+        and self.slot_cooldowns[2] <= 0 and sign*b.vx < 0 and (b.x-self.x)*sign > 0):
+      home = b.geometry.field_left if sign == 1 else b.geometry.field_right
+      eta = (abs(b.x-home)-b.radius)/abs(b.vx)
+      if self.choice/60 < eta < self.choice/60 + .48:
+        self.requests.append(2)
+        intent = "save"
     dx, dy = rally(self, e, b, dx, dy)
     dx, dy = adaptation.adjust(self, e, b, dx, dy)
     dx, dy = feint.decide(self, e, b, dx, dy)
     recovery = recover(self, b)
     if recovery is not None:
       dx, dy = recovery
+    if f <= self.finish_until and b.last_touch_pid == self.pid and sign*b.vx > 0:
+      if spin_ready(self,b) and 3 not in self.requests and timing.smash_lane(self,e,b):
+        self.requests.append(3)
     turn = self.perception.movement_delay(f, dy)
     self.queue.setdefault(f + self.motor + turn, []).append(
       (f, (self.x + dx, self.y + dy), [], None, None, None)
@@ -155,7 +172,7 @@ class ExPlayer(Player):
       # Preserve attach vs remote intent and discard stale requests after a return.
       bomb = (b.booom_owner, b.hit_count) if self.slots[2] == "Booom" and 2 in self.requests else None
       self.queue.setdefault(f + self.choice, []).append(
-        (f, None, self.requests, self.aim, self.action, bomb)
+        (f, None, self.requests, self.aim, intent, bomb)
       )
     self.requests = None
     if self.drink_follow and f >= self.drink_follow[0]:
@@ -183,6 +200,16 @@ class ExPlayer(Player):
                       and f - getattr(self, "pressed2", -999) >= 12)
           if not damage_score(self, e, b, self.slots[i], 0, smash, detonate):
             continue
+        if i == 2 and self.slots[2] == "Speed":
+          destination = burst.target(self, e, b, action)
+          if destination is None:
+            continue
+          tx, ty, eta = destination
+          self.burst_target = tx, ty
+          self.burst_kind = action
+          self.burst_until = f + max(2, round(eta*60))
+          if action == "spin":
+            self.finish_until = self.burst_until + 10
         # A queued attack can become obsolete during the reaction delay.
         if i < 2 and self.slots[i] == "Speed" and action == "save" and (b.x-self.x)*sign < 0:
           continue
