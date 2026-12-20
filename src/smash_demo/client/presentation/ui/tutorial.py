@@ -195,7 +195,7 @@ COMPARISON_NOTES = {
     ("sub", "Drinker"): ("水でHP+8・ST+10。自然回復との違いを比べる。",),
     ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
     ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
-    ("main", "Grim Reaper"): ("常時、移動速度を除く初期6ステが各2pt低下。", "HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。"),
+    ("main", "Grim Reaper"): ("常時、HP-5・ST-2・ATK/DEF/MAG-1・UPR-8pt。", "HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。"),
     ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
 }
 

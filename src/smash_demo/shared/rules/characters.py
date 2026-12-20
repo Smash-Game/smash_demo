@@ -36,10 +36,10 @@ BASE_CHARACTER_STATS = {
 def _main_stats(name, base):
   if name != "Grim Reaper":
     return base
-  # メイン固有の常時効果。初期6ステを各2pt下げ、血Lv補正はその後に加算。
-  return replace(base, max_hp=base.max_hp - 10, max_stamina=base.max_stamina - 4,
-                 atk=base.atk - 2, defense=base.defense - 2, mag=base.mag - 2,
-                 upr=base.upr - 16)
+  # メイン固有の常時効果。初期6ステの減少量をHP5、ST2、ATK・DEF・MAG各1、UPR8ptとし、血Lv補正はその後に加算。
+  return replace(base, max_hp=base.max_hp - 5, max_stamina=base.max_stamina - 2,
+                 atk=base.atk - 1, defense=base.defense - 1, mag=base.mag - 1,
+                 upr=base.upr - 8)
 
 
 CHARACTER_STATS = {name: _main_stats(name, stats) for name, stats in BASE_CHARACTER_STATS.items()}
