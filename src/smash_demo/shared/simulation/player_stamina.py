@@ -5,7 +5,6 @@ from math import expm1
 from smash_demo.shared.rules.ball import GAME_LEVEL_PROGRESS_INTERVAL
 
 from smash_demo.shared.rules.modes import DOUBLES_STAMINA_MULTIPLIER
-from smash_demo.shared.simulation.abilities.drinker import finish_drinker_break
 from smash_demo.shared.rules.player import (
     BREAK_DURATION,
     STAMINA_REGEN_DELAY,
@@ -48,14 +47,22 @@ def consume_stamina(player, amount, ball_contact=False):
       player.sp_flash_timer = SP_READY_FLASH_DURATION
   if player.stamina <= 0:
     player.stamina = 0.0
-    player.break_timer = BREAK_DURATION
+    player.break_timer = break_duration(getattr(player, "match_ball", None))
+
+
+def timing_scale(progress):
+  """GLv1からGLv8までBreak時間と回復待ちを最大30%短縮する。"""
+  level = progress / GAME_LEVEL_PROGRESS_INTERVAL
+  fraction = min(1.0, max(0.0, (level - 1.0) / 7.0))
+  return 1.0 - 0.3 * fraction
 
 
 def regen_delay(progress):
-  """GLv1からGLv8まで通常の回復待ちを連続的に半減する。"""
-  level = progress / GAME_LEVEL_PROGRESS_INTERVAL
-  fraction = min(1.0, max(0.0, (level - 1.0) / 7.0))
-  return STAMINA_REGEN_DELAY * (1.0 - 0.5 * fraction)
+  return STAMINA_REGEN_DELAY * timing_scale(progress)
+
+
+def break_duration(ball):
+  return BREAK_DURATION * timing_scale(getattr(ball, "progress", 0.0))
 
 
 def regen_ratio(progress):
@@ -79,6 +86,7 @@ def advance_stamina(player, dt, forced_delay, progress=0.0):
     if player.break_timer <= 0:
       player.break_timer = 0.0
       player.stamina = player.max_stamina
+      from smash_demo.shared.simulation.abilities.drinker import finish_drinker_break
       finish_drinker_break(player)
   elif player.stamina < player.max_stamina:
     player.stamina = min(

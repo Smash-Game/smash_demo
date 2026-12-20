@@ -126,7 +126,14 @@ class BooomTests(unittest.TestCase):
     self.ball.x, self.ball.y = self.target.x, self.target.y
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
     self.ball.detonate_booom((self.attacker, self.target))
-    self.assertAlmostEqual(self.target.booom_forced_delay, 1.0)
+    self.assertAlmostEqual(self.target.booom_forced_delay, 1.4)
+
+  def test_single_charge_preserves_longer_existing_delay(self):
+    self.target.booom_forced_delay = 1.8
+    self.ball.x, self.ball.y = self.target.x, self.target.y
+    self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
+    self.ball.detonate_booom((self.attacker, self.target))
+    self.assertEqual(self.target.booom_forced_delay, 1.8)
 
   def test_maximum_blast_radius_has_extra_range(self):
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 3
@@ -139,7 +146,7 @@ class BooomTests(unittest.TestCase):
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 2
     self.ball.detonate_booom((self.attacker, self.target))
     self.assertEqual(self.target.hp, game.MAX_HP - 20)
-    self.assertEqual(self.target.stamina, game.MAX_STAMINA - 12)
+    self.assertAlmostEqual(self.target.stamina, game.MAX_STAMINA - 10)
     self.assertEqual(self.target.booom_forced_delay, 2 * game.STAMINA_REGEN_DELAY)
     self.assertGreater(self.target.booom_knockback_x, 0)
     self.ball.detonate_booom((self.attacker, self.target))
@@ -156,7 +163,9 @@ class BooomTests(unittest.TestCase):
         range_bonus = 1.25 if stacks == 3 else 1.0
         self.assertAlmostEqual(self.ball.booom_blast[2], 117 * expected_ratio * range_bonus)
         self.assertEqual(target.hp, game.MAX_HP - expected_damage)
-        self.assertAlmostEqual(target.stamina, game.MAX_STAMINA - 15 * expected_ratio)
+        expected_cost = {1: 9, 2: 10, 3: 13}[stacks]
+        self.assertAlmostEqual(target.stamina, game.MAX_STAMINA - expected_cost)
+        self.assertEqual(target.booom_forced_delay, 1.3 if stacks == 1 else 2)
         self.assertAlmostEqual(target.booom_knockback_x, 60 * expected_ratio)
 
   def test_explosion_uses_owners_attack_at_detonation(self):

@@ -1,7 +1,7 @@
 """Drinkerの酒瓶、酔い、シールド、千鳥足。"""
 import math
 
-from smash_demo.shared.rules.player import BREAK_DURATION
+from smash_demo.shared.simulation.player_stamina import break_duration
 from smash_demo.shared.rules.skills import (
     DRINKER_ALCOHOL_DECAY, DRINKER_ALCOHOL_MAX, DRINKER_ALCOHOL_PER_BOTTLE,
     DRINKER_BOTTLE_INTERVAL, DRINKER_DAMAGE_PER_SECOND, DRINKER_DAMAGE_THRESHOLD,
@@ -24,7 +24,7 @@ def apply_drinker_skill(player, special, _ball):
   player.add_shield(DRINKER_SHIELD_AMOUNT, DRINKER_SHIELD_DURATION)
   if player.alcohol >= DRINKER_ALCOHOL_MAX:
     player.stamina = 0.0
-    player.break_timer = BREAK_DURATION
+    player.break_timer = break_duration(_ball)
   return True, 0.0
 
 
@@ -64,3 +64,4 @@ def wobble_drift(player):
   if strength <= 0:
     return 0.0, 0.0
   return strength * math.sin(player.drinker_phase), strength * math.cos(player.drinker_phase)
+

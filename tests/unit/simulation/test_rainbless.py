@@ -17,7 +17,7 @@ class RainblessTests(unittest.TestCase):
       self.assertAlmostEqual(player.hp, expected)
 
   def test_sub_heals_and_adds_shield_within_max_hp(self):
-    for hp, expected_hp, expected_shield in ((60, 73, 15), (100, 113, 7)):
+    for hp, expected_hp, expected_shield in ((60, 71, 15), (100, 111, 9)):
       with self.subTest(hp=hp):
         player = Player(1, 200, 350, (0, 0, 0), {}, [], None,
                              fixed_team=['Rainbless', 'Speed', 'Power'])

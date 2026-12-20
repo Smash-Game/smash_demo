@@ -12,7 +12,8 @@ from smash_demo.shared.rules.skills import (
     BOOOM_REMOTE_DELAY,
     BOOOM_STACK_EFFECT_RATIO,
     BOOOM_STACK_INTERVAL,
-    BOOOM_STAMINA_DAMAGE_PER_STACK,
+    BOOOM_STAMINA_DAMAGE,
+    BOOOM_DELAY_MULTIPLIER,
     FIXED_COOLDOWNS,
 )
 from smash_demo.shared.simulation.player_stamina import regen_delay
@@ -85,9 +86,10 @@ def detonate_booom(ball, players) -> None:
     dx, dy = player.x - ball.x, player.y - ball.y
     distance = math.hypot(dx, dy)
     if distance <= radius + player.radius:
-      player.consume_stamina(BOOOM_STAMINA_DAMAGE_PER_STACK * BOOOM_MAX_STACKS * ratio)
+      player.consume_stamina(BOOOM_STAMINA_DAMAGE[stacks])
       player.booom_forced_delay = max(
-          player.booom_forced_delay, regen_delay(ball.progress) * 2
+          player.booom_forced_delay,
+          regen_delay(ball.progress) * BOOOM_DELAY_MULTIPLIER[stacks],
       )
       player.booom_flinch_timer = max(player.booom_flinch_timer, BOOOM_FLINCH_DURATION)
       nx, ny = (
