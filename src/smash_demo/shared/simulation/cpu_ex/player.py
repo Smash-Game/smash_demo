@@ -78,6 +78,7 @@ class ExPlayer(Player):
     self.confirm = self.frame = 0
     self.queue = {}
     self.target = (self.x, self.y)
+    self.recovery_route = None
     self.last_attack = -500
     self.last_drink_hit = -1
     self.drink_follow = None

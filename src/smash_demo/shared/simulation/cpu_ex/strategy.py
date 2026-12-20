@@ -25,7 +25,7 @@ PROFILES = {
 }
 
 
-def path(b):
+def path(b, *, rebound=False):
   g = b.geometry
   q = SimpleNamespace(
     **{
@@ -52,7 +52,15 @@ def path(b):
       q.y = max(lo, min(q.y, hi))
       q.vy = -q.vy
     if not g.field_left + b.radius < q.x < g.field_right - b.radius:
-      break
+      if not rebound:
+        break
+      q.x = max(g.field_left + b.radius, min(q.x, g.field_right - b.radius))
+      q.vx = -q.vx
+      q.curve_rate = 0.0
+      if q.is_smashed:
+        q.vx *= .5
+        q.vy *= .5
+        q.is_smashed = False
     yield (i / 30, q.x, q.y)
 
 

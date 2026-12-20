@@ -1,61 +1,95 @@
-"""Route around a missed ball, leaving the castle rebound clear."""
-from math import hypot
+"""Approach the castle side of a moving ball using only EX observations."""
+from math import cos, sin, radians, hypot
+
 from ...rules.player import PLAYER_CASTLE_CORE_GAP, PLAYER_RADIUS
 from .strategy import path
+
+# Sweep from a direct run to a lateral cut. The first clear heading
+# approximates the tangent to the moving contact circle.
+HEADINGS = tuple((cos(radians(a)), sin(radians(a))) for a in range(0, 91, 10))
 
 
 def recover(p, b):
   d = 1 if p.side == 1 else -1
+  gap = (b.x - p.x) * d
+  radius = p.radius + b.radius
+  route = p.recovery_route
+  if p.is_broken or p.dash_timer or gap >= radius:
+    p.recovery_route = None
+    return None
   g = b.geometry
   home = g.field_left if d == 1 else g.field_right
-  gap = (b.x - p.x) * d
-  if p.is_broken or p.dash_timer or not b.vx:
-    return None
-  edge = (b.x - home) * d - b.radius
-  radius = p.radius + b.radius
   delay = p.motor / 60
-  if gap >= 0:
-    if b.vx*d >= 0 or gap > abs(b.vx)*delay or p.action == "save":
+  if route is None:
+    if gap >= 0:
+      if b.vx*d >= 0 or gap > abs(b.vx)*delay or p.action == "save":
+        return None
+      if abs(b.y + b.vy*gap/abs(b.vx) - p.y) < radius + 6:
+        return None
+    elif b.vx*d > 0 and (b.x-home)*d > 150*p.scale + b.radius:
       return None
-    crossing = b.y + b.vy * gap / abs(b.vx)
-    if abs(crossing - p.y) < radius + 6:
-      return None
-  if b.vx * d > 0 and edge > 150 * p.scale:
-    return None
+
   lo = g.field_top + PLAYER_RADIUS * p.scale
   hi = g.field_bottom - PLAYER_RADIUS * p.scale
-  # Keep lateral clearance until the player is on the castle side.
-  if b.vx * d < 0 and edge > radius:
-    for t, x, y in path(b):
-      if t <= delay:
-        continue
-      tx = x - d * radius
-      if (tx - home) * d < p.core_radius + PLAYER_CASTLE_CORE_GAP * p.scale:
-        break
-      if hypot(tx - p.x, y - p.y) > (t - delay) * p.current_speed:
-        continue
-      for sign in ((1, -1) if p.y >= b.y else (-1, 1)):
-        lane = (max(b.y, y) if sign > 0 else min(b.y, y)) + sign * (radius + 8)
-        if not lo <= lane <= hi:
-          continue
-        turn = p.y if (p.y-lane)*sign >= 0 else lane
-        distance = abs(turn-p.y) + abs(tx-p.x) + abs(turn-y)
-        if distance <= (t-delay)*p.current_speed:
-          if abs(turn-p.y) > 3:
-            return 0, turn-p.y
-          return tx-p.x, 0
-  if edge > 150 * p.scale:
-    return (0, 0) if gap < 0 else None
-  # Fold the projected return through the top and bottom walls.
-  travel = (edge + (p.x-home)*d - b.radius if b.vx*d < 0 else -gap)
-  h = g.field_bottom - g.field_top - 2*b.radius
-  top = g.field_top + b.radius
-  y = top+h-abs((b.y + b.vy*min(.65, max(0, travel)/abs(b.vx))-top) % (2*h)-h)
-  safe = radius + 16*p.scale
-  options = [v for v in (y-safe, y+safe) if lo <= v <= hi]
-  if not options:
+  back = home + d * (p.core_radius + PLAYER_CASTLE_CORE_GAP * p.scale)
+  speed = p.current_speed
+  # Approximate travel under the existing command before the new input arrives.
+  dx, dy = p.target[0]-p.x, p.target[1]-p.y
+  ratio = min(1, speed*delay/max(1, hypot(dx, dy)))
+  px, py = p.x + ratio*dx, p.y + ratio*dy
+  samples = []
+  last = (b.x, b.y)
+  for t, x, y in path(b, rebound=True):
+    if t <= delay:
+      last = (x, y)
+    else:
+      samples.append((speed*(t-delay), x, y))
+  if not samples:
     return None
-  target = min(options, key=lambda v: abs(v-p.y))
-  if abs(p.y-y) >= safe:
-    return 0, 0
-  return 0, target-p.y
+  preferred = 1 if py >= samples[0][2] else -1
+  signs = (route[0],) if route else (preferred, -preferred)
+  margin = radius + 7*p.scale
+  # Earliest reachable position one contact radius on the home side.
+  intercept = next(((x-d*radius, y) for reach, x, y in samples
+                    if (x-back)*d >= radius and hypot(x-d*radius-px, y-py) <= reach), None)
+  best = None
+  for sign in signs:
+    for index, (forward, lateral) in enumerate(HEADINGS):
+      clearance = margin
+      rx, ry = px-last[0], py-last[1]
+      for travel, x, y in samples:
+        # A short steering horizon lets us turn toward the normal intercept
+        # once past the tangent instead of committing to a straight dash.
+        if travel > speed*.35:
+          break
+        tx = back + d*max(0, (px-back)*d - forward*travel)
+        ty = max(lo, min(hi, py + sign*lateral*travel))
+        # Closest point on the relative motion segment, including fast smashes.
+        ux, uy = tx-x-rx, ty-y-ry
+        u = max(0, min(1, -(rx*ux+ry*uy)/max(1e-9, ux*ux+uy*uy)))
+        clearance = min(clearance, hypot(rx+u*ux, ry+u*uy))
+        rx, ry = tx-x, ty-y
+        if (x-tx)*d >= margin:
+          break
+      score = clearance - index * .8
+      if intercept:
+        lead = min(speed*.24, hypot(intercept[0]-px, intercept[1]-py))
+        score -= .035*hypot(px-d*forward*lead-intercept[0], py+sign*lateral*lead-intercept[1])
+      if clearance < margin:
+        # If contact is already inevitable, favour separation on the next step.
+        score += .25 * min(margin, hypot(rx, ry))
+      if route:
+        score -= abs(index-route[1]) * .6
+      if best is None or score > best[0]:
+        best = score, sign, index
+      if clearance >= margin:
+        break
+  _, sign, index = best
+  if route:
+    index = max(route[1]-2, min(route[1]+2, index))
+  p.recovery_route = sign, index
+  forward, lateral = HEADINGS[index]
+  length = speed*.24
+  tx = back + d*max(0, (px-back)*d - forward*length)
+  ty = max(lo, min(hi, py + sign*lateral*length))
+  return min(0, (tx-p.x)*d)*d, sign*max(0, (ty-p.y)*sign)
