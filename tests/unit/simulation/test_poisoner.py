@@ -21,7 +21,7 @@ class PoisonerTests(unittest.TestCase):
 
   def test_passive_snapshot_and_global_seconds(self):
     p,q,b=self.p,self.q,self.b
-    self.assertEqual((p.current_atk,p.current_mag,p.max_stamina),(15,16,50))
+    self.assertEqual((p.current_atk,p.current_mag,p.max_stamina),(10,16,50))
     b.elapsed=.4
     poison_attack(b,p,q)
     self.assertEqual(b.poison_pending[2],{t:(4,1) for t in (2,3,4,5)})

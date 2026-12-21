@@ -12,7 +12,7 @@ class MainUPRTests(unittest.TestCase):
         if name not in ("Rainbless", "Grim Reaper"):
           points = stats.atk + stats.defense + stats.mag + stats.max_hp / 5
           points += (stats.max_stamina - 50) / 2 + (stats.upr - 100) / 8
-          self.assertEqual(points, 64)
+          self.assertEqual(points, 59 if name == "Poisoner" else 64)
         team = [c for c in CHARACTER_STATS if c != name][:2] + [name]
         p = Player(1, 200, 350, None, {}, [], None, fixed_team=team)
         self.assertEqual(p.current_speed, 370)

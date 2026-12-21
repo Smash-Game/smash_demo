@@ -29,7 +29,7 @@ BASE_CHARACTER_STATS = {
     "Booom": CharacterStats(atk=21, defense=10, mag=10, max_hp=115, max_stamina=50, speed=370, upr=100),
     "Drinker": CharacterStats(atk=20, defense=9, mag=10, max_hp=125, max_stamina=51, speed=370, upr=96),
     "Shrine Maiden": CharacterStats(atk=14, defense=8, mag=17, max_hp=120, max_stamina=50, speed=370, upr=108),
-    "Poisoner": CharacterStats(atk=20, defense=8, mag=16, max_hp=120, max_stamina=50, speed=370, upr=108),
+    "Poisoner": CharacterStats(atk=15, defense=8, mag=16, max_hp=120, max_stamina=50, speed=370, upr=108),
     "Grim Reaper": CharacterStats(atk=20, defense=10, mag=4, max_hp=130, max_stamina=50, speed=370, upr=100),
 }
 
