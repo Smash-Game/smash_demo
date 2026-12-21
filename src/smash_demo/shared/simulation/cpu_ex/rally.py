@@ -1,8 +1,10 @@
 from math import hypot
 
-from smash_demo.shared.rules.player import BREAK_SPEED_MULTIPLIER, PLAYER_CASTLE_CORE_GAP
+from smash_demo.shared.rules.player import BREAK_SPEED_MULTIPLIER, PLAYER_CASTLE_CORE_GAP, STAMINA_COST_ON_HIT, SMASH_EXTRA_STAMINA_COST
+from smash_demo.shared.rules.skills import POWER_EXTRA_STAMINA_DMG
 from .strategy import path
 from .timing import haste_blocks_smash
+from .corrosion import urgency as corrosion_urgency
 
 
 def fold(y):
@@ -30,6 +32,7 @@ def attack_return(p, e, b, dx, dy):
   normal_speed = max(1,b.normal_speed)
   normals = [(offset,(radius**2-offset**2)**.5) for offset in (0,-6,6,-12,12,-18,18,-24,24)]
   base_x = p.x+dx
+  corrosion = corrosion_urgency(b,p.side)
   prior = getattr(p,"return_goal",None)
   for t, x, y in path(b):
     if (x - p.x) * d < 0:
@@ -66,6 +69,11 @@ def attack_return(p, e, b, dx, dy):
       urgency = 240 * (t + castle) if enemy_broken else 0
       score = (min(58 if broken else 160, clearance) - urgency - abs(offset) * 0.7 - 25 * (not low <= raw <= high)
                - 0.4 * abs(px - p.x - dx) - 60 * t)
+      if corrosion:
+        # Account for the time to get the ball across the zone boundary,
+        # not only the quality of the attack at the far castle.
+        exit_eta = t+max(0,(limit-x)*d)*radius/(front*normal_speed)
+        score -= 200*corrosion*exit_eta
       if prior is not None:
         # Nearly equal lines should not flip between different hit points.
         score -= min(35,.30*hypot(px-prior[0],py-prior[1]))
@@ -100,7 +108,7 @@ def committed_return(p,e,b,dx,dy):
   # a new flight arrives or the defender changes state.
   state = (b.hit_count,b.smash_owner,b.last_touch_pid,e.is_broken,
            p.sp>=50,p.is_broken,p.radius,e.radius,p.speed_timer>0,e.speed_timer>0,
-           b.vx>0)
+           b.vx>0,corrosion_urgency(b,p.side)>.5)
   motion = (b.vx,b.vy,b.curve_rate)
   old_motion = getattr(p,"return_motion",motion)
   sudden = (abs(motion[0]-old_motion[0])>80*b.scale
@@ -140,7 +148,7 @@ def rally(p, e, b, dx, dy):
     if 0 < t < 1.4 and b.last_touch_pid == p.pid:
       target = fold(b.y + t * b.vy)
       gap = abs(target - e.y)
-      left = e.stamina - e.stamina_cost(4 + 5 * (p.power_timer > t))
+      left = e.stamina - e.stamina_cost(STAMINA_COST_ON_HIT + POWER_EXTRA_STAMINA_DMG * (p.power_timer > t))
       can = p.sp >= 50 and (not haste_blocks_smash(p, b))
       if (
         can
@@ -151,7 +159,7 @@ def rally(p, e, b, dx, dy):
       ):
         p.requests.append(3)
       if 3 in p.requests and t > p.choice / 60:
-        left -= e.stamina_cost(9)
+        left -= e.stamina_cost(SMASH_EXTRA_STAMINA_COST)
       if not p.action and left <= 0 and (p.stamina > 24) and (e.sp < 46) and (t > 0.2):
         dx = d * max(dx * d, 465 - 600 - (p.x - 600) * d)
     return (dx, dy)

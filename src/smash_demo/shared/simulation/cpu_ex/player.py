@@ -8,6 +8,7 @@ from ..player_sim import Player
 from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
+from .corrosion import escape_smash
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
 from .pressure import pressure
@@ -295,7 +296,7 @@ class ExPlayer(Player):
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue
-        if i == 3 and not timing.smash_lane(self, e, b):
+        if i == 3 and not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
           continue
         setattr(self, "pressed" + str(i), f)
         old = self.move_input

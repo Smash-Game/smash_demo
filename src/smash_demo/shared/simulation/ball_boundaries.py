@@ -18,7 +18,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
   geom = ball.geometry
   if ball.x - ball.radius <= geom.field_left:
     clear_haste_smash_seals(players)
-    ball.detonate_booom(players)
+    origin = (ball.x, ball.y)
     ball.x = geom.field_left + ball.radius
     ball.vx = abs(ball.vx)
     attacker = next(
@@ -26,6 +26,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         right_player,
     )
     ball._damage_castle(target_player=left_player, attacker=attacker)
+    ball.detonate_booom(players, origin=origin)
     ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()
@@ -34,7 +35,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
     ball.rubbing = {player.pid: 0.0 for player in players}
   elif ball.x + ball.radius >= geom.field_right:
     clear_haste_smash_seals(players)
-    ball.detonate_booom(players)
+    origin = (ball.x, ball.y)
     ball.x = geom.field_right - ball.radius
     ball.vx = -abs(ball.vx)
     attacker = next(
@@ -42,6 +43,7 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         left_player,
     )
     ball._damage_castle(target_player=right_player, attacker=attacker)
+    ball.detonate_booom(players, origin=origin)
     ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()

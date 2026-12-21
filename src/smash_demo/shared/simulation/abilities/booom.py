@@ -67,10 +67,11 @@ def advance_booom_charge(player, dt: float, old_special_cooldown: float) -> None
     player.booom_charge = 0.0
 
 
-def detonate_booom(ball, players) -> None:
+def detonate_booom(ball, players, origin=None) -> None:
   """Apply Booom's stored blast against opponents and nearby castle."""
   if ball.booom_owner is None:
     return
+  x,y = origin if origin is not None else (ball.x,ball.y)
   stacks, side, owner = ball.booom_stacks, ball.booom_side, ball.booom_owner
   ratio = BOOOM_STACK_EFFECT_RATIO[stacks]
   radius = BOOOM_BLAST_RADIUS_PER_STACK * BOOOM_MAX_STACKS * ratio * ball.scale
@@ -79,11 +80,11 @@ def detonate_booom(ball, players) -> None:
   ball.booom_owner = ball.booom_side = None
   ball.booom_stacks = 0
   ball.booom_remote_requested = False
-  ball.booom_blast = [ball.x, ball.y, radius, BOOOM_BLAST_DURATION]
+  ball.booom_blast = [x, y, radius, BOOOM_BLAST_DURATION]
   for player in players:
     if player.side == side:
       continue
-    dx, dy = player.x - ball.x, player.y - ball.y
+    dx, dy = player.x - x, player.y - y
     distance = math.hypot(dx, dy)
     if distance <= radius + player.radius:
       player.consume_stamina(BOOOM_STAMINA_DAMAGE[stacks])
@@ -102,7 +103,7 @@ def detonate_booom(ball, players) -> None:
   castle_x = ball.geometry.field_right if side == 1 else ball.geometry.field_left
   target = next((player for player in players if player.side != side), None)
   attacker = next((player for player in players if player.pid == owner), None)
-  if target is not None and attacker is not None and abs(castle_x - ball.x) <= radius:
+  if target is not None and attacker is not None and abs(castle_x - x) <= radius:
     damage = math.ceil(
         attacker.current_atk * BOOOM_CASTLE_MAX_ATK_MULTIPLIER * ratio
     )
@@ -110,7 +111,7 @@ def detonate_booom(ball, players) -> None:
     actual_damage = min(target.hp, max(0, damage))
     if damage > 0 and target.hp > 0:
       popup_x = castle_x - 80 if side == 1 else castle_x + 80
-      ball.damage_popups.append([popup_x, ball.y, damage, 0.0])
+      ball.damage_popups.append([popup_x, y, damage, 0.0])
     target.hp = max(0, target.hp - damage)
     from smash_demo.shared.simulation.abilities.grim_reaper import heal_from_damage, record_hp_loss
     record_hp_loss(target, actual_damage)

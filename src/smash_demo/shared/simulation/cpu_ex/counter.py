@@ -1,6 +1,8 @@
 """Post-Speed decision. No lookahead into RNG, queued input or future simulation."""
 
 from math import hypot
+from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT, SMASH_EXTRA_STAMINA_COST
+from smash_demo.shared.rules.skills import POWER_EXTRA_STAMINA_DMG
 
 from ..player_stamina import regen_ratio
 from .strategy import path, plan
@@ -37,9 +39,9 @@ def estimate(e, p, b, lag):
     )
     if cost and st <= cost:
       continue
-    hit = 4 + 5 * (p.power_timer > t) + 9 * (b.smash_owner == p.pid)
+    hit = STAMINA_COST_ON_HIT + POWER_EXTRA_STAMINA_DMG * (p.power_timer > t) + SMASH_EXTRA_STAMINA_COST * (b.smash_owner == p.pid)
     if e.giant_timer > t:
-      hit *= 0.75
+      hit *= 0.80
     candidate = (t, st - cost - hit, e.sp + min(hit, st - cost))
     if not cost:
       return candidate

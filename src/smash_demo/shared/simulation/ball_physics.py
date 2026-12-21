@@ -195,6 +195,7 @@ class Ball:
     self.advance_damage_popups(dt)
     players = (p1, p2, *extra_players)
     from smash_demo.shared.simulation.abilities.grim_reaper import advance_grim_effects
+    remote_origin = (self.x,self.y) if self.booom_remote_requested else None
     normal_speed = prepare_ball_tick(self, dt, players)
     advance_grim_effects(self, players, dt)
 
@@ -230,8 +231,14 @@ class Ball:
 
       self.advance_zone_corrosion(step_dt, p1, p2)
 
-  def detonate_booom(self, players):
-    detonate_booom(self, players)
+    # A same-tick physical return/castle contact takes priority over a
+    # queued remote explosion. Keep the button-press origin for a free shot.
+    if self.booom_remote_requested:
+      self.booom_remote_requested = False
+      self.detonate_booom(players, origin=remote_origin)
+
+  def detonate_booom(self, players, origin=None):
+    detonate_booom(self, players, origin=origin)
 
   def _damage_castle(self, target_player, attacker):
     apply_castle_damage(self, target_player, attacker)

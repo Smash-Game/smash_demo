@@ -3,15 +3,16 @@
 from math import hypot
 from types import SimpleNamespace
 
-from smash_demo.shared.rules.player import MAX_SP, PLAYER_BASE_SPEED
+from smash_demo.shared.rules.player import MAX_SP, PLAYER_BASE_SPEED, STAMINA_COST_ON_HIT, SMASH_EXTRA_STAMINA_COST
 from ..abilities.haste import haste_blocks_smash
 from smash_demo.shared.rules.skills import (
   DASH_DISTANCE,
   DASH_DURATION,
-  DASH_SPEED_GROWTH_RATIO,
+  DASH_SPEED_GROWTH_RATIO, POWER_EXTRA_STAMINA_DMG,
 )
 from smash_demo.shared.simulation.ball_motion import apply_ball_spin
 from .perception import BallView
+from .corrosion import urgency
 
 PROFILES = {
   "Power": 410,
@@ -93,7 +94,7 @@ def plan(p, e, b, delay):
   px, bx = (x(p.x), x(b.x))
   main = p.slots[2]
   st = p.stamina
-  reserve = 4 + 5 * (e.power_timer > 0) + 9 * (b.is_smashed and b.smash_owner != p.pid)
+  reserve = STAMINA_COST_ON_HIT + POWER_EXTRA_STAMINA_DMG * (e.power_timer > 0) + SMASH_EXTRA_STAMINA_COST * (b.is_smashed and b.smash_owner != p.pid)
   threat = e.sp >= 50 and (not e.is_broken)
   margin = st - e.stamina
   if st < reserve + 12 or margin < -14 or (threat and st < 31):
@@ -115,6 +116,13 @@ def plan(p, e, b, delay):
   if threat:
     stand = max(130, stand - 75)
   incoming = b.vx * d < 0
+  corrosion = urgency(b,p.side)
+  if incoming and corrosion and st >= p.stamina_cost(reserve):
+    # Meet the ball earlier, even for normally defensive mains.
+    stand = max(stand,410+50*corrosion)
+  elif not incoming and urgency(b,e.side) and not threat and st >= reserve+15:
+    # Sustain pressure on the corroding enemy without sacrificing ST reserve.
+    stand = max(stand,410)
   hypot(bx - px, b.y - p.y)
   if incoming and bx > px - 35:
     p.confirm += 1
@@ -166,7 +174,7 @@ def plan(p, e, b, delay):
             tx, ty = (xx, y)
             break
         if (
-          p.allow_spin and not e.is_broken
+          p.allow_spin and not corrosion and not e.is_broken
           and ((boost and p.speed_timer > 0) or spin_ready(p, b))
           and (not p.action)
           and (st > price + reserve + getattr(p, "spin_buffer", 13))

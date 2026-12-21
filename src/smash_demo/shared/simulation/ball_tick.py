@@ -16,9 +16,6 @@ def prepare_ball_tick(ball, dt, players) -> float:
   """Advance start-of-tick Ball events and update derived Player growth values."""
   ball.elapsed += dt
   advance_blast_lifetime(ball, dt)
-  if ball.booom_remote_requested:
-    ball.booom_remote_requested = False
-    ball.detonate_booom(players)
   for side in ball.booom_basic_events:
     for player in players:
       if player.side != side:

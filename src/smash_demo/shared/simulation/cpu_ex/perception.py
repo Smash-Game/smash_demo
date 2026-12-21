@@ -90,6 +90,7 @@ class Perception:
         smash_owner=self.owner if visible else None, game_level=ball.game_level,
         progress=ball.progress, booom_owner=ball.booom_owner, booom_stacks=ball.booom_stacks,
         haste_boost=ball.haste_boost, haste_distance=ball.haste_distance,
+        zone_hold_time=tuple(ball.zone_hold_time),
     )
 
   def movement_delay(self, frame, dy):

@@ -1,4 +1,5 @@
 from .rally import fold
+from .corrosion import urgency as corrosion_urgency, escape_smash
 
 
 def setup(p):
@@ -26,7 +27,8 @@ def observe(p, e, b):
 def decide(p, e, b, dx, dy):
   f = p.frame
   d = 1 if p.side == 1 else -1
-  if p.is_broken or p.action or b.is_smashed or p.dash_timer:
+  if (p.is_broken or p.action or b.is_smashed or p.dash_timer
+      or corrosion_urgency(b,p.side) or escape_smash(p,b,p.choice/60)):
     p.trick = None
     return (dx, dy)
   if d * b.vx > 0:

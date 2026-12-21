@@ -5,6 +5,7 @@ from math import ceil, hypot
 from smash_demo.shared.rules.ball import BALL_BASE_DAMAGE
 from copy import copy
 from .strategy import path
+from .corrosion import escape_smash
 from .rain_guard import plan, threats, two_cast_window
 from .finish import DAMAGE_SUBS, blast_radius, damage_score
 from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT, SMASH_EXTRA_STAMINA_COST
@@ -267,7 +268,7 @@ def decide(p, e, b):
   defend = risk < 0.65 or (ux < 0 and near < 185)
   loss = p.max_hp - p.hp
   st = p.stamina
-  due = 4 + 9 * (b.is_smashed and b.smash_owner != p.pid) + 5 * (e.power_timer > 0)
+  due = STAMINA_COST_ON_HIT + SMASH_EXTRA_STAMINA_COST * (b.is_smashed and b.smash_owner != p.pid) + POWER_EXTRA_STAMINA_DMG * (e.power_timer > 0)
   main = p.slots[2]
   press = p.requests.append
   if main == "Booom" and bomb_window(p, e, b, p.choice / 60):
@@ -307,6 +308,7 @@ def decide(p, e, b):
       or eta < 0.08
       or (attack and (e.is_broken or e.stamina <= 18 or p.sp >= 90))
       or p.grim_smashes_remaining > 0
+      or escape_smash(p,b,p.choice/60)
     )
   )
   if max(p.slot_cooldowns[:2]) > 0:

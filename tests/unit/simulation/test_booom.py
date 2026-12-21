@@ -235,5 +235,79 @@ class BooomTests(unittest.TestCase):
     self.assertEqual(p.skill_cooldown, 0)
 
 
+  def test_automatic_blast_observes_reflection_and_recorded_hit(self):
+    from unittest.mock import patch
+    for core in (False,True):
+      with self.subTest(core=core):
+        self.setUp()
+        b,p,e = self.ball,self.attacker,self.target
+        e.stamina = 6
+        b.x,b.y = e.x-(40 if core else 54),e.y
+        b.vx,b.vy = 290,0
+        b.booom_owner,b.booom_side,b.booom_stacks = 1,1,1
+        original = b.detonate_booom
+        def check(players,origin=None):
+          self.assertLess(b.vx,0)
+          self.assertEqual(b.last_touch_pid,e.pid)
+          self.assertEqual(b.hit_count,1)
+          self.assertGreater(e.sp,0)
+          return original(players,origin=origin)
+        with patch.object(b,"detonate_booom",side_effect=check) as blast:
+          b.update(.001,p,e)
+          self.assertEqual(blast.call_count,1)
+        self.assertTrue(e.is_broken)
+
+  def test_same_tick_remote_cannot_break_receiver_before_aura_return(self):
+    b,p,e = self.ball,self.attacker,self.target
+    e.stamina = 6
+    b.x,b.y = e.x-e.radius-b.radius-1,e.y
+    b.vx,b.vy = 290,0
+    p.use_skill(2,b)
+    p.slot_cooldowns[2] = game.FIXED_COOLDOWNS[2]-game.BOOOM_REMOTE_DELAY
+    p.use_skill(2,b)
+    self.assertTrue(b.booom_remote_requested)
+    b.update(1/60,p,e)
+    self.assertEqual(b.last_touch_pid,e.pid)
+    self.assertLess(b.vx,0)
+    self.assertGreater(e.sp,0)
+    self.assertTrue(e.is_broken)
+    self.assertFalse(b.booom_remote_requested)
+    self.assertIsNone(b.booom_owner)
+
+  def test_outward_core_overlap_is_not_a_reflection(self):
+    b,p,e = self.ball,self.attacker,self.target
+    b.x,b.y = e.x-40,e.y
+    b.vx,b.vy = -290,0
+    b.booom_owner,b.booom_side,b.booom_stacks = 1,1,1
+    b.update(.001,p,e)
+    self.assertEqual(b.booom_owner,1)
+    self.assertIsNone(b.booom_blast)
+
+  def test_castle_contact_reflects_and_damages_before_explosion(self):
+    from unittest.mock import patch
+    b,p,e = self.ball,self.attacker,self.target
+    b.x,b.y = game.FIELD_RIGHT-b.radius-1,350
+    b.vx,b.vy = 290,0
+    b.booom_owner,b.booom_side,b.booom_stacks = 1,1,1
+    original = b.detonate_booom
+    def check(players,origin=None):
+      self.assertLess(b.vx,0)
+      self.assertLess(e.hp,e.max_hp)
+      return original(players,origin=origin)
+    with patch.object(b,"detonate_booom",side_effect=check) as blast:
+      b.update(.01,p,e)
+      self.assertEqual(blast.call_count,1)
+
+  def test_free_remote_keeps_original_blast_location(self):
+    b,p,e = self.ball,self.attacker,self.target
+    b.x,b.y,b.vx,b.vy = 600,350,290,0
+    p.use_skill(2,b)
+    p.slot_cooldowns[2] = game.FIXED_COOLDOWNS[2]-game.BOOOM_REMOTE_DELAY
+    p.use_skill(2,b)
+    b.update(1/60,p,e)
+    self.assertGreater(b.x,600)
+    self.assertEqual(b.booom_blast[:2],[600,350])
+
+
 if __name__ == "__main__":
   unittest.main()

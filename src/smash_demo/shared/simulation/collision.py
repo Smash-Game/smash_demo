@@ -122,12 +122,14 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     extra_cost += SMASH_EXTRA_STAMINA_COST
   hit = not ball.aura_locked[player.pid] and player.on_ball_hit(extra_cost)
   inward = (ball.vx - player.vx) * nx + (ball.vy - player.vy) * ny
-  if (
+  # Remember the contact point, but resolve the return before the blast can
+  # break the receiver. An outward core overlap is not a new reflection.
+  detonate = (
       ball.booom_owner is not None
       and (player.side != ball.booom_side or player.pid == ball.booom_owner)
-      and (hit or (core_contact and inward < 0))
-  ):
-    ball.detonate_booom(players)
+      and ((hit and not core_contact) or (core_contact and inward < 0))
+  )
+  origin = (ball.x, ball.y)
   if not hit and core_contact and inward < 0 and ball.rub_speed.owner != player.pid:
     ball.rub_speed.cancel()
   if hit:
@@ -161,4 +163,5 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
       ball.vy += ny * ball.flight_speed * GIANT_OUTWARD_IMPULSE
     ball.x = px + nx * (core_dist + 0.01)
     ball.y = py + ny * (core_dist + 0.01)
-
+  if detonate:
+    ball.detonate_booom(players, origin=origin)
