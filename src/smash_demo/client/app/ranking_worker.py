@@ -7,7 +7,7 @@ import sys
 import time
 
 from .ranking_engine import (SCHEMA, TEAMS, TOTALS, export_csv, final_plan,
-                             fingerprint, qualifier_plan, read_json, selected_teams,
+                             fingerprint, qualifier_plan, read_json, selected_teams, repeat_plan, REPEAT_OPTIONS,
                              simulate, summarize, write_json)
 
 
@@ -41,7 +41,10 @@ def run(folder: Path, *, workers=None, runner=simulate):
   start=time.monotonic()
   elapsed=float(previous.get("elapsed",0))
   rows=load_journal(folder/"matches.jsonl")
-  total=TOTALS[meta["mode"]]
+  repeats=meta.get("repeats",1)
+  if repeats not in REPEAT_OPTIONS:
+    raise ValueError("Invalid calculation multiplier")
+  total=TOTALS[meta["mode"]]*repeats
   stop=folder/"stop"
   workers=workers or max(1,min(12,(os.cpu_count() or 2)-1))
   def status(state,phase="",error=""):
@@ -78,12 +81,13 @@ def run(folder: Path, *, workers=None, runner=simulate):
   try:
     with ProcessPoolExecutor(max_workers=workers) as pool, (folder/"matches.jsonl").open("a",encoding="utf-8",buffering=1) as out:
       if meta["mode"]=="precise":
-        q,used,rng=qualifier_plan()
+        base_q,used,rng=qualifier_plan()
+        q=repeat_plan(base_q,repeats)
         write_json(folder/"fixtures.json",q)
         if not play(q,pool,out):
           status("paused","qualifier")
           return
-        f=final_plan(selected_teams([r for r in rows.values() if r["phase"]=="qualifier"]),used,rng)
+        f=repeat_plan(final_plan(selected_teams([r for r in rows.values() if r["phase"]=="qualifier"],repeats),used,rng),repeats)
         jobs=q+f
         write_json(folder/"fixtures.json",jobs)
       else:

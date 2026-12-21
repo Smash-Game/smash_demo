@@ -39,6 +39,7 @@ FINAL_COUNT = TOTALS["precise"]-QUALIFIER_COUNT
 QUICK_COUNT = TOTALS["quick"]
 FINALIST_COUNT = len(MAINS)*FINALISTS_PER_MAIN
 QUICK_GAMES = QUICK_ROUNDS*2
+REPEAT_OPTIONS = (1,2,3,5,10)
 
 
 def fingerprint() -> str:
@@ -62,6 +63,22 @@ def _jobs(pairs, phase):
   return [{"id": f"{phase}:{i}", "phase":phase, "left":a, "right":b,
            "seed":SEED+10000*(1 if phase=="qualifier" else 2)+i}
           for i,(a,b) in enumerate(pairs)]
+
+
+def repeat_plan(jobs: list[dict], repeats: int) -> list[dict]:
+  """Keep the original fixtures, adding independent seeded trials of each."""
+  if repeats not in REPEAT_OPTIONS:
+    raise ValueError("Invalid calculation multiplier")
+  if repeats==1:
+    return jobs
+  count=len(jobs)
+  result=list(jobs)
+  for repeat in range(1,repeats):
+    for job in jobs:
+      phase,index=job["id"].split(":")
+      result.append({**job,"id":f"{phase}:{int(index)+repeat*count}",
+                     "seed":job["seed"]+repeat*1_000_000,"repeat":repeat})
+  return result
 
 
 def qualifier_plan() -> tuple[list[dict], set, random.Random]:
@@ -125,9 +142,9 @@ def _values(v):
           "hp_diff":v[3]/n if n else 0,"seconds":v[4]/n if n else 0}
 
 
-def selected_teams(rows) -> dict:
+def selected_teams(rows,repeats=1) -> dict:
   s=aggregate(rows)
-  if len(s)!=len(TEAMS) or any(sum(v[:3])!=8 for v in s.values()):
+  if len(s)!=len(TEAMS) or any(sum(v[:3])!=8*repeats for v in s.values()):
     raise ValueError("Qualifier is incomplete")
   return {m:sorted(ids,key=lambda i:(-_score(s[i]),-s[i][3],i))[:FINALISTS_PER_MAIN]
           for m,ids in GROUPS.items()}
@@ -152,19 +169,21 @@ def final_plan(selected, used, rng) -> list[dict]:
   return _jobs(pairs,"final")
 
 
-def quick_plan(precise_jobs: list[dict]) -> list[dict]:
+def quick_plan(precise_jobs: list[dict],repeats=1) -> list[dict]:
   """Use the saved finals' actual opponents and seeds, 3 home + 3 away."""
+  if repeats not in REPEAT_OPTIONS:
+    raise ValueError("Invalid calculation multiplier")
   index={m:i for i,m in enumerate(MAINS)}
   jobs=[]
   for job in precise_jobs:
-    if job["phase"]!="final":
+    if job["phase"]!="final" or job.get("repeat",0)>=repeats:
       continue
     a,b=(index[TEAMS[job[k]][0]] for k in ("left","right"))
     if (b-a)%len(MAINS) in range(1,QUICK_ROUNDS+1):
       jobs.append(dict(job))
   left=Counter(j["left"] for j in jobs)
   right=Counter(j["right"] for j in jobs)
-  if len(jobs)!=QUICK_COUNT or len(left)!=FINALIST_COUNT or left!=right or set(left.values())!={QUICK_ROUNDS}:
+  if len(jobs)!=QUICK_COUNT*repeats or len(left)!=FINALIST_COUNT or left!=right or set(left.values())!={QUICK_ROUNDS*repeats}:
     raise ValueError("Saved precise fixtures are missing or incompatible")
   return jobs
 

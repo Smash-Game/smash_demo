@@ -1,5 +1,5 @@
 """Local ranking dashboard; no simulation or file IO in the renderer."""
-from smash_demo.client.app.ranking import PAGE_SIZE, MATRIX_PAGE
+from smash_demo.client.app.ranking import PAGE_SIZE, MATRIX_PAGE, CHARACTER_PAGE
 from smash_demo.client.app.ranking_engine import TEAMS, MAINS, TOTALS, FINALISTS_PER_MAIN, QUICK_GAMES
 from smash_demo.client.app.ranking_metrics import CAUSES, BINS
 from smash_demo.client.presentation.theme import SKILL_COLORS
@@ -64,20 +64,32 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
     eta=elapsed*(total-done)/done if done and session.busy else None
     suffix=f"   /   ETA ~{int(eta)}s" if eta is not None else ""
     text(f"{status}    {done:,} / {total:,}    {int(elapsed)}s{suffix}",32,105,
-         RED if state=="error" else CYAN,m,width=945)
+         RED if state=="error" else CYAN,m,width=705)
     rect((32,127,1136,7),(30,43,60),radius=3)
     if total:
       rect((32,127,round(1136*min(1,done/total)),7),CYAN,radius=3)
   else:
-    text(tr(f"精密: {TOTALS['precise']:,}試合  /  速報: {TOTALS['quick']:,}試合（精密の選抜・対戦カードを使用）",
-            f"Precise: {TOTALS['precise']:,} matches / Quick: {TOTALS['quick']:,} from saved precise fixtures"),32,110,MUTED,s,width=950)
-  text(tr("⚠ 計算にはしばらく時間を要するおそれがあります（PC性能・編成数による）",
-          "Calculation may take several minutes depending on PC performance and roster size."),32,145,GOLD,s,width=1136)
+    text(tr(f"精密: {TOTALS['precise']*session.repeats:,}試合  /  速報: {TOTALS['quick']*session.quick_repeats:,}試合（精密の選抜・対戦カードを使用）",
+            f"Precise: {TOTALS['precise']*session.repeats:,} / Quick: {TOTALS['quick']*session.quick_repeats:,} matches"),32,110,MUTED,s,width=716)
+  warning=tr("⚠ 計算にはしばらく時間を要するおそれがあります（PC性能・編成数・計測量による）",
+             "Calculation time depends on PC, roster and sample size.")
+  if session.precise and session.quick_repeats<session.repeats:
+    warning+=tr(f"  /  速報上限 ×{session.precise_repeats}",f"  /  quick limited to ×{session.precise_repeats}")
+  text(warning,32,145,GOLD,s,width=1136)
   data=session.summary
   meta=data["meta"] if data else {}
   labels={
-    "precise":tr("精密計測  ▶","PRECISE  ▶"),
-    "quick":tr("速報計測  ▶","QUICK  ▶"),
+    "precise":tr(f"精密 ×{session.repeats}  {TOTALS['precise']*session.repeats:,}戦",f"Precise ×{session.repeats}  {TOTALS['precise']*session.repeats:,}"),
+    "quick":tr(f"速報 ×{session.quick_repeats}  {TOTALS['quick']*session.quick_repeats:,}戦",f"Quick ×{session.quick_repeats}  {TOTALS['quick']*session.quick_repeats:,}"),
+    "repeat":tr(f"計測量 ×{session.repeats}  (切替)",f"Sample size ×{session.repeats} (cycle)"),
+    "search":tr("キャラ検索  Ctrl+F","Find character  Ctrl+F"),
+    "character_back":tr("キャラ一覧","Characters"),
+    "character_role":tr("メイン (切替)" if session.character_role=="main" else "サブ (切替)",session.character_role.upper()+" (switch)"),
+    "character_view:opponents":tr("相性","Matchups"),
+    "character_view:builds":tr("編成","Builds"),
+    "character_view:allies":tr("相棒","Partners"),
+    "character_view:stats":tr("戦績詳細","Stats"),
+    "enemy_role":tr("相手メイン (切替)" if session.enemy_role=="main" else "相手サブ (切替)","Enemy "+session.enemy_role+" (switch)"),
     "pause":tr("中断" if session.busy else "再開","Pause" if session.busy else "Resume"),
     "view_precise":tr("精密結果","Precise data"),"view_quick":tr("速報結果","Quick data"),
     "tab_finals":tr("総合ランキング","Final ranking"),
@@ -114,13 +126,14 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
     if action not in labels:
       continue
     selected=(action=="tab_"+session.tab or
+              action=="character_view:"+session.character_view and session.character is not None or
               action=="view_precise" and meta.get("mode")=="precise" or
               action=="view_quick" and meta.get("mode")=="quick")
     button(box,labels[action],enabled,selected,i==session.focus,
            GOLD if action=="precise" else CYAN)
   if data:
     mode=tr("精密","PRECISE") if meta["mode"]=="precise" else tr("速報","QUICK")
-    text(f"{mode}   {meta['date'][:16].replace('T',' ')}",356,171,TEXT,m,width=430)
+    text(f"{mode} ×{meta.get('repeats',1)}   {meta['date'][:16].replace('T',' ')}",356,171,TEXT,m,width=388)
     fp=meta.get("fingerprint","")
     stale=fp!=session.code
     stamp=tr("ルール更新前の結果","Older game rules") if stale else tr("現在のルール","Current rules")
@@ -165,7 +178,7 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
       if focused:
         pg.draw.rect(screen,CYAN,(32,y-12,1136,24),1,border_radius=3)
       text(row["date"][:19].replace("T"," "),45,y)
-      text(row["mode"].upper(),270,y,CYAN if row["mode"]=="quick" else GOLD)
+      text(row["mode"].upper()+f" ×{row.get('repeats',1)}",270,y,CYAN if row["mode"]=="quick" else GOLD)
       text(f"{row['done']}/{row['total']}",427,y)
       text(status_names.get(row["state"],row["state"]),600,y,GREEN if row["complete"] else MUTED,width=205)
       text(f"{row['elapsed']:.0f}s",820,y)
@@ -217,10 +230,12 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
                GREEN if change is not None and change>=0 else RED if change is not None else MUTED,width=90)
         else:
           text(row["games"],1070,y,MUTED)
+  elif tab=="roles" and session.character:
+    draw_character(session,data,controls,text,rect,line,headers,rate_bar,tr,s,m,pg,screen)
   elif tab=="roles":
     key="qualifier_roles" if session.role_phase=="qualifier" else "roles"
-    text(tr("重複キャラ同士の対戦は除外 / 勝率順","Shared characters excluded / sorted by win rate"),
-         32,285,MUTED,s,width=850)
+    text(tr("キャラをクリックして詳細へ / 重複除外・勝率順","Click a character for details / mirrors excluded"),
+         310,283,MUTED,s,width=620)
     for n,role in enumerate(("main","sub")):
       x=32+n*574
       rect((x,315,560,310),PANEL,EDGE)
@@ -230,6 +245,9 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
       text(tr("HP差","HP"),x+485,334,MUTED)
       for i,row in enumerate(data[key][role][session.page*MATRIX_PAGE:(session.page+1)*MATRIX_PAGE],session.page*MATRIX_PAGE):
         y=363+(i%MATRIX_PAGE)*28
+        action=f"character:{role}:{row['character']}"
+        if any(j==session.focus and a==action for j,(a,_,_) in enumerate(controls)):
+          pg.draw.rect(screen,CYAN,(x+4,y-13,552,26),1,border_radius=4)
         text(f"{i+1:02}",x+15,y,GOLD if i==0 else MUTED)
         skill(row["character"],x+53,y,175)
         text(f"{row['wins']}-{row['losses']}-{row['draws']}",x+241,y,width=93)
@@ -311,10 +329,26 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
   else:
     text(tr("矢印: ボタン選択・ページ移動   Enter: 決定   Esc: 戻る",
             "Arrows: select / page   Enter: confirm   Esc: back"),32,641,MUTED)
-  text(str(session.root),32,681,MUTED,s,width=755)
+  text(str(session.root),32,681,MUTED,s,width=495)
   text(f"{session.page+1} / {session.pages}",802,681,TEXT,s,align="right")
 
-  if session.filter_open:
+  if session.filter_open=="search":
+    rect((92,118,1016,490),(17,27,42),CYAN,12)
+    text(tr("キャラ名検索（英語）","Find character (English)"),124,156,CYAN,m)
+    rect((124,192,952,52),BG,CYAN,8)
+    text(session.search_query+"|" if session.search_query else tr("例: Speed, Rain, Grim ...","e.g. Speed, Rain, Grim ..."),143,218,TEXT if session.search_query else MUTED,m,width=915)
+    matches=session.search_matches()
+    text(tr(f"{len(matches)}件  /  Enter: 開く",f"{len(matches)} results  /  Enter: open"),124,256,MUTED,s)
+    if not matches:
+      text(tr("一致するキャラがありません","No matching characters"),600,377,MUTED,m,align="center")
+    for i,(action,box,enabled) in enumerate(controls):
+      if action.startswith("search_result:"):
+        button(box,action.split(":",1)[1],True,False,i==session.focus)
+      elif action=="filter_cancel":
+        button(box,tr("閉じる","Close"),True,False,i==session.focus)
+      elif action in ("filter_prev","filter_next"):
+        button(box,"◀" if action=="filter_prev" else "▶",enabled,False,i==session.focus)
+  elif session.filter_open:
     rect((92,118,1016,490),(17,27,42),CYAN,12)
     text(tr("条件を選択","Choose filter"),124,156,CYAN,m)
     names={"__all__":tr("すべて","All"),**sort_names,**view_names}
@@ -326,6 +360,93 @@ def draw_ranking(pg,screen,geom,app,assets,_controllers):
         button(box,tr("閉じる","Close"),enabled,False,i==session.focus)
       elif action in ("filter_prev","filter_next"):
         button(box,"◀" if action=="filter_prev" else "▶",enabled,False,i==session.focus)
+
+
+def draw_character(session,data,controls,text,rect,line,headers,rate_bar,tr,s,m,pg,screen):
+  profile=session.profile()
+  name=session.character
+  overview=profile.get("overview") or {}
+  role=session.character_role
+  details=next((r for r in session.analysis_data().get(role,[]) if r["id"]==name),{})
+  def fmt(v,suffix="",dec=1):
+    return "—" if v is None else f"{v:.{dec}f}{suffix}"
+  text(name,157,281,SKILL_COLORS.get(name,CYAN),m,width=282)
+  cards=[
+    (tr("役割別順位","Role rank"),str(overview.get("rank","—"))),
+    (tr("勝率","Win rate"),fmt(overview.get("rate"),"%")),
+    (tr("試合数","Matches"),str(overview.get("games","—"))),
+    (tr("勝-敗-分","W-L-D"),f"{overview['wins']}-{overview['losses']}-{overview['draws']}" if overview else "—"),
+    (tr("平均勝利","Mean win"),fmt(details.get("wins",{}).get("mean"),"s")),
+    (tr("残HP差","HP difference"),fmt(100*overview["hp_diff"],"%") if overview else "—"),
+  ]
+  for i,(label,value) in enumerate(cards):
+    x=32+i*189
+    rect((x,314,181,64),PANEL,EDGE)
+    text(label,x+10,331,MUTED,s,width=161)
+    text(value,x+10,357,CYAN,m,width=161)
+  view=session.character_view
+  if view=="stats":
+    text(tr("キャラ採用試合の詳細集計 / 同じ役割のミラーを除外","Detailed role metrics / same-role mirrors excluded"),32,402,MUTED)
+    win=details.get("wins",{})
+    keys=[
+      (tr("最速勝利","Fastest win"),fmt(win.get("min"),"s")),
+      (tr("勝利中央値","Median win"),fmt(win.get("median"),"s")),
+      (tr("最遅勝利","Slowest win"),fmt(win.get("max"),"s")),
+      (tr("平均敗北","Mean loss"),fmt(details.get("losses",{}).get("mean"),"s")),
+      (tr("自Break率","Own Break rate"),fmt(details.get("self_break_rate"),"%")),
+      (tr("敵Break率","Enemy Break rate"),fmt(details.get("opp_break_rate"),"%")),
+      (tr("返球→敵城到達率","Return conversion"),fmt(details.get("self_conversion"),"%")),
+      (tr("自Break回数/戦","Own Breaks/game"),fmt(details.get("self_breaks"))),
+      (tr("城ダメージ/戦","Castle damage/game"),fmt(details.get("self_castle_hp"))),
+      (tr("被城ダメージ/戦","Castle HP lost/game"),fmt(details.get("opp_castle_hp"))),
+      (tr("爆発ダメージ/戦","Blast damage/game"),fmt(details.get("self_blast_hp"))),
+      (tr("回復量/戦","Healing/game"),fmt(details.get("self_healed"))),
+    ]
+    for i,(label,value) in enumerate(keys):
+      x=32+(i%4)*284
+      y=420+(i//4)*65
+      rect((x,y,276,58),PANEL,EDGE)
+      text(label,x+12,y+17,MUTED,s,width=252)
+      text(value,x+12,y+39,TEXT,m,width=252)
+    return
+  rows=session.character_rows()
+  title={
+    "opponents":tr("有利・不利相性  /  実測勝率とサンプル数","Opponent matchups / observed win rate and sample size"),
+    "builds":tr("採用編成の勝率順  /  クリックで編成詳細","Best measured builds / click to inspect"),
+    "allies":tr("相棒キャラ  /  同時採用した試合の勝率","Partner characters / win rate when used together")
+  }[view]
+  text(title,32,400,CYAN,s,width=880)
+  first=tr("編成（メイン / サブ1 / サブ2）","Build (main / sub 1 / sub 2)") if view=="builds" else tr("相手キャラ","Opponent") if view=="opponents" else tr("相棒キャラ / 役割","Partner / role")
+  headers([(first,44),("W-L-D",423),(tr("試合数","Games"),563),(tr("勝率","Win rate"),652),
+           (tr("残HP差","HP diff"),924),(tr("平均秒","Mean sec"),1060)],y=421)
+  for i,r in enumerate(rows[session.page*CHARACTER_PAGE:(session.page+1)*CHARACTER_PAGE]):
+    y=446+i*22
+    rect((32,y-10,1136,21),(25,36,53) if i%2==0 else (19,28,41),radius=3)
+    if view=="builds":
+      label=" / ".join(data["teams"][r["team"]])
+      action="character_team:"+str(r["team"])
+      color=TEXT
+    else:
+      label=r["name"]+(("  ·  "+r["role"].upper()) if view=="allies" else "")
+      action=f"character:{r['role'] if view=='allies' else session.enemy_role}:{r['name']}"
+      color=SKILL_COLORS.get(r["name"],TEXT)
+    if any(j==session.focus and a==action for j,(a,_,_) in enumerate(controls)):
+      pg.draw.rect(screen,CYAN,(32,y-10,1136,21),1,border_radius=3)
+    text(label,44,y,color,s,width=365)
+    text(f"{r['wins']}-{r['losses']}-{r['draws']}",423,y,width=128)
+    text(r["games"],563,y,MUTED)
+    text(fmt(r["rate"],"%"),652,y,GREEN if r["rate"]>50 else RED if r["rate"]<50 else TEXT)
+    rate_bar(r["rate"],725,y,173)
+    text(fmt(100*r["hp_diff"],"%"),924,y,GREEN if r["hp_diff"]>=0 else RED)
+    text(fmt(r["seconds"],"s"),1060,y)
+  if not rows:
+    text(tr("この条件の試合データなし","No matches for this selection"),600,521,MUTED,m,align="center")
+  # Rows are sorted by observed win rate, not an inference of causal power.
+  if view=="opponents":
+    text(tr("緑: 勝率50%超 / 赤: 50%未満。未対戦は省略。小標本・編成差に注意。",
+            "Green >50%, red <50%. Untested opponents omitted; small samples/build differences matter."),32,626,MUTED,s,width=1136)
+  elif view=="allies":
+    text(tr("同時採用の観測結果。相棒単独の効果ではありません。","Observed co-use results, not an isolated partner effect."),32,626,MUTED,s,width=1136)
 
 
 def draw_analytics(session,data,controls,text,rect,line,headers,table_row,rate_bar,tr,s,m,teams,pg,screen):

@@ -240,6 +240,7 @@ tests/
 - `client/app/ranking.py`: ローカル計測の画面状態、子プロセス管理、履歴。
 - `client/app/ranking_engine.py`: 対戦カード選抜、共有シミュレーション呼び出し、集計・CSV出力。
 - `client/app/ranking_metrics.py`: 共有物理処理の読み取り専用観測、詳細分析、試合別・イベント別CSV。
+- `client/app/ranking_character.py`: 履歴データからキャラ別相性・編成・同時採用を集計。
 - `client/app/ranking_worker.py`: 並列計測、チェックポイント、完了結果の永続化。
 - `client/presentation/ui/ranking.py`: ランキング、役割別分析、相性表、詳細分析、絞り込み・並べ替え、試合・計測履歴の描画。
 - `.local/rankings/`: Git管理外のローカル計測データ。サーバーには送信しない。

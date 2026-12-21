@@ -7,9 +7,10 @@ import sys
 import time
 import uuid
 
-from .ranking_engine import (SCHEMA, TEAMS, TOTALS, FINALIST_COUNT, QUICK_GAMES, aggregate, fingerprint, quick_plan,
+from .ranking_engine import (SCHEMA, TEAMS, TOTALS, FINALIST_COUNT, QUICK_GAMES, REPEAT_OPTIONS, aggregate, fingerprint, quick_plan,
                              read_json, write_json)
 from .ranking_metrics import analytics
+from .ranking_character import character_profile
 
 DEFAULT_ROOT=Path(__file__).resolve().parents[4]/".local"/"rankings"
 TABS=("finals","qualifiers","roles","matchup","analytics","matches","history")
@@ -17,6 +18,9 @@ ANALYSIS_VIEWS=("time","break","scoring","conceding","damage","skills")
 SORT_KEYS=("rank","win_rate","fast_win","mean_win","self_break","opp_break","conversion","hp")
 MATRIX_PAGE=9
 PAGE_SIZE=12
+CHARACTER_PAGE=8
+SEARCH_PAGE=20
+CHARACTER_VIEWS=("opponents","builds","allies","stats")
 
 
 class RankingSession:
@@ -29,6 +33,8 @@ class RankingSession:
     self.summary=None
     self.selected=None
     self.precise=None
+    self.precise_repeats=1
+    self.repeats=1
     self.quick=None
     self.pending=None
     self.error=""
@@ -42,6 +48,14 @@ class RankingSession:
     self.sort_reverse=False
     self.analysis_view="time"
     self.analysis_scope="team"
+    self.character=None
+    self.character_role="main"
+    self.character_view="opponents"
+    self.enemy_role="main"
+    self.character_return=False
+    self.search_query=""
+    self._character_key=None
+    self._character_profile={}
     self.detail_team=None
     self.detail_mode="matches"
     self.match_team=None
@@ -56,6 +70,7 @@ class RankingSession:
     """Read all run headers, but load a full summary only when selected."""
     self.history=[]
     self.precise=self.quick=self.pending=None
+    self.precise_repeats=1
     try:
       self.root.mkdir(parents=True,exist_ok=True)
       for folder in sorted(self.root.iterdir(),reverse=True):
@@ -70,13 +85,14 @@ class RankingSession:
           self.history.append({"id":folder.name,"mode":meta["mode"],
             "date":meta["date"],"state":status["state"],"done":status["done"],
             "total":status["total"],"elapsed":status.get("elapsed",0),
-            "baseline":meta.get("baseline"),"complete":complete})
+            "baseline":meta.get("baseline"),"repeats":meta.get("repeats",1),"complete":complete})
           if complete and meta["mode"]=="precise" and self.precise is None:
             # Do not enable quick on obsolete rosters or corrupt fixtures.
             if meta["teams"]==[list(t) for t in TEAMS]:
               try:
-                quick_plan(read_json(folder/"fixtures.json"))
+                quick_plan(read_json(folder/"fixtures.json"),meta.get("repeats",1))
                 self.precise=folder.name
+                self.precise_repeats=meta.get("repeats",1)
               except (OSError,ValueError,KeyError,TypeError,IndexError):
                 pass
           if complete and meta["mode"]=="quick" and self.quick is None:
@@ -118,6 +134,9 @@ class RankingSession:
       self.selected=run_id
       self._cache_key=None
       self.detail_team=self.match_team=self.detail_match=None
+      self.character=None
+      self.character_return=False
+      self._character_key=None
       self.main_filter=self.sub_filter=None
       self.filter_open=None
       self.page=0
@@ -128,6 +147,10 @@ class RankingSession:
   @property
   def busy(self):
     return self.process is not None
+
+  @property
+  def quick_repeats(self):
+    return min(self.repeats,self.precise_repeats)
 
   def _launch(self,folder):
     stop=folder/"stop"
@@ -146,8 +169,8 @@ class RankingSession:
     meta=read_json(folder/"run.json")
     self.history=[{"id":folder.name,"mode":meta["mode"],"date":meta["date"],
                   "state":self.status.get("state","running"),
-                  "done":self.status.get("done",0),"total":TOTALS[meta["mode"]],
-                  "elapsed":self.status.get("elapsed",0),"baseline":meta.get("baseline"),
+                  "done":self.status.get("done",0),"total":TOTALS[meta["mode"]]*meta.get("repeats",1),
+                  "elapsed":self.status.get("elapsed",0),"baseline":meta.get("baseline"),"repeats":meta.get("repeats",1),
                   "complete":False}]+[r for r in self.history if r["id"]!=folder.name]
 
   def start(self,mode):
@@ -160,12 +183,13 @@ class RankingSession:
       jobs=None
       baseline_rates={}
       baseline=self.precise if mode=="quick" else None
+      repeats=self.quick_repeats if baseline else self.repeats
       if baseline:
-        jobs=quick_plan(read_json(self.root/baseline/"fixtures.json"))
+        jobs=quick_plan(read_json(self.root/baseline/"fixtures.json"),repeats)
         precise=read_json(self.root/baseline/"summary.json")
         ids={j["id"] for j in jobs}
         stats=aggregate(r for r in precise["matches"] if r["id"] in ids)
-        if len(stats)!=FINALIST_COUNT or any(sum(v[:3])!=QUICK_GAMES for v in stats.values()):
+        if len(stats)!=FINALIST_COUNT or any(sum(v[:3])!=QUICK_GAMES*repeats for v in stats.values()):
           raise ValueError("Saved precise match results are incomplete")
         # The same six fixtures, not all sixteen: unchanged rules show
         # zero difference rather than sampling noise.
@@ -175,12 +199,12 @@ class RankingSession:
       folder=self.root/run_id
       folder.mkdir(parents=True)
       meta={"schema":SCHEMA,"id":run_id,"date":now.isoformat(timespec="seconds"),
-            "mode":mode,"baseline":baseline,"baseline_rates":baseline_rates,"fingerprint":self.code,
+            "mode":mode,"baseline":baseline,"baseline_rates":baseline_rates,"fingerprint":self.code,"repeats":repeats,
             "teams":[list(t) for t in TEAMS]}
       write_json(folder/"run.json",meta)
       if jobs is not None:
         write_json(folder/"fixtures.json",jobs)
-      write_json(folder/"status.json",{"state":"paused","done":0,"total":TOTALS[mode],
+      write_json(folder/"status.json",{"state":"paused","done":0,"total":TOTALS[mode]*repeats,
                                          "elapsed":0,"phase":"","error":""})
       self._launch(folder)
     except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -245,11 +269,69 @@ class RankingSession:
     self.role_phase="final"
     self.filter_open=None
     self.detail_team=self.detail_match=None
+    self.character=None
+    self.character_return=False
     self.match_team=None
 
   @property
   def names(self):
     return list(dict.fromkeys(t[0] for t in self.summary["teams"])) if self.summary else list(dict.fromkeys(t[0] for t in TEAMS))
+
+  def open_character(self,name,role="main"):
+    if not self.summary or name not in self.names or role not in ("main","sub"):
+      return
+    if self.tab=="qualifiers":
+      self.role_phase="qualifier"
+    elif self.tab not in ("roles","analytics","matchup"):
+      self.role_phase="final"
+    self.tab="roles"
+    self.character=name
+    self.character_role=role
+    self.character_view="opponents"
+    self.enemy_role="main"
+    self.character_return=False
+    self.detail_team=self.detail_match=None
+    self.filter_open=None
+    self.page=self.focus=0
+
+  def profile(self):
+    if not self.summary or not self.character:
+      return {}
+    key=(id(self.summary),self.character,self.character_role,self.role_phase)
+    if key!=self._character_key:
+      self._character_profile=character_profile(self.summary,self.character,self.character_role,self.role_phase)
+      self._character_key=key
+    return self._character_profile
+
+  def character_rows(self):
+    p=self.profile()
+    if self.character_view=="opponents":
+      return p.get("opponents",{}).get(self.enemy_role,[])
+    if self.character_view in ("builds","allies"):
+      return p.get(self.character_view,[])
+    return []
+
+  def search_matches(self):
+    # Case-insensitive, whitespace-insensitive matching of English names.
+    normalize=lambda n:"".join(n.casefold().split())
+    q=normalize(self.search_query)
+    return sorted((n for n in self.names if q in normalize(n)),
+                  key=lambda n:(normalize(n)!=q,not normalize(n).startswith(q),n.casefold()))
+
+  def search_edit(self,value):
+    self.search_query=value[:60]
+    self.filter_page=0
+    self.focus=1 if self.search_matches() else 0
+
+  def search_submit(self,app):
+    matches=self.search_matches()
+    if not matches:
+      return
+    controls=self.controls()
+    # Enter selects the visible highlighted result, or the first match.
+    action=controls[self.focus][0] if 0<=self.focus<len(controls) else ""
+    name=action.split(":",1)[1] if action.startswith("search_result:") else matches[0]
+    self.open_character(name)
 
   def analysis_data(self):
     if not self.summary:
@@ -358,6 +440,8 @@ class RankingSession:
       return max(1,(len(self.history)+PAGE_SIZE-1)//PAGE_SIZE)
     if not self.summary:
       return 1
+    if self.tab=="roles" and self.character:
+      return max(1,(len(self.character_rows())+CHARACTER_PAGE-1)//CHARACTER_PAGE)
     if self.tab=="roles":
       key="qualifier_roles" if self.role_phase=="qualifier" else "roles"
       n=max((len(v) for v in self.summary[key].values()),default=0)
@@ -374,7 +458,8 @@ class RankingSession:
 
   def page_by(self,direction):
     if self.filter_open:
-      self.filter_page=max(0,min((len(self.filter_options())-1)//24,self.filter_page+direction))
+      size=SEARCH_PAGE if self.filter_open=="search" else 24
+      self.filter_page=max(0,min((len(self.filter_options())-1)//size,self.filter_page+direction))
       self.focus=1
       return
     self.page=max(0,min(self.pages-1,self.page+direction))
@@ -384,6 +469,7 @@ class RankingSession:
     out=[
       ("precise", (760,22,198,49),not self.busy),
       ("quick", (971,22,197,49),not self.busy and bool(self.precise)),
+      ("repeat", (760,88,228,35),not self.busy),
       ("pause", (1002,88,166,35),(self.busy and self.status.get("state")!="stopping") or (not self.busy and bool(self.pending))),
       ("view_precise",(32,160,148,38),bool(self.precise)),
       ("view_quick",(188,160,148,38),bool(self.quick)),
@@ -393,6 +479,28 @@ class RankingSession:
       out.append(("tab_"+tab,(32+i*width,217,width-6,38),True))
     if self.tab in ("roles","matchup","analytics") and self.summary and self.summary["qualifiers"]:
       out.append(("phase",(940,264,228,28),True))
+    if self.summary and self.tab=="roles":
+      if self.character:
+        out.append(("character_back",(32,264,113,34),True))
+        out.append(("character_role",(453,264,125,34),True))
+        for i,view in enumerate(CHARACTER_VIEWS):
+          out.append(("character_view:"+view,(586+i*87,264,81,34),True))
+        if self.character_view=="opponents":
+          out.append(("enemy_role",(930,382,238,28),True))
+        for i,row in enumerate(self.character_rows()[self.page*CHARACTER_PAGE:(self.page+1)*CHARACTER_PAGE]):
+          if self.character_view=="builds":
+            action="character_team:"+str(row["team"])
+          elif self.character_view=="opponents":
+            action=f"character:{self.enemy_role}:{row['name']}"
+          else:
+            action=f"character:{row['role']}:{row['name']}"
+          out.append((action,(32,435+i*22,1136,22),True))
+      else:
+        key="qualifier_roles" if self.role_phase=="qualifier" else "roles"
+        out.append(("search",(32,264,260,38),True))
+        for n,role in enumerate(("main","sub")):
+          for i,row in enumerate(self.summary[key][role][self.page*MATRIX_PAGE:(self.page+1)*MATRIX_PAGE]):
+            out.append((f"character:{role}:{row['character']}",(36+n*574,350+i*28,552,26),True))
     if self.summary and self.tab in ("finals","qualifiers","analytics") and self.detail_team is None:
       offset=0
       if self.tab=="analytics":
@@ -425,9 +533,20 @@ class RankingSession:
       for i,row in enumerate(self.rows()[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]):
         if row["complete"]:
           out.append(("history:"+row["id"],(35,316+i*26,1130,25),True))
+    if not (self.tab=="roles" and not self.character):
+      out.append(("search",(540,665,207,35),bool(self.summary)))
     out.extend([("prev",(815,665,85,35),self.page>0),
                 ("next",(909,665,85,35),self.page+1<self.pages),
                 ("back",(1011,665,157,35),True)])
+    if self.filter_open=="search":
+      choices=self.search_matches()
+      start=self.filter_page*SEARCH_PAGE
+      out=[("filter_cancel",(886,140,190,36),True)]
+      for i,name in enumerate(choices[start:start+SEARCH_PAGE]):
+        out.append(("search_result:"+name,(124+(i%4)*241,272+(i//4)*52,228,43),True))
+      out.extend([("filter_prev",(820,544,100,35),self.filter_page>0),
+                  ("filter_next",(932,544,140,35),start+SEARCH_PAGE<len(choices))])
+      return out
     if self.filter_open:
       choices=self.filter_options()
       # Modal menu uses a paged grid, supports arbitrary character counts.
@@ -440,6 +559,8 @@ class RankingSession:
     return out
 
   def filter_options(self):
+    if self.filter_open=="search":
+      return [(n,n) for n in self.search_matches()]
     if self.filter_open in ("main","sub"):
       return [("__all__","All")]+[(n,n) for n in self.names]
     opts=ANALYSIS_VIEWS if self.filter_open=="view" else SORT_KEYS
@@ -455,6 +576,8 @@ class RankingSession:
   def activate(self,action,app):
     if action in ("precise","quick"):
       self.start(action)
+    elif action=="repeat":
+      self.repeats=REPEAT_OPTIONS[(REPEAT_OPTIONS.index(self.repeats)+1)%len(REPEAT_OPTIONS)]
     elif action=="pause":
       self.pause() if self.busy else self.resume()
     elif action.startswith("tab_"):
@@ -465,6 +588,34 @@ class RankingSession:
       self.select(self.quick)
       if self.tab=="qualifiers":
         self.tab="finals"
+    elif action=="search" and self.summary:
+      self.filter_open="search"
+      self.search_edit("")
+    elif action.startswith("search_result:"):
+      self.open_character(action.split(":",1)[1])
+    elif action.startswith("character:"):
+      _,role,name=action.split(":",2)
+      self.open_character(name,role)
+    elif action=="character_back":
+      self.character=None
+      self.character_return=False
+      self.page=self.focus=0
+    elif action=="character_role":
+      self.character_role="main" if self.character_role=="sub" else "sub"
+      self.page=0
+    elif action.startswith("character_view:"):
+      self.character_view=action.split(":",1)[1]
+      self.page=0
+    elif action=="enemy_role":
+      self.enemy_role="sub" if self.enemy_role=="main" else "main"
+      self.page=0
+    elif action.startswith("character_team:"):
+      self.character_return=True
+      self.character_page=self.page
+      self.tab="analytics"
+      self.detail_team=int(action.split(":",1)[1])
+      self.detail_mode="matches"
+      self.page=self.focus=0
     elif action=="phase":
       self.role_phase="qualifier" if self.role_phase=="final" else "final"
       self.detail_team=None
@@ -509,7 +660,12 @@ class RankingSession:
       self.focus=0
     elif action=="detail_back":
       self.detail_team=None
-      self.page=0
+      if self.character_return:
+        self.tab="roles"
+        self.character_return=False
+        self.page=self.character_page
+      else:
+        self.page=0
     elif action=="detail_mode":
       self.detail_mode="opponents" if self.detail_mode=="matches" else "matches"
       self.page=0
@@ -538,6 +694,12 @@ class RankingSession:
     elif action=="back":
       if self.filter_open:
         self.filter_open=None
+        return
+      if self.tab=="roles" and self.character:
+        self.activate("character_back",app)
+        return
+      if self.tab=="analytics" and self.character_return and self.detail_team is not None:
+        self.activate("detail_back",app)
         return
       app.state="title"
       app.menu_stage="mode"

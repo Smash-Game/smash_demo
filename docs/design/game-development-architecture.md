@@ -198,4 +198,4 @@ Speedの風は消える際、発動中の風の周回が収まりながら、各
 - `server-architecture.md`：サーバーの接続、ルーム、試合管理
 - `protocol-specification.md`：オンライン通信形式
 
-ローカルランキング計測は `client/app/ranking*.py` が管理し、共有 EX・Ball を描画なしで呼び出す。結果の画面表示は `client/presentation/ui/ranking.py` に分離する。ルールの調整は従来通り共有シミュレーションだけに行い、ランキング専用のダメージ・スキル処理を実装しない。
+ローカルランキング計測は `client/app/ranking*.py` が管理し、共有 EX・Ball を描画なしで呼び出す。結果の画面表示は `client/presentation/ui/ranking.py` に分離し、キャラ別の集計は `client/app/ranking_character.py` で保存試合から求める。ルールの調整は従来通り共有シミュレーションだけに行い、ランキング専用のダメージ・スキル処理を実装しない。

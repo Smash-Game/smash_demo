@@ -41,6 +41,26 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   key = event.key
   if st == "ranking":
     ranking=app_state.ranking
+    # Search owns typing (including the normal WASD shortcuts and spaces).
+    if ranking.filter_open=="search":
+      if key==pygame_mod.K_ESCAPE:
+        ranking.activate("filter_cancel",app_state)
+      elif key==pygame_mod.K_BACKSPACE:
+        ranking.search_edit(ranking.search_query[:-1])
+      elif key in (pygame_mod.K_RETURN,pygame_mod.K_KP_ENTER):
+        ranking.search_submit(app_state)
+      elif key in (pygame_mod.K_LEFT,pygame_mod.K_UP):
+        ranking.focus_by(-1)
+      elif key in (pygame_mod.K_RIGHT,pygame_mod.K_DOWN,pygame_mod.K_TAB):
+        ranking.focus_by(1)
+      elif not getattr(event,"mod",0)&getattr(pygame_mod,"KMOD_CTRL",0):
+        value="".join(c for c in getattr(event,"unicode","") if c.isascii() and (c.isalnum() or c in " -_"))
+        if value:
+          ranking.search_edit(ranking.search_query+value)
+      return
+    if key==getattr(pygame_mod,"K_f",None) and getattr(event,"mod",0)&getattr(pygame_mod,"KMOD_CTRL",0):
+      ranking.activate("search",app_state)
+      return
     if key == pygame_mod.K_ESCAPE:
       ranking.activate("back",app_state)
     elif key in (pygame_mod.K_LEFT,pygame_mod.K_a,pygame_mod.K_RIGHT,pygame_mod.K_d,pygame_mod.K_TAB):

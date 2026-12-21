@@ -64,6 +64,93 @@ class RankingTests(unittest.TestCase):
           self.assertEqual(len(l),num)
           self.assertEqual(set(l.values()),{count})
 
+  def test_multiplier_repeated_fixtures_and_baseline(self):
+    # Full persistence path with synthetic outcomes (real worker and selection).
+    session=RankingSession(self.root)
+    session.repeats=2
+    with patch.object(session,"_launch") as launch:
+      session.start("precise")
+      folder=launch.call_args.args[0]
+    self.assertEqual(e.read_json(folder/"run.json")["repeats"],2)
+    self.assertEqual(e.read_json(folder/"status.json")["total"],3024)
+    (folder/"stop").touch()
+    run(folder,workers=2,runner=fake_match)
+    self.assertEqual(e.read_json(folder/"status.json")["state"],"paused")
+    self.assertEqual(len(e.read_json(folder/"fixtures.json")),2016)
+    (folder/"stop").unlink()
+    run(folder,workers=2,runner=fake_match)
+    data=e.read_json(folder/"summary.json")
+    matches=data["matches"]
+    self.assertEqual(len(matches),3024)
+    self.assertEqual(len({r["id"] for r in matches}),3024)
+    self.assertEqual(len({r["seed"] for r in matches}),3024)
+    self.assertTrue(all(r["games"]==16 for r in data["qualifiers"]))
+    self.assertTrue(all(r["games"]==32 for r in data["finals"]))
+    exact=e.read_json(folder/"fixtures.json")
+    for phase in ("qualifier","final"):
+      originals=[r for r in exact if r["phase"]==phase and not r.get("repeat")]
+      extras=[r for r in exact if r["phase"]==phase and r.get("repeat")==1]
+      self.assertEqual([(r["left"],r["right"]) for r in originals],[(r["left"],r["right"]) for r in extras])
+      self.assertEqual(Counter(r["left"] for r in extras),Counter(r["right"] for r in extras))
+    reopened=RankingSession(self.root)
+    self.assertEqual(reopened.precise_repeats,2)
+    reopened.repeats=5
+    self.assertEqual(reopened.quick_repeats,2)
+    with patch.object(reopened,"_launch") as launch:
+      reopened.start("quick")
+      quick=launch.call_args.args[0]
+    self.assertEqual(e.read_json(quick/"status.json")["total"],378)
+    self.assertEqual(e.read_json(quick/"fixtures.json"),e.quick_plan(exact,2))
+    run(quick,workers=2,runner=fake_match)
+    saved=e.read_json(quick/"summary.json")
+    self.assertEqual(len(saved["matches"]),378)
+    self.assertTrue(all(r["games"]==12 for r in saved["finals"]))
+    self.assertTrue(all(r["rate"]==saved["meta"]["baseline_rates"][str(r["team"])] for r in saved["finals"]))
+    # Standard quick remains the original single-trial subset.
+    self.assertEqual(len(e.quick_plan(exact)),189)
+
+  def test_character_profile_search_click_and_keyboard(self):
+    from unittest.mock import Mock
+    from smash_demo.client.app.scenes.keyboard import handle_keydown
+    q,f=self.plan()
+    session=RankingSession(self.root)
+    session.summary=e.summarize({"mode":"precise","date":"2026-12-21T12:00:00","fingerprint":session.code},
+                                [fake_match(j) for j in q+f])
+    app=SimpleNamespace(state="ranking",ranking=session)
+    session.set_tab("roles")
+    session.role_phase="qualifier"
+    # Clicking the actual character row and searching a partial name share the detail.
+    action,box,_=next(c for c in session.controls() if c[0]=="character:main:Grim Reaper")
+    x,y,w,h=box
+    session.click(x+10,y+10,app)
+    self.assertEqual((session.character,session.character_role,session.role_phase),("Grim Reaper","main","qualifier"))
+    profile=session.profile()
+    self.assertEqual(sum(r["games"] for r in profile["opponents"]["main"]),profile["overview"]["games"])
+    self.assertEqual(len(profile["builds"]),28)
+    self.assertTrue(all(session.summary["teams"][r["team"]][0]=="Grim Reaper" for r in profile["builds"]))
+    session.activate("search",app)
+    # Input WASD characters, whitespace and case-insensitive partial search.
+    pg=SimpleNamespace(K_ESCAPE=1,K_BACKSPACE=2,K_RETURN=3,K_KP_ENTER=4,K_LEFT=5,K_RIGHT=6,
+                       K_UP=7,K_DOWN=8,K_TAB=9,KMOD_CTRL=64)
+    with patch("smash_demo.client.app.scenes.keyboard._ensure_key_config"):
+      for char in "GRIM re":
+        handle_keydown(app,SimpleNamespace(key=99,mod=0,unicode=char),pg,Mock(),Mock(),True)
+      self.assertEqual(session.search_matches(),["Grim Reaper"])
+      handle_keydown(app,SimpleNamespace(key=pg.K_RETURN,mod=0,unicode=""),pg,Mock(),Mock(),True)
+    self.assertEqual((session.character,session.character_role,session.role_phase),("Grim Reaper","main","qualifier"))
+    self.assertEqual(session.profile(),profile)
+    session.activate("character_role",app)
+    self.assertEqual(session.character_role,"sub")
+    self.assertTrue(all("Grim Reaper" in session.summary["teams"][r["team"]][1:] for r in session.profile()["builds"]))
+    session.activate("character_view:builds",app)
+    self.assertGreater(session.pages,1)
+    team=session.character_rows()[0]["team"]
+    session.activate("character_team:"+str(team),app)
+    self.assertEqual((session.tab,session.detail_team),("analytics",team))
+    self.assertEqual(session.role_phase,"qualifier")
+    session.activate("detail_back",app)
+    self.assertEqual((session.tab,session.character,session.character_view),("roles","Grim Reaper","builds"))
+
   def test_observed_metrics(self):
     from smash_demo.client.app.ranking_metrics import analytics,new_metrics
     a,b=new_metrics(),new_metrics()
@@ -192,6 +279,17 @@ class RankingTests(unittest.TestCase):
         session.analysis_view=view
         draw_ranking(pg,screen,None,app,assets,None)
     session.activate("filter_view",app)
+    draw_ranking(pg,screen,None,app,assets,None)
+    session.activate("filter_cancel",app)
+    session.set_tab("roles")
+    session.activate("character:main:"+e.MAINS[0],app)
+    for role in ("main","sub"):
+      session.character_role=role
+      for view in ("opponents","builds","allies","stats"):
+        session.character_view=view
+        draw_ranking(pg,screen,None,app,assets,None)
+    session.activate("search",app)
+    session.search_edit("sp")
     draw_ranking(pg,screen,None,app,assets,None)
     session.activate("filter_cancel",app)
     meta={**meta,"mode":"quick","baseline":"precise-test"}
