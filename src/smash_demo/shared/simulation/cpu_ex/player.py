@@ -107,7 +107,11 @@ class ExPlayer(Player):
     feint.setup(self)
 
   def _cpu_get_move(self, ball):
-    if self.frame <= self.burst_until and self.observation.vx*(3-2*self.side) < 0:
+    if (self.frame <= self.burst_until and
+        (self.observation.vx*(3-2*self.side) < 0
+         or (self.burst_kind == "spin" and self.observation.last_touch_pid == self.pid
+             and hypot(self.observation.x-self.x,self.observation.y-self.y)
+                 < self.radius+self.observation.radius+36*self.scale))):
       return self.burst_target[0]-self.x, self.burst_target[1]-self.y
     dx,dy = self.target[0]-self.x,self.target[1]-self.y
     if not self.recovery_route and hypot(dx,dy) < 3*self.scale:
@@ -259,6 +263,10 @@ class ExPlayer(Player):
                       and f - getattr(self, "pressed2", -999) >= 12)
           if not damage_score(self, e, b, self.slots[i], 0, smash, detonate):
             continue
+        if i < 2 and self.slots[i] == "Shrine Maiden":
+          smash = 3 in req and timing.smash_lane(self,e,b)
+          if not timing.miko_priority(self,e,b,0,smash):
+            continue
         if i == 2 and self.slots[2] == "Speed":
           destination = burst.target(self, e, b, action)
           if destination is None:
@@ -266,9 +274,9 @@ class ExPlayer(Player):
           tx, ty, eta = destination
           self.burst_target = tx, ty
           self.burst_kind = action
-          self.burst_until = f + max(2, round(eta*60))
+          self.burst_until = f + max(2, round(eta*60)) + (3 if action == "spin" else 0)
           if action == "spin":
-            self.finish_until = self.burst_until + 10
+            self.finish_until = self.burst_until + 18
         # Re-evaluate a queued defensive blink if the ball has passed us.
         # Never use the stale interception aim to chase a ball into our castle.
         skill_aim = aim

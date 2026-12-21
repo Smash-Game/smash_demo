@@ -174,8 +174,8 @@ def plan(p, e, b, delay):
             tx, ty = (xx, y)
             break
         if (
-          p.allow_spin and not corrosion and not e.is_broken
-          and ((boost and p.speed_timer > 0) or spin_ready(p, b))
+          p.allow_spin and not boost and not corrosion and not e.is_broken
+          and spin_ready(p, b)
           and (not p.action)
           and (st > price + reserve + getattr(p, "spin_buffer", 13))
           and (not b.is_smashed)
@@ -204,6 +204,4 @@ def plan(p, e, b, delay):
               break
   elif bx < px - 25 and incoming:
     tx, ty = (92, b.y)
-  if p.aim and main == "Speed" and (p.action == "spin"):
-    return p.aim
   return ((tx - px) * d, ty - p.y)

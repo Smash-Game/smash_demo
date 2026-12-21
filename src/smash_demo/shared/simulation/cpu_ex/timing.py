@@ -23,6 +23,7 @@ from smash_demo.shared.rules.skills import (
   FIXED_COOLDOWNS, RAINBLESS_SHIELD_CAP,
   HASTE_SLASH_LIFETIME,
   HASTE_SLASH_SPEED,
+  MIKO_HEAL_RATIO_PER_SECOND, MIKO_STAT_BONUS,
 )
 from smash_demo.shared.simulation.abilities.haste import (
   haste_blocks_smash,
@@ -251,6 +252,78 @@ def rain_priority(p, e, b, risk, near, due, uses):
   return 0
 
 
+def miko_priority(p,e,b,delay,smash=False):
+  """Evaluate possible (not pre-rolled) blessings and their 8-second value."""
+  if p.is_broken or p.booom_flinch_timer > 0:
+    return 0
+  possible = [i for i in range(3) if i != p.miko_last_sub]
+  d = 1 if p.side == 1 else -1
+  g = b.geometry
+  bonus = MIKO_STAT_BONUS
+  scores = [0.,0.,0.]
+  decisive = False
+  # ATK is worth gambling on when a genuine damage window is open.
+  if 0 in possible and p.miko_timers[0] <= delay:
+    if damage_score(p,e,b,"Power",delay,smash,False):
+      gain = max(0,p.current_atk+bonus-e.current_def)-max(0,p.current_atk-e.current_def)
+      powered = (b.is_smashed and b.smash_owner==p.pid) or smash
+      damage = BALL_BASE_DAMAGE+b.game_level+max(0,p.current_atk-e.current_def)
+      if powered:
+        damage = damage*1.5+2*p.current_mag
+        gain *= 1.5
+      scores[0] = gain
+      decisive |= damage < e.hp+e.shield_amount <= damage+gain
+  # DEF is useful on an imminent castle hit, not just an incoming rally.
+  if 1 in possible and p.miko_timers[1] <= delay and b.vx*d < 0:
+    home = g.field_left if d==1 else g.field_right
+    eta = ((b.x-home)*d-b.radius)/abs(b.vx)
+    if delay < eta < delay+.85:
+      reserve = STAMINA_COST_ON_HIT
+      if e.power_timer > 0:
+        reserve += POWER_EXTRA_STAMINA_DMG
+      if b.is_smashed:
+        reserve += SMASH_EXTRA_STAMINA_COST
+      reachable = False
+      if not p.recovery_route and p.stamina > p.stamina_cost(reserve):
+        for t,x,y in path(b):
+          if (x-p.x)*d < 0:
+            break
+          if hypot(x-p.x,y-p.y) <= p.radius+b.radius+max(0,t-p.motor/60)*p.current_speed:
+            reachable = True
+            break
+      if not reachable:
+        gain = max(0,e.current_atk-p.current_def)-max(0,e.current_atk-p.current_def-bonus)
+        damage = BALL_BASE_DAMAGE+b.game_level+max(0,e.current_atk-p.current_def)
+        if b.is_smashed:
+          gain *= 1.5
+          damage = damage*1.5+2*e.current_mag
+        scores[1] = gain
+        decisive |= damage-gain < p.hp+p.shield_amount <= damage
+  # Healing provides value only for genuinely missing HP, excluding any
+  # remaining healing blessing (and the previous roll cannot repeat).
+  if 2 in possible and p.miko_timers[2] <= delay:
+    missing = p.max_hp-p.hp
+    total = p.max_hp*MIKO_HEAL_RATIO_PER_SECOND*FIXED_COOLDOWNS[0]
+    if missing >= total*.75:
+      scores[2] = min(missing,total)
+  expected = sum(scores)/len(possible)
+  if decisive:
+    return 104
+  useful = sum(scores[i]>=5 for i in possible)
+  if useful >= 2 and expected >= 6:
+    return 76
+  # Unlikely to be helped in a neutral rally; keep limited uses until
+  # a meaningful conversion, emergency, or substantial healing crisis.
+  if expected >= 4.5 and max(scores[:2]) >= 14:
+    return 70
+  if expected >= 6 and (scores[0]>=10 or scores[1]>=10
+                       or (scores[2]>0 and p.hp<=p.max_hp*.70)):
+    return 64
+  if scores[2]>0 and p.hp<=p.max_hp*.35:
+    return 72
+  return 0
+
+
 def decide(p, e, b):
   if p.is_broken or p.booom_flinch_timer > 0:
     return
@@ -334,8 +407,8 @@ def decide(p, e, b):
         n = damage_score(p, e, b, s, p.choice / 60, smash, main == "Booom" and 2 in p.requests)
       elif s == "Booom" and ux > 0 and (opp < 155) and (e.stamina < 38):
         n = 60
-      elif s == "Shrine Maiden" and (attack or defend or loss > 18):
-        n = 58
+      elif s == "Shrine Maiden":
+        n = miko_priority(p,e,b,p.choice/60,smash)
       elif s == "Speed" and p.action:
         n = 118 if p.action in ("save", "recover") else 79
       if n:
