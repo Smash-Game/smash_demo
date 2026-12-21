@@ -21,6 +21,7 @@ PROFILES = {
   "Haste": 280,
   "Rainbless": 245,
   "Grim Reaper": 355,
+  "Poisoner": 335,
   "Shrine Maiden": 300,
   "Drinker": 310,
   "Booom": 425,

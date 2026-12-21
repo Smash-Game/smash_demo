@@ -24,7 +24,7 @@ class SnapshotManager:
       "giant_timer", "radius", "dash_timer", "haste_mag_timer", "max_hp",
       "corrosion_flash", "booom_flinch_timer",
       "alcohol", "drinker_charge", "drinker_phase", "blood_points", "grim_sub_timer",
-      "grim_main_timer", "grim_hp_bonus",
+      "grim_main_timer", "grim_hp_bonus", "poison_main_timer", "poison_passive_cd", "poison_sub_timer",
   ))
 
   @staticmethod

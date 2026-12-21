@@ -10,7 +10,7 @@ from smash_demo.shared.rules.skills import (
     SPEED_MULTIPLIER,
     DRINKER_ALCOHOL_PER_ATK,
     GRIM_ATK_PER_LEVEL, GRIM_DEF_PER_LEVEL, GRIM_MAG_PER_LEVEL, GRIM_UPR_PER_LEVEL,
-    GRIM_STAMINA_PER_LEVEL, GRIM_SPEED_PER_LEVEL, GRIM_SUB_ATK_BONUS,
+    POISON_MAG_BONUS, GRIM_STAMINA_PER_LEVEL, GRIM_SPEED_PER_LEVEL, GRIM_SUB_ATK_BONUS,
 )
 from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
 
@@ -43,7 +43,8 @@ def current_upr(player):
 def current_mag(player):
   return (base_stats(player).mag
           + (blood_level(player) * GRIM_MAG_PER_LEVEL if player.grim_active else 0)
-          + (HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0))
+          + (HASTE_MAG_BONUS if player.haste_mag_timer > 0 else 0)
+          + (POISON_MAG_BONUS if player.poison_main_timer > 0 else 0))
 
 
 def current_speed(player):

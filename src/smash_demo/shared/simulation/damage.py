@@ -38,6 +38,8 @@ def apply_castle_damage(ball, target_player, attacker) -> None:
   from smash_demo.shared.simulation.abilities.grim_reaper import heal_from_damage, record_hp_loss
   record_hp_loss(target_player, actual_damage)
   heal_from_damage(attacker, target_player, actual_damage)
+  from smash_demo.shared.simulation.abilities.poisoner import poison_attack
+  poison_attack(ball,attacker,target_player)
   ball.castle_damage_cooldowns[target_player.pid] = CASTLE_DAMAGE_COOLDOWN
 
 

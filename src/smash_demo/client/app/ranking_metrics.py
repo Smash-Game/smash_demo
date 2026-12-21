@@ -11,14 +11,14 @@ from smash_demo.shared.rules.ball import SPIN_DELAY_DISTANCE
 
 
 CAUSES=("break","flinch","smash","spin","haste","speed_spin","wall","open_lane","other")
-DAMAGE=("castle_hp","blast_hp","corrosion_hp","self_hp","shield_damage","corrosion_max_hp")
+DAMAGE=("castle_hp","blast_hp","poison_hp","corrosion_hp","self_hp","shield_damage","corrosion_max_hp")
 BINS=(30,60,90,120,180,240)
 
 
 def new_metrics():
   return {"break_times":[],"break_ticks":0,"returns":0,"converted":0,"contacts":0,
           "castle_hits":0,"blast_hits":0,"smashes":0,"spins":0,"skills":[0,0,0],
-          "remote_blasts":0,"castle_hp":0.,"blast_hp":0.,"corrosion_hp":0.,
+          "remote_blasts":0,"castle_hp":0.,"blast_hp":0.,"poison_hp":0.,"corrosion_hp":0.,
           "self_hp":0.,"shield_damage":0.,"corrosion_max_hp":0.,"healed":0.,
           "causes":{}}
 
@@ -163,6 +163,18 @@ class ObservedBall(Ball):
                         "hp_damage":round(damage,4),"shield":round(absorbed,4),
                         "tags":tags,"gap":gap,"target_hp":round(t.hp,4)})
     self._reset_flight()
+    return result
+
+  def apply_poison_damage(self,target,attacker,amount):
+    hp,shield=target.hp,target.shield_amount
+    result=super().apply_poison_damage(target,attacker,amount)
+    damage=max(0,hp-target.hp)
+    absorbed=max(0,shield-target.shield_amount)
+    attacker.metrics["poison_hp"]+=damage
+    target.metrics["shield_damage"]+=absorbed
+    self.events.append({"kind":"poison","time":round(attacker.metric_time,3),
+                        "attacker":attacker.pid,"target":target.pid,"hp_damage":round(damage,4),
+                        "shield":round(absorbed,4),"tags":["poison"],"target_hp":round(target.hp,4)})
     return result
 
   def detonate_booom(self,players,origin=None):

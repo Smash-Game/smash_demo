@@ -399,7 +399,7 @@ def draw_character(session,data,controls,text,rect,line,headers,rate_bar,tr,s,m,
       (tr("自Break回数/戦","Own Breaks/game"),fmt(details.get("self_breaks"))),
       (tr("城ダメージ/戦","Castle damage/game"),fmt(details.get("self_castle_hp"))),
       (tr("被城ダメージ/戦","Castle HP lost/game"),fmt(details.get("opp_castle_hp"))),
-      (tr("爆発ダメージ/戦","Blast damage/game"),fmt(details.get("self_blast_hp"))),
+      (tr("爆発 / 毒ダメージ/戦","Blast / poison damage/game"),fmt(details.get("self_blast_hp"))+" / "+fmt(details.get("self_poison_hp"))),
       (tr("回復量/戦","Healing/game"),fmt(details.get("self_healed"))),
     ]
     for i,(label,value) in enumerate(keys):
@@ -540,7 +540,7 @@ def draw_analytics(session,data,controls,text,rect,line,headers,table_row,rate_b
       "break":[(tr("自率","Own %"),530),(tr("敵率","Enemy %"),639),(tr("自回数","Own #"),748),(tr("敵回数","Enemy #"),857),(tr("自時間%","Own time"),966),(tr("敵時間%","Enemy time"),1071)],
       "scoring":[("Break",530),("Smash",625),("Spin",710),("Haste",790),("Lane",870),("Flinch",952),("Wall",1032),("#",1111)],
       "conceding":[("Break",530),("Smash",625),("Spin",710),("Haste",790),("Lane",870),("Flinch",952),("Wall",1032),("#",1111)],
-      "damage":[(tr("城HP","Castle HP"),530),(tr("爆発HP","Blast HP"),635),(tr("被城HP","Taken HP"),740),(tr("腐食上限","Corroded"),847),(tr("自己減少","Self loss"),958),(tr("回復","Healed"),1065)],
+      "damage":[(tr("城HP","Castle HP"),530),(tr("爆発HP","Blast HP"),620),(tr("毒HP","Poison HP"),710),(tr("被城HP","Taken HP"),800),(tr("腐食上限","Corroded"),890),(tr("自己減少","Self loss"),980),(tr("回復","Healed"),1070)],
       "skills":[(tr("返球","Returns"),530),(tr("通過率","Converted"),635),(tr("Spin","Spin"),740),(tr("Smash","Smash"),825),("Sub1",925),("Sub2",1007),("Main",1090)]
   }
   if view in ("scoring","conceding"):
@@ -567,7 +567,7 @@ def draw_analytics(session,data,controls,text,rect,line,headers,table_row,rate_b
       values=[fmt(100*factors.get(k,0)/total,"% ",0) if total else "—"
               for k in ("break","flinch","smash","spin","haste","speed_spin","wall","open_lane","other")]+[str(total) if total is not None else "—"]
     elif view=="damage":
-      values=[fmt(row.get(k)) for k in ("self_castle_hp","self_blast_hp","opp_castle_hp","self_corrosion_max_hp","self_self_hp","self_healed")]
+      values=[fmt(row.get(k)) for k in ("self_castle_hp","self_blast_hp","self_poison_hp","opp_castle_hp","self_corrosion_max_hp","self_self_hp","self_healed")]
     else:
       values=[fmt(row.get("self_returns")),fmt(row.get("self_conversion"),"%"),fmt(row.get("self_spins")),fmt(row.get("self_smashes")),
               *[fmt(v) for v in row.get("self_skills",[None]*3)]]

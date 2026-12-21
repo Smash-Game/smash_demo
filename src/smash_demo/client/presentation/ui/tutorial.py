@@ -19,6 +19,7 @@ DESCRIPTIONS = {
     "Booom": ("ボールに爆弾を付け、再発動で起爆", "相手のST回復待ちを延長"),
     "Drinker": ("酒を飲み、シールドを獲得", "水を飲み、HPとSTを回復"),
     "Shrine Maiden": ("表示された加護を15秒発動", "ランダムな加護を8秒発動"),
+    "Poisoner": ("毒ガスを撒き散らす7秒強化", "次の城への攻撃に毒を付与"),
     "Grim Reaper": ("HP減少で得た血の力を15秒間発揮", "攻撃力を高め、与えたダメージで回復"),
 }
 DESCRIPTIONS_EN = {
@@ -30,6 +31,7 @@ DESCRIPTIONS_EN = {
     "Booom": ("Attach a bomb; activate again to detonate", "Delay enemy stamina recovery"),
     "Drinker": ("Drink alcohol and gain a shield", "Drink water to restore HP and stamina"),
     "Shrine Maiden": ("Use the shown blessing for 15 seconds", "Gain a random blessing for 8 seconds"),
+    "Poisoner": ("Emit lingering poison gas for 7s", "Poison the next castle hit"),
     "Grim Reaper": ("Use blood gained from HP loss", "Boost attack and heal from damage"),
 }
 
@@ -61,6 +63,8 @@ INTRO_JP = {
     ("sub", "Drinker"): ("水を飲むとHPとスタミナを回復する。", "減ったスタミナを水で回復しよう。"),
     ("main", "Shrine Maiden"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
     ("sub", "Shrine Maiden"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
+    ("main", "Poisoner"): ("メインを発動して毒ガスを撒こう。", "ST・MAG+10、7秒間毒ガスを撒く。"),
+    ("sub", "Poisoner"): ("サブを発動し敵城に命中させよう。", "6秒以内の次の城攻撃で毒を付与。"),
     ("main", "Grim Reaper"): ("Lv1でメインを発動しよう。", "HPが減るとブラッドポイントを獲得する。"),
     ("sub", "Grim Reaper"): ("ATKを高め、相手にダメージを与えよう。", "4秒間ATK+3、与えたHPダメージの30%回復。"),
 }
@@ -195,6 +199,8 @@ COMPARISON_NOTES = {
     ("sub", "Drinker"): ("水でHP+8・ST+10。自然回復との違いを比べる。",),
     ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
     ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
+    ("main", "Poisoner"): ("命中時MAG÷4切捨ての毒を4回、パッシブCT30秒。", "メイン7秒・CT21秒、ST/MAG+10、毒ガスは3秒残留。"),
+    ("sub", "Poisoner"): ("6秒以内の次の城命中でMAG÷5切捨ての毒を3回。",),
     ("main", "Grim Reaper"): ("常時、HP-5・ST-2・ATK/DEF/MAG-1・UPR-8pt。", "HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。"),
     ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
 }
@@ -233,7 +239,9 @@ def draw_comparison(pg, screen, geom, app, assets, controllers):
       pg.draw.circle(screen, color, marker, 18, 2)
       pg.draw.circle(screen, WHITE, marker, 3)
     if c.profile == "castle":
-      if c.character == "Power" and c.kind == "main" and c.phase == 1:
+      if c.character == "Poisoner" and c.phase == 1:
+        action = "残留する毒ガスと毒ダメージを観察しよう"
+      elif c.character == "Power" and c.kind == "main" and c.phase == 1:
         action = (f"相手が球を打つ前に [{skill}] を使おう" if active else "スキルを使わず、相手が球を打つのを見よう")
       elif c.character == "Haste":
         action = (f"球を返し、[{skill}] → [{keys[3]}] の順に使って城へ" if active else f"球を返し、[{keys[3]}] でスマッシュして城へ")

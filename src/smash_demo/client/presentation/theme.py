@@ -50,6 +50,7 @@ SKILL_COLORS = {
     "Drinker": (225, 165, 65),
     "Shrine Maiden": (245, 195, 215),
     "Grim Reaper": (180, 55, 85),
+    "Poisoner": (150, 210, 55),
 }
 
 

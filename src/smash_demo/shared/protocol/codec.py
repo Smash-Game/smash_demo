@@ -2,6 +2,8 @@
 from typing import Any, Mapping
 
 import msgpack
+import struct
+import math
 
 from smash_demo.shared.protocol.types import (
     BALL_STATE_ORDER,
@@ -35,6 +37,8 @@ def _encode_wire_payload(
       + ([player["grim_active"], player["blood_points"], player["grim_sub_timer"]] if "grim_active" in player else [])
       + ([player["grim_main_timer"], player["grim_hp_bonus"]] if "grim_main_timer" in player else [])
       + ([player["grim_smashes_remaining"]] if "grim_smashes_remaining" in player else [])
+      + ([player[field] for field in ("poison_main_timer","poison_passive_cd","poison_sub_timer")]
+         if "poison_main_timer" in player else [])
       for player in payload["players"]
   ]
   ball = payload["ball"]
@@ -42,6 +46,13 @@ def _encode_wire_payload(
       [ball.get(field) for field in ("booom_owner", "booom_stacks", "booom_blast")]
       if "booom_stacks" in ball else []
   )
+  if "poison_clouds" in ball:
+    # 11 bits each for pixel coordinates, 1 for owner, 6 for remaining 50ms
+    # steps. Four bytes per visual cloud leave room for popups and shields.
+    packed=b"".join(struct.pack(">I",(round(x)<<18)|(round(y)<<7)|((pid-1)<<6)|
+                  min(60,max(0,math.ceil((expiry-ball["elapsed"])*20-1e-6))))
+                  for x,y,pid,expiry in ball["poison_clouds"])
+    wire_payload["ball"] += [packed,ball["poison_until"]]
   return wire_payload
 
 
@@ -60,11 +71,11 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
               len(PLAYER_STATE_ORDER), len(PLAYER_STATE_ORDER) + 1,
               len(PLAYER_STATE_ORDER) + 2, len(PLAYER_STATE_ORDER) + 6, len(PLAYER_STATE_ORDER) + 7,
               len(PLAYER_STATE_ORDER) + 9, len(PLAYER_STATE_ORDER) + 12, len(PLAYER_STATE_ORDER) + 14,
-              len(PLAYER_STATE_ORDER) + 15,
+              len(PLAYER_STATE_ORDER) + 15, len(PLAYER_STATE_ORDER) + 18,
           )
           for player in players
       )
-      or len(ball) not in (len(BALL_STATE_ORDER), len(BALL_STATE_ORDER) + 3)
+      or len(ball) not in (len(BALL_STATE_ORDER), len(BALL_STATE_ORDER) + 3, len(BALL_STATE_ORDER) + 5)
   ):
     raise ProtocolError("snapshot state array has an invalid field count")
   decoded_payload = dict(wire_payload)
@@ -88,12 +99,28 @@ def _decode_wire_payload(message_type: MessageType, payload: Any) -> Any:
       state["grim_active"], state["blood_points"], state["grim_sub_timer"] = wire[len(PLAYER_STATE_ORDER) + 9:len(PLAYER_STATE_ORDER) + 12]
     if len(wire) >= len(PLAYER_STATE_ORDER) + 14:
       state["grim_main_timer"], state["grim_hp_bonus"] = wire[len(PLAYER_STATE_ORDER) + 12:len(PLAYER_STATE_ORDER) + 14]
-    if len(wire) == len(PLAYER_STATE_ORDER) + 15:
-      state["grim_smashes_remaining"] = wire[-1]
+    if len(wire) >= len(PLAYER_STATE_ORDER) + 15:
+      state["grim_smashes_remaining"] = wire[len(PLAYER_STATE_ORDER)+14]
+    if len(wire) == len(PLAYER_STATE_ORDER) + 18:
+      state.update(zip(("poison_main_timer","poison_passive_cd","poison_sub_timer"),wire[-3:]))
   if len(ball) > len(BALL_STATE_ORDER):
     decoded_payload["ball"].update(
-        zip(("booom_owner", "booom_stacks", "booom_blast"), ball[-3:])
+        zip(("booom_owner", "booom_stacks", "booom_blast"), ball[len(BALL_STATE_ORDER):len(BALL_STATE_ORDER)+3])
     )
+  if len(ball)==len(BALL_STATE_ORDER)+5:
+    packed,until=ball[-2:]
+    if not isinstance(packed,bytes) or len(packed)%4 or len(packed)>42*4:
+      raise ProtocolError("invalid poison cloud payload")
+    elapsed=decoded_payload["ball"]["elapsed"]
+    if not isinstance(elapsed,(int,float)) or not math.isfinite(elapsed):
+      raise ProtocolError("invalid poison cloud time")
+    clouds=[]
+    for (value,) in struct.iter_unpack(">I",packed):
+      if value>>29 or (value&63)>60:
+        raise ProtocolError("invalid poison cloud bits")
+      clouds.append([value>>18,(value>>7)&2047,((value>>6)&1)+1,elapsed+(value&63)/20])
+    decoded_payload["ball"]["poison_clouds"]=clouds
+    decoded_payload["ball"]["poison_until"]=until
   return decoded_payload
 
 

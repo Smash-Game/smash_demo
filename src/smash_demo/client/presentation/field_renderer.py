@@ -670,6 +670,24 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                          (x, geom.field_bottom), 1)
   _draw_castles(pygame_mod, screen, geom, app_state)
 
+  # Lingering poison clouds and poisoned castle indicators use authoritative state.
+  ball=app_state.ball
+  if ball.poison_clouds or any(t>ball.elapsed for t in ball.poison_until):
+    from smash_demo.shared.rules.skills import POISON_GAS_RADIUS, POISON_GAS_DURATION
+    gas=pygame_mod.Surface((field_w,field_h),pygame_mod.SRCALPHA)
+    radius=round(POISON_GAS_RADIUS*ball.scale)
+    for x,y,pid,expiry in ball.poison_clouds:
+      ratio=max(0,min(1,(expiry-ball.elapsed)/POISON_GAS_DURATION))
+      pos=(round(x-geom.field_left),round(y-geom.field_top))
+      color=(133,205,53) if pid%2 else (168,222,55)
+      pygame_mod.draw.circle(gas,(*color,round(32+ratio*40)),pos,radius)
+      pygame_mod.draw.circle(gas,(*color,round(45+ratio*60)),pos,radius,2)
+    for side,until in enumerate(ball.poison_until,1):
+      if until>ball.elapsed:
+        x=2 if side==1 else field_w-8
+        pygame_mod.draw.rect(gas,(164,220,48,150),(x,0,6,field_h))
+    screen.blit(gas,(geom.field_left,geom.field_top))
+
   movement_practice = (getattr(app_state, "tutorial", None) is not None
                        and (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)
                        and app_state.state == "playing")
@@ -744,6 +762,8 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
                         power_origin if p.fixed_team and p.fixed_team[2] == 'Power' else main_heal_origin,
                         pos)
     draw_miko_blessings(pygame_mod, screen, p, pos, app_state.match_elapsed)
+    if p.poison_main_timer>0 or p.poison_sub_timer>0:
+      pygame_mod.draw.circle(screen,(159,217,57),pos,p.radius+5,2)
     grim_pulse, level_up = grim_visual.pulse(p, app_state.match_elapsed)
     draw_grim_effects(pygame_mod, screen, p, pos, app_state.match_elapsed, grim_pulse, level_up,
                       grim_visual.heal_pulse(p, app_state.match_elapsed))

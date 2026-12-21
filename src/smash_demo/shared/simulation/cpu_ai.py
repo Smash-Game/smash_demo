@@ -428,6 +428,19 @@ def _score_grim(ctx: CpuSkillContext) -> float | None:
   return None
 
 
+def _score_poison(ctx: CpuSkillContext) -> float | None:
+  p=ctx.player
+  attacking=ctx.ball.vx*(1 if p.side==1 else -1)>0
+  if ctx.index==2:
+    if attacking and (ctx.enemy_deep or ctx.threat):
+      return 7.5
+    if ctx.danger and p.stamina<=p.max_stamina-10:
+      return 7.0
+  elif attacking and ctx.enemy_deep and p.poison_sub_timer<=0:
+    return 7.0
+  return None
+
+
 _CPU_SKILL_SCORERS = {
     "Power": _score_power,
     "Rainbless": _score_rainbless,
@@ -438,6 +451,7 @@ _CPU_SKILL_SCORERS = {
     "Drinker": _score_drinker,
     "Shrine Maiden": _score_miko,
     "Grim Reaper": _score_grim,
+    "Poisoner": _score_poison,
 }
 
 

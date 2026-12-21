@@ -34,6 +34,8 @@ class Comparison:
 
 
 def comparison_profile(kind, character):
+  if character == "Poisoner":
+    return "castle"
   if character == "Grim Reaper":
     return "grim"
   if character == "Power" or (character == "Haste" and kind == "sub") or (character == "Booom" and kind == "main"):
@@ -134,7 +136,16 @@ def advance_comparison(app, dt):
   c.shield_peak = max(c.shield_peak, p.shield_amount)
   metrics = None
   if c.profile == "castle":
-    if c.character == "Power" and c.kind == "main" and c.phase == 1:
+    if c.character == "Poisoner" and c.phase == 1:
+      c.elapsed += dt
+      # Leave time for lingering gas and all four poison ticks without a second
+      # castle hit contaminating the comparison.
+      ball.x = app.geometry.center_x
+      ball.vx = 0.0
+      if c.elapsed >= 8.0 or opponent.hp <= 0:
+        damage = c.initial_enemy_hp - opponent.hp
+        metrics = [*c.castle_metrics, ("総ダメージ", damage)]
+    elif c.character == "Power" and c.kind == "main" and c.phase == 1:
       if ball.hit_count > c.last_hit_count and ball.last_touch_pid == opponent.pid:
         if enhanced_ready:
           metrics = [*c.castle_metrics, ("相手のST消費", opponent.max_stamina - opponent.stamina)]
@@ -146,6 +157,12 @@ def advance_comparison(app, dt):
                     (ball.booom_blast is not None and abs(ball.x - ball.geometry.field_right) <= ball.booom_blast[2]))
       if enhanced_ready and valid_smash and valid_bomb:
         damage = c.initial_enemy_hp - opponent.hp
+        if c.character == "Poisoner":
+          c.castle_metrics = [("初回HP減少", damage)]
+          c.phase, c.elapsed = 1, 0.0
+          ball.x, ball.y = app.geometry.center_x, app.geometry.center_y_int
+          ball.vx, ball.vy = 0.0, ball.normal_speed
+          return
         if c.character == "Power" and c.kind == "main":
           from smash_demo.shared.simulation import Ball
           c.castle_metrics = [("城へのダメージ", damage), ("攻撃力", p.current_atk)]

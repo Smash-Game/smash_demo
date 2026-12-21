@@ -90,7 +90,7 @@ def _validate_room_code(value: Any) -> None:
 def _validate_player_state(value: Any) -> None:
   player = _require_map(value, "player")
   _require_fields(player, PLAYER_STATE_FIELDS, "player")
-  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining"}):
+  if set(player).difference(PLAYER_STATE_FIELDS | {"booom_stacks", "booom_flinch_timer", "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining", "poison_main_timer", "poison_passive_cd", "poison_sub_timer"}):
     raise ProtocolError("player contains fields unsupported by this schema")
   if "booom_stacks" in player and (
       type(player["booom_stacks"]) is not int or not 0 <= player["booom_stacks"] <= 3
@@ -119,6 +119,13 @@ def _validate_player_state(value: Any) -> None:
     _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer", "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining"}, "player")
     if type(player['grim_smashes_remaining']) is not int or not 0 <= player['grim_smashes_remaining'] <= GRIM_COOLDOWN_SMASHES:
       raise ProtocolError('player.grim_smashes_remaining must be between 0 and 2')
+  poison_fields={"poison_main_timer":7,"poison_passive_cd":30,"poison_sub_timer":6}
+  if poison_fields.keys() & player.keys():
+    _require_fields(player, set(poison_fields)|{"grim_smashes_remaining"}, "player")
+    for field,limit in poison_fields.items():
+      _nonnegative_number(player[field],f"player.{field}")
+      if player[field]>limit:
+        raise ProtocolError(f"player.{field} exceeds its duration")
   if 'miko_next' in player or 'miko_timers' in player:
     _require_fields(player, drinker_fields | {"booom_stacks", "booom_flinch_timer", "haste_smash_sealed", "miko_next", "miko_timers"}, "player")
     if type(player['miko_next']) is not int or player['miko_next'] not in (0, 1, 2):
@@ -206,7 +213,7 @@ def _validate_player_state(value: Any) -> None:
 def _validate_ball_state(value: Any) -> None:
   ball = _require_map(value, "ball")
   _require_fields(ball, BALL_STATE_FIELDS, "ball")
-  if set(ball).difference(BALL_STATE_FIELDS | {"booom_owner", "booom_stacks", "booom_blast"}):
+  if set(ball).difference(BALL_STATE_FIELDS | {"booom_owner", "booom_stacks", "booom_blast", "poison_clouds", "poison_until"}):
     raise ProtocolError("ball contains fields unsupported by this schema")
   if "booom_owner" in ball and ball["booom_owner"] not in (None, 1, 2):
     raise ProtocolError("ball.booom_owner must be a player ID or null")
@@ -216,6 +223,25 @@ def _validate_ball_state(value: Any) -> None:
     raise ProtocolError("ball.booom_stacks must be between 0 and 3")
   if ball.get("booom_blast") is not None:
     _validate_number_array(ball["booom_blast"], 4, "ball.booom_blast")
+  if "poison_clouds" in ball or "poison_until" in ball:
+    _require_fields(ball,{"booom_owner","booom_stacks","booom_blast","poison_clouds","poison_until"},"ball")
+    clouds=ball["poison_clouds"]
+    if not isinstance(clouds,(list,tuple)) or len(clouds)>42:
+      raise ProtocolError("too many poison clouds")
+    _nonnegative_number(ball["elapsed"],"ball.elapsed")
+    for cloud in clouds:
+      if not isinstance(cloud,(list,tuple)) or len(cloud)!=4:
+        raise ProtocolError("invalid poison cloud")
+      x,y,pid,expiry=cloud
+      for value in (x,y,expiry):
+        if type(value) not in (int,float) or not math.isfinite(value):
+          raise ProtocolError("invalid poison cloud coordinate or time")
+      if not (0<=x<=2047 and 0<=y<=2047 and type(pid) is int and pid in (1,2)
+              and ball["elapsed"]-0.001<=expiry<=ball["elapsed"]+3.051):
+        raise ProtocolError("poison cloud out of range")
+    until=ball["poison_until"]
+    if not isinstance(until,(list,tuple)) or len(until)!=2 or any(type(t) is not int or t<0 for t in until):
+      raise ProtocolError("invalid poison timers")
   for field in ("x", "y", "vx", "vy", "curve_rate"):
     _finite_number(ball[field], f"ball.{field}")
   for field in BALL_NONNEGATIVE_FIELDS:

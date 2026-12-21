@@ -5,7 +5,7 @@ from smash_demo.shared.rules.player import BASE_ATK, BASE_DEF, BASE_MAG
 from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
 
 
-CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom", "Drinker", "Shrine Maiden", "Grim Reaper")
+CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom", "Drinker", "Shrine Maiden", "Grim Reaper", "Poisoner")
 
 
 @dataclass(frozen=True)
@@ -29,11 +29,14 @@ BASE_CHARACTER_STATS = {
     "Booom": CharacterStats(atk=21, defense=10, mag=10, max_hp=115, max_stamina=50, speed=370, upr=100),
     "Drinker": CharacterStats(atk=20, defense=9, mag=10, max_hp=125, max_stamina=51, speed=370, upr=96),
     "Shrine Maiden": CharacterStats(atk=14, defense=8, mag=17, max_hp=120, max_stamina=50, speed=370, upr=108),
+    "Poisoner": CharacterStats(atk=20, defense=8, mag=16, max_hp=120, max_stamina=50, speed=370, upr=108),
     "Grim Reaper": CharacterStats(atk=20, defense=10, mag=4, max_hp=130, max_stamina=50, speed=370, upr=100),
 }
 
 
 def _main_stats(name, base):
+  if name == "Poisoner":
+    return replace(base, atk=base.atk-5)
   if name != "Grim Reaper":
     return base
   # メイン固有の常時効果。初期6ステの減少量をHP5、ST2、ATK・DEF・MAG各1、UPR8ptとし、血Lv補正はその後に加算。

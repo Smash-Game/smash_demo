@@ -30,8 +30,8 @@ class RankingTests(unittest.TestCase):
 
   def test_schedule_and_quick_subset(self):
     q,f=self.plan()
-    self.assertEqual((len(e.TEAMS),len(q),len(f)),(252,1008,504))
-    for jobs,count,teams in ((q,4,252),(f,8,63),(e.quick_plan(f),3,63)):
+    self.assertEqual((len(e.TEAMS),len(q),len(f)),(len(e.TEAMS),e.QUALIFIER_COUNT,e.FINAL_COUNT))
+    for jobs,count,teams in ((q,4,len(e.TEAMS)),(f,len(e.MAINS)-1,e.FINALIST_COUNT),(e.quick_plan(f),e.QUICK_ROUNDS,e.FINALIST_COUNT)):
       l=Counter(j["left"] for j in jobs)
       r=Counter(j["right"] for j in jobs)
       self.assertEqual(l,r)
@@ -39,9 +39,9 @@ class RankingTests(unittest.TestCase):
       self.assertEqual(set(l.values()),{count})
     quick=e.quick_plan(f)
     by_id={j["id"]:j for j in f}
-    self.assertEqual(len(quick),189)
+    self.assertEqual(len(quick),e.QUICK_COUNT)
     self.assertTrue(all(j==by_id[j["id"]] for j in quick))
-    self.assertEqual(len({tuple(sorted((j["left"],j["right"]))) for j in q+f}),1512)
+    self.assertEqual(len({tuple(sorted((j["left"],j["right"]))) for j in q+f}),e.TOTALS["precise"])
 
   def test_roster_expansion(self):
     from math import comb
@@ -72,20 +72,20 @@ class RankingTests(unittest.TestCase):
       session.start("precise")
       folder=launch.call_args.args[0]
     self.assertEqual(e.read_json(folder/"run.json")["repeats"],2)
-    self.assertEqual(e.read_json(folder/"status.json")["total"],3024)
+    self.assertEqual(e.read_json(folder/"status.json")["total"],2*e.TOTALS["precise"])
     (folder/"stop").touch()
     run(folder,workers=2,runner=fake_match)
     self.assertEqual(e.read_json(folder/"status.json")["state"],"paused")
-    self.assertEqual(len(e.read_json(folder/"fixtures.json")),2016)
+    self.assertEqual(len(e.read_json(folder/"fixtures.json")),2*e.QUALIFIER_COUNT)
     (folder/"stop").unlink()
     run(folder,workers=2,runner=fake_match)
     data=e.read_json(folder/"summary.json")
     matches=data["matches"]
-    self.assertEqual(len(matches),3024)
-    self.assertEqual(len({r["id"] for r in matches}),3024)
-    self.assertEqual(len({r["seed"] for r in matches}),3024)
+    self.assertEqual(len(matches),2*e.TOTALS["precise"])
+    self.assertEqual(len({r["id"] for r in matches}),2*e.TOTALS["precise"])
+    self.assertEqual(len({r["seed"] for r in matches}),2*e.TOTALS["precise"])
     self.assertTrue(all(r["games"]==16 for r in data["qualifiers"]))
-    self.assertTrue(all(r["games"]==32 for r in data["finals"]))
+    self.assertTrue(all(r["games"]==4*(len(e.MAINS)-1) for r in data["finals"]))
     exact=e.read_json(folder/"fixtures.json")
     for phase in ("qualifier","final"):
       originals=[r for r in exact if r["phase"]==phase and not r.get("repeat")]
@@ -99,15 +99,15 @@ class RankingTests(unittest.TestCase):
     with patch.object(reopened,"_launch") as launch:
       reopened.start("quick")
       quick=launch.call_args.args[0]
-    self.assertEqual(e.read_json(quick/"status.json")["total"],378)
+    self.assertEqual(e.read_json(quick/"status.json")["total"],2*e.QUICK_COUNT)
     self.assertEqual(e.read_json(quick/"fixtures.json"),e.quick_plan(exact,2))
     run(quick,workers=2,runner=fake_match)
     saved=e.read_json(quick/"summary.json")
-    self.assertEqual(len(saved["matches"]),378)
+    self.assertEqual(len(saved["matches"]),2*e.QUICK_COUNT)
     self.assertTrue(all(r["games"]==12 for r in saved["finals"]))
     self.assertTrue(all(r["rate"]==saved["meta"]["baseline_rates"][str(r["team"])] for r in saved["finals"]))
     # Standard quick remains the original single-trial subset.
-    self.assertEqual(len(e.quick_plan(exact)),189)
+    self.assertEqual(len(e.quick_plan(exact)),e.QUICK_COUNT)
 
   def test_character_profile_search_click_and_keyboard(self):
     from unittest.mock import Mock
@@ -120,13 +120,14 @@ class RankingTests(unittest.TestCase):
     session.set_tab("roles")
     session.role_phase="qualifier"
     # Clicking the actual character row and searching a partial name share the detail.
+    session.page=next(i//9 for i,r in enumerate(session.summary["qualifier_roles"]["main"]) if r["character"]=="Grim Reaper")
     action,box,_=next(c for c in session.controls() if c[0]=="character:main:Grim Reaper")
     x,y,w,h=box
     session.click(x+10,y+10,app)
     self.assertEqual((session.character,session.character_role,session.role_phase),("Grim Reaper","main","qualifier"))
     profile=session.profile()
     self.assertEqual(sum(r["games"] for r in profile["opponents"]["main"]),profile["overview"]["games"])
-    self.assertEqual(len(profile["builds"]),28)
+    self.assertEqual(len(profile["builds"]),len(e.GROUPS["Grim Reaper"]))
     self.assertTrue(all(session.summary["teams"][r["team"]][0]=="Grim Reaper" for r in profile["builds"]))
     session.activate("search",app)
     # Input WASD characters, whitespace and case-insensitive partial search.
@@ -197,9 +198,9 @@ class RankingTests(unittest.TestCase):
     (folder/"stop").unlink()
     run(folder,workers=2,runner=fake_match)
     data=e.read_json(folder/"summary.json")
-    self.assertEqual(len(data["matches"]),1512)
-    self.assertEqual(len(data["finals"]),63)
-    self.assertEqual(len(data["qualifiers"]),252)
+    self.assertEqual(len(data["matches"]),e.TOTALS["precise"])
+    self.assertEqual(len(data["finals"]),e.FINALIST_COUNT)
+    self.assertEqual(len(data["qualifiers"]),len(e.TEAMS))
     self.assertTrue(all((folder/f"{n}.csv").exists() for n in
                          ("matches","roles","matchups","qualifiers","finals","analytics","scoring_events","break_events","match_analytics")))
     reopened=RankingSession(self.root)
@@ -215,15 +216,15 @@ class RankingTests(unittest.TestCase):
     run(quick_folder,workers=2,runner=fake_match)
     reopened=RankingSession(self.root)
     self.assertEqual(reopened.summary["meta"]["mode"],"quick")
-    self.assertEqual(len(reopened.summary["matches"]),189)
+    self.assertEqual(len(reopened.summary["matches"]),e.QUICK_COUNT)
     self.assertEqual(len(reopened.history),2)
     self.assertEqual(reopened.summary["qualifiers"],[])
     baseline=reopened.summary["meta"]["baseline_rates"]
-    self.assertEqual(len(baseline),63)
+    self.assertEqual(len(baseline),e.FINALIST_COUNT)
     for row in reopened.summary["finals"]:
       self.assertAlmostEqual(row["rate"],baseline[str(row["team"])])
     reopened.select(folder.name)
-    self.assertEqual(len(reopened.summary["qualifiers"]),252)
+    self.assertEqual(len(reopened.summary["qualifiers"]),len(e.TEAMS))
     reopened.set_tab("history")
     self.assertEqual(len(reopened.rows()),2)
     app=SimpleNamespace()

@@ -40,6 +40,7 @@ from smash_demo.shared.simulation.abilities.haste import (
     haste_strength,
 )
 from smash_demo.shared.simulation.zone_corrosion import advance_zone_corrosion
+from smash_demo.shared.simulation.abilities.poisoner import emit_poison_gas, advance_poison_ball, apply_poison_damage
 from smash_demo.shared.simulation.ball_timers import (
     advance_castle_damage_cooldowns,
     advance_damage_popups,
@@ -86,6 +87,10 @@ class Ball:
     self.booom_basic_events = []
     self.booom_blast = None
     self.booom_remote_requested = False
+    self.poison_clouds = []
+    self.poison_emit_at = {}
+    self.poison_pending = {1:{},2:{}}
+    self.poison_until = [0,0]
     self.reset()
 
   @property
@@ -196,6 +201,8 @@ class Ball:
     players = (p1, p2, *extra_players)
     from smash_demo.shared.simulation.abilities.grim_reaper import advance_grim_effects
     remote_origin = (self.x,self.y) if self.booom_remote_requested else None
+    before = self.elapsed
+    emitters = tuple(p for p in players if p.poison_main_timer>0)
     normal_speed = prepare_ball_tick(self, dt, players)
     advance_grim_effects(self, players, dt)
 
@@ -229,6 +236,8 @@ class Ball:
 
       resolve_horizontal_boundary(self, players, p1, p2)
 
+      if emitters:
+        emit_poison_gas(self,emitters,before+(step+1)*step_dt)
       self.advance_zone_corrosion(step_dt, p1, p2)
 
     # A same-tick physical return/castle contact takes priority over a
@@ -236,6 +245,11 @@ class Ball:
     if self.booom_remote_requested:
       self.booom_remote_requested = False
       self.detonate_booom(players, origin=remote_origin)
+    if self.poison_clouds or self.poison_pending[1] or self.poison_pending[2]:
+      advance_poison_ball(self,players,before)
+
+  def apply_poison_damage(self,target,attacker,amount):
+    apply_poison_damage(self,target,attacker,amount)
 
   def detonate_booom(self, players, origin=None):
     detonate_booom(self, players, origin=origin)

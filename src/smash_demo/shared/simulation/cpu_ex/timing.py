@@ -365,6 +365,9 @@ def decide(p, e, b):
     elif main == "Power":
       if attack or near < 115:
         press(2)
+    elif main == "Poisoner":
+      if attack or (defend and st <= p.max_stamina-10) or (ux>0 and p.sp>=50 and b.last_touch_pid==p.pid):
+        press(2)
     elif main == "Rainbless":
       if loss >= 30 or (loss >= 16 and defend):
         press(2)
@@ -409,6 +412,8 @@ def decide(p, e, b):
         n = damage_score(p, e, b, s, p.choice / 60, smash, main == "Booom" and 2 in p.requests)
       elif s == "Booom" and ux > 0 and (opp < 155) and (e.stamina < 38):
         n = 60
+      elif s == "Poisoner" and p.poison_sub_timer<=0 and ux>0 and (eta<0.45 or (attack and (smash or e.is_broken))):
+        n = 82 if smash or e.is_broken else 63
       elif s == "Shrine Maiden":
         n = miko_priority(p,e,b,p.choice/60,smash)
       elif s == "Speed" and p.action:

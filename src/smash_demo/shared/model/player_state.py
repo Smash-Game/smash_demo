@@ -11,6 +11,7 @@ ONLINE_PLAYER_STATE_FIELDS = (
     "alcohol", "drinker_bottles", "drinker_charge", "drinker_phase", "haste_smash_sealed",
     "miko_next", "miko_timers", "grim_active", "blood_points", "grim_sub_timer",
     "grim_main_timer", "grim_hp_bonus", "grim_smashes_remaining",
+    "poison_main_timer", "poison_passive_cd", "poison_sub_timer",
 )
 
 

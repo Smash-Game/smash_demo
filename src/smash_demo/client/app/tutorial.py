@@ -343,7 +343,11 @@ def observe_tutorial(app):
       t.last_opponent_hp = app.p2.hp
     done = t.phase >= 2
   elif kind == "sub":
-    if character == "Grim Reaper":
+    if character == "Poisoner":
+      if p.basic_uses[0]<t.initial_sub_uses:
+        t.phase=1
+      done=t.phase==1 and bool(ball.poison_pending[app.p2.side])
+    elif character == "Grim Reaper":
       done = p.basic_uses[0] < t.initial_sub_uses
     elif character == "Power":
       if t.phase == 0 and p.basic_power_timer > 0:
@@ -381,6 +385,8 @@ def observe_tutorial(app):
       done = t.phase == 1 and t.dash_window > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
     else:
       done = p.slot_cooldowns[0] > 0 and app.p2.booom_debuff_timer > 0
+  elif character == "Poisoner":
+    done=p.poison_main_timer>0 and bool(ball.poison_clouds)
   elif character == "Grim Reaper":
     done = p.grim_active and p.blood_points > 0
   elif character == "Haste":

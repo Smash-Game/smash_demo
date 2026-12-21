@@ -9,7 +9,7 @@ from smash_demo.shared.rules.player import (
 )
 from smash_demo.shared.rules.skills import (
     BASIC_SKILL_USES,
-    DRINKER_MAX_BOTTLES,
+    DRINKER_MAX_BOTTLES, POISON_ST_BONUS,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
@@ -108,6 +108,9 @@ class Player:
     self.blood_points = 0.0
     self.grim_sub_blood_uses = {}
     self.grim_sub_timer = 0.0
+    self.poison_main_timer = 0.0
+    self.poison_passive_cd = 0.0
+    self.poison_sub_timer = 0.0
     self.match_ball = None
     self.heal_timer = 0.0
     self.giant_timer = 0.0
@@ -150,7 +153,8 @@ class Player:
 
   @property
   def max_stamina(self):
-    return player_stats.base_stats(self).max_stamina + player_stats.blood_stamina_bonus(self)
+    return (player_stats.base_stats(self).max_stamina + player_stats.blood_stamina_bonus(self)
+            + (POISON_ST_BONUS if self.poison_main_timer > 0 else 0))
 
   @property
   def hp(self):

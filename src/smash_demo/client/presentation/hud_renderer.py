@@ -492,6 +492,8 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   )
   if not p.fixed_team:
     status_str += f"  Deck: {len(p.deck)}"
+  elif p.fixed_team[2] == "Poisoner":
+    status_str += "  POISON READY" if p.poison_passive_cd<=0 else f"  POISON {p.poison_passive_cd:.0f}s"
   elif p.fixed_team[2] == "Grim Reaper":
     status_str += f"  BLOOD LV {blood_level(p)}"
   info_txt = assets.font_s.render(
@@ -601,12 +603,18 @@ def _skill_display_state(player, ball, index, skill, cooldown, remote_ready=Fals
     return "READY", smash_charge_progress(player.sp, stock_limit)
   if getattr(player, 'fixed_team', None) and index < 2 and not player.has_basic_uses(index):
     return "OUT", 0.0
+  if skill=="Poisoner" and index==2 and getattr(player,"poison_main_timer",0)>0:
+    return f"ACTIVE {player.poison_main_timer:.1f}s", player.poison_main_timer/7
+  if skill=="Poisoner" and index<2 and getattr(player,"poison_sub_timer",0)>0:
+    return f"TOXIN {player.poison_sub_timer:.1f}s", player.poison_sub_timer/6
   if cooldown > 0:
     duration = FIXED_COOLDOWNS[index] if getattr(player, 'fixed_team', None) and index < 3 else SKILL_COOLDOWN
     if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Shrine Maiden':
       duration = MIKO_MAIN_DURATION
     if getattr(player, 'fixed_team', None) and index == 2 and skill == 'Giant':
       duration = GIANT_MAIN_COOLDOWN
+    if getattr(player,"fixed_team",None) and index==2 and skill=="Poisoner":
+      duration=21.0
     if getattr(player, "fixed_team", None) and index == 2 and skill == "Speed":
       duration = SPEED_MAIN_COOLDOWN
     return f"{cooldown:.1f}s", max(0.0, min(1.0, 1 - cooldown / duration))
@@ -815,6 +823,12 @@ def _skill_motif(pygame_mod, skill):
     draw.polygon(layer, ink, [(32, 7), (37, 25), (55, 32), (37, 38),
                               (32, 57), (27, 38), (9, 32), (27, 25)], 4)
     draw.circle(layer, ink, (32, 32), 5, 2)
+  elif skill == 'Poisoner':
+    draw.polygon(layer,ink,[(25,9),(39,9),(39,25),(53,48),(49,55),(15,55),(11,48),(25,25)],3)
+    draw.line(layer,soft,(18,42),(46,42),3)
+    draw.circle(layer,ink,(26,47),3)
+    draw.circle(layer,ink,(38,35),3)
+    draw.line(layer,ink,(22,8),(42,8),4)
   elif skill == 'Grim Reaper':
     draw.lines(layer, ink, False, [(20, 57), (27, 43), (35, 28), (46, 12)], 5)
     draw.lines(layer, ink, False, [(17, 12), (28, 5), (42, 6), (53, 13), (58, 23), (46, 17), (34, 17), (24, 21)], 5)
