@@ -79,6 +79,7 @@ class ExPlayer(Player):
     self.queue = {}
     self.target = (self.x, self.y)
     self.recovery_route = None
+    self.recovery_early = False
     self.burst_until = self.finish_until = -1
     self.burst_kind = None
     self.last_attack = -500
@@ -145,11 +146,15 @@ class ExPlayer(Player):
     ):
       self.action = self.aim = None
     recovery = recover(self, b)
-    if recovery is not None and "Speed" in self.slots[:2] and not self.dash_timer:
-      # A missed ball is a detour, not a straight defensive interception.
-      recovery_aim = blink_direction(self, e, b, self.choice/60, recovery)
-      if recovery_aim is not None:
-        self.action, self.aim = "recover", recovery_aim
+    if recovery is not None:
+      # A detour takes precedence over stale attack/burst targets. Keep
+      # the motor delay, but do not issue incompatible attack/skill intents.
+      self.action = self.aim = None
+      self.burst_until = f-1
+      if "Speed" in self.slots[:2] and not self.dash_timer:
+        recovery_aim = blink_direction(self,e,b,self.choice/60,recovery)
+        if recovery_aim is not None:
+          self.action,self.aim = "recover",recovery_aim
     timing.decide(self, e, b)
     # Prepare a possible emergency save early enough for the skill delay.
     # This queues a check, not an unconditional activation.
@@ -224,7 +229,7 @@ class ExPlayer(Player):
             if skill_aim is None:
               continue
         if i < 3 and self.slots[i] == "Speed" and action == "spin":
-          if not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
+          if self.recovery_route or not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
             continue
           if i < 2 and self.stamina <= self.stamina_cost(10) + STAMINA_COST_ON_HIT:
             continue

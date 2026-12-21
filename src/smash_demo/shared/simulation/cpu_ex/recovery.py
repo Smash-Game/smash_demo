@@ -15,101 +15,234 @@ from .strategy import path
 HEADINGS = tuple((cos(radians(a)), sin(radians(a))) for a in range(0, 91, 10))
 
 
-def recover(p, b):
+# The decision can be made before the actual pass, without removing the
+# simulation's normal motor/skill delays.
+EARLY_PASS_HORIZON = .42
+STEER_HORIZON = .30
+
+
+def _bounds(p, b):
   d = 1 if p.side == 1 else -1
-  gap = (b.x - p.x) * d
-  radius = p.radius + b.radius
+  g = b.geometry
+  home = g.field_left if d == 1 else g.field_right
+  back = home + d * (p.core_radius + PLAYER_CASTLE_CORE_GAP*p.scale)
+  front = (g.left_move_limit if d == 1 else g.right_move_limit) - d*p.core_radius
+  lo = g.field_top + PLAYER_RADIUS*p.scale
+  hi = g.field_bottom - PLAYER_RADIUS*p.scale
+  return d, back, front, lo, hi
+
+
+def _clamp_position(x, y, bounds):
+  d, back, front, lo, hi = bounds
+  return (back + d*max(0, min((front-back)*d, (x-back)*d)),
+          max(lo, min(hi, y)))
+
+
+def _project_player(p, t, bounds):
+  """Continue committed input until the next motor command can execute."""
+  if p.dash_timer:
+    travel = _dash_distance(p)*min(t,p.dash_timer)/DASH_DURATION
+    return _clamp_position(p.x+p.dash_direction[0]*travel,
+                           p.y+p.dash_direction[1]*travel, bounds)
+  dx, dy = p.target[0]-p.x, p.target[1]-p.y
+  u = min(1, p.current_speed*t/max(1e-9,hypot(dx,dy)))
+  return _clamp_position(p.x+dx*u,p.y+dy*u,bounds)
+
+
+def _direct_contact(p, b, points, bounds, delay):
+  """Can we still return the incoming ball on its front (castle) side?"""
+  d, back, front, lo, hi = bounds
+  radius = p.radius+b.radius
+  px, py = _project_player(p,delay,bounds)
+  for t, x, y in points:
+    if t > EARLY_PASS_HORIZON:
+      break
+    # Once the ball passes our original x, use the detour, not a late chase.
+    if (x-p.x)*d < 0:
+      break
+    if t <= delay:
+      tx, ty = _project_player(p,t,bounds)
+      if (x-tx)*d >= 0 and hypot(x-tx,y-ty) <= radius:
+        return True
+      continue
+    reach = p.current_speed*(t-delay)
+    # Several possible normals on the front of the aura, including
+    # off-centre returns and the actual (clamped) vertical field limits.
+    for offset in (0, -.5, .5, -.8, .8):
+      oy = offset*radius*.9
+      ox = (radius*.9)**2-oy**2
+      tx, ty = _clamp_position(x-d*ox**.5, y+oy, bounds)
+      if (x-tx)*d >= 0 and hypot(x-tx,y-ty) <= radius and hypot(tx-px,ty-py) <= reach:
+        return True
+  return False
+
+
+def _will_pass(p, b, points, bounds, delay):
+  d = bounds[0]
+  gap = (b.x-p.x)*d
+  if gap < 0 or b.vx*d >= 0:
+    return False
+  # Only commit when the observed trajectory predicts a real near-term miss.
+  # The sampled path includes walls and spin, unlike a linear Y extrapolation.
+  if not any(t <= EARLY_PASS_HORIZON and (x-p.x)*d <= 0
+             for t,x,y in points):
+    return False
+  return not _direct_contact(p,b,points,bounds,delay)
+
+
+
+def _retreat_intercept(p, b, bounds, delay):
+  """When the ball is still ahead, run to a deeper return, not away from Y."""
+  d, back, front, lo, hi = bounds
+  px, py = _project_player(p,delay,bounds)
+  radius = p.radius+b.radius
+  best = None
+  # Before the castle rebound, search for a reachable contact from behind
+  # the ball. If none fits, minimize the remaining distance to that contact.
+  for t,x,y in path(b):
+    if t <= delay:
+      continue
+    for offset in (0,-.5,.5):
+      oy = offset*radius
+      ox = ((radius*.93)**2-oy**2)**.5
+      tx,ty = _clamp_position(x-d*ox,y+oy,bounds)
+      if (tx-p.x)*d >= 0 or (x-tx)*d < 0 or hypot(x-tx,y-ty) > radius:
+        continue
+      reach = p.current_speed*(t-delay)
+      missing = max(0,hypot(tx-px,ty-py)-reach)
+      score = missing + p.current_speed*.10*t
+      if best is None or score < best[0]:
+        best = score,tx,ty
+  if best:
+    return best[1]-p.x,best[2]-p.y
+  return None
+
+def _detour_sides(p, b, bounds, px, points, delay, preferred):
+  """A path is infeasible if the player centre cannot fit past the aura."""
+  _, _, _, lo, hi = bounds
+  radius = p.radius+b.radius
+  # Consider the ball now and while the player can be crossing its x.
+  # A wall side must have a whole contact radius of usable centre space.
+  ys = [b.y]
+  ys += [y for t,x,y in points if delay <= t <= delay+STEER_HORIZON
+         and abs(x-px) <= radius + p.current_speed*STEER_HORIZON]
+  room = {-1: min(y-lo for y in ys), 1: min(hi-y for y in ys)}
+  legal = [s for s in (preferred,-preferred) if room[s] >= radius+7*p.scale]
+  if legal:
+    return legal, room
+  # A fast vertical rebound can make *both* sides temporarily restricted;
+  # choose the larger corridor instead of stopping at a clipped target.
+  if room[preferred] > 0 and room[preferred] >= room[-preferred]-12*p.scale:
+    return [preferred],room
+  return [max((preferred,-preferred),key=lambda s:room[s])],room
+
+
+def recover(p, b):
+  bounds = _bounds(p,b)
+  d, back, front, lo, hi = bounds
+  gap = (b.x-p.x)*d
+  radius = p.radius+b.radius
   route = p.recovery_route
-  if p.is_broken or gap >= radius:
+  if p.is_broken:
+    p.recovery_route = None
+    p.recovery_early = False
+    return None
+  if route and gap < 0:
+    p.recovery_early = False
+  if route and gap >= radius and not getattr(p,"recovery_early",False):
     p.recovery_route = None
     return None
   if p.dash_timer and route is None:
     return None
-  g = b.geometry
-  home = g.field_left if d == 1 else g.field_right
-  delay = p.motor / 60
+  delay = p.motor/60
+  # Avoid trajectory work during ordinary rallies far in front of us.
+  if gap >= radius and (b.vx*d >= 0 or gap > max(0,-b.vx*d)*EARLY_PASS_HORIZON+radius):
+    p.recovery_route = None
+    p.recovery_early = False
+    return None
+  points = list(path(b,rebound=True))
+  early = _will_pass(p,b,points,bounds,delay)
+  if gap >= radius and not early:
+    p.recovery_route = None
+    p.recovery_early = False
+    return None
+  if route is None and gap >= 0 and not early:
+    return None
   if route is None:
-    if gap >= 0:
-      if b.vx*d >= 0 or gap > abs(b.vx)*delay or p.action == "save":
-        return None
-      if abs(b.y + b.vy*gap/abs(b.vx) - p.y) < radius + 6:
-        return None
-    elif b.vx*d > 0 and (b.x-home)*d > 150*p.scale + b.radius:
-      return None
+    p.recovery_early = early and gap >= 0
 
-  lo = g.field_top + PLAYER_RADIUS * p.scale
-  hi = g.field_bottom - PLAYER_RADIUS * p.scale
-  back = home + d * (p.core_radius + PLAYER_CASTLE_CORE_GAP * p.scale)
   speed = p.current_speed
-  # Approximate travel under the existing command before the new input arrives.
-  dx, dy = p.target[0]-p.x, p.target[1]-p.y
-  if p.dash_timer:
-    # Forecast the position at the end of the committed dash before steering.
-    # Its fixed side survives the dash; the following command can then turn
-    # towards the castle instead of continuing a stale lateral movement.
-    travel = _dash_distance(p) * min(delay, p.dash_timer) / DASH_DURATION
-    px = back + d * max(0, (p.x-back)*d + p.dash_direction[0]*travel*d)
-    py = max(lo, min(hi, p.y+p.dash_direction[1]*travel))
-  else:
-    ratio = min(1, speed*delay/max(1, hypot(dx, dy)))
-    px, py = p.x + ratio*dx, p.y + ratio*dy
+  px, py = _project_player(p,delay,bounds)
   samples = []
-  last = (b.x, b.y)
-  for t, x, y in path(b, rebound=True):
+  last = (b.x,b.y)
+  for t,x,y in points:
     if t <= delay:
-      last = (x, y)
-    else:
-      samples.append((speed*(t-delay), x, y))
+      last = (x,y)
+    elif t <= delay+STEER_HORIZON:
+      samples.append((speed*(t-delay),x,y))
   if not samples:
     return None
-  preferred = 1 if py >= samples[0][2] else -1
-  signs = (route[0],) if route else (preferred, -preferred)
-  margin = radius + 7*p.scale
-  # Earliest reachable position one contact radius on the home side.
-  intercept = next(((x-d*radius, y) for reach, x, y in samples
-                    if (x-back)*d >= radius and hypot(x-d*radius-px, y-py) <= reach), None)
+
+  preferred = route[0] if route else (1 if py >= samples[0][2] else -1)
+  signs,_room = _detour_sides(p,b,bounds,px,points,delay,preferred)
+  # Keep the chosen side unless the field/ball path makes it impossible.
+  # This avoids oscillation as the observed ball jitters or rebounds.
+  if route and route[0] in signs:
+    signs = [route[0]]
+  if gap >= 0 and p.recovery_early and b.vx*d < 0:
+    # A deeper front-side contact need not go around the ball at all.
+    # Once the ball actually passes us, use the swept detour below.
+    approach = _retreat_intercept(p,b,bounds,delay)
+    if approach is not None:
+      p.recovery_route = signs[0],0
+      return approach
+  margin = radius+7*p.scale
   best = None
   for sign in signs:
-    for index, (forward, lateral) in enumerate(HEADINGS):
-      clearance = margin
-      rx, ry = px-last[0], py-last[1]
-      for travel, x, y in samples:
-        # A short steering horizon lets us turn toward the normal intercept
-        # once past the tangent instead of committing to a straight dash.
-        if travel > speed*.35:
+    for index,(forward,lateral) in enumerate(HEADINGS):
+      rx,ry = px-last[0],py-last[1]
+      clearance = hypot(rx,ry)
+      clear_time = None
+      tx,ty = px,py
+      for travel,x,y in samples:
+        tx,ty = _clamp_position(px-d*forward*travel,
+                                 py+sign*lateral*travel,bounds)
+        ux,uy = tx-x-rx,ty-y-ry
+        u = max(0,min(1,-(rx*ux+ry*uy)/max(1e-9,ux*ux+uy*uy)))
+        # Check the swept segment even if its endpoint reaches the safe
+        # side: do not take a shortcut through the ball.
+        clearance = min(clearance,hypot(rx+u*ux,ry+u*uy))
+        rx,ry = tx-x,ty-y
+        if (x-tx)*d >= radius:
+          clear_time = travel/speed if speed else STEER_HORIZON
           break
-        tx = back + d*max(0, (px-back)*d - forward*travel)
-        ty = max(lo, min(hi, py + sign*lateral*travel))
-        # Closest point on the relative motion segment, including fast smashes.
-        ux, uy = tx-x-rx, ty-y-ry
-        u = max(0, min(1, -(rx*ux+ry*uy)/max(1e-9, ux*ux+uy*uy)))
-        clearance = min(clearance, hypot(rx+u*ux, ry+u*uy))
-        rx, ry = tx-x, ty-y
-        if (x-tx)*d >= margin:
-          break
-      score = clearance - index * .8
-      if intercept:
-        lead = min(speed*.24, hypot(intercept[0]-px, intercept[1]-py))
-        score -= .035*hypot(px-d*forward*lead-intercept[0], py+sign*lateral*lead-intercept[1])
-      if clearance < margin:
-        # If contact is already inevitable, favour separation on the next step.
-        score += .25 * min(margin, hypot(rx, ry))
-      if route:
-        score -= abs(index-route[1]) * .6
-      if best is None or score > best[0]:
-        best = score, sign, index
-      if clearance >= margin:
-        break
-  _, sign, index = best
-  if route:
-    index = max(route[1]-2, min(route[1]+2, index))
-  p.recovery_route = sign, index
-  forward, lateral = HEADINGS[index]
-  length = speed*.24
-  tx = back + d*max(0, (px-back)*d - forward*length)
-  ty = max(lo, min(hi, py + sign*lateral*length))
-  return min(0, (tx-p.x)*d)*d, sign*max(0, (ty-p.y)*sign)
 
+      progress = (px-tx)*d
+      separation = sign*(ty-y)
+      remaining = max(0,margin-(x-tx)*d)+max(0,margin-separation)
+      # Safe directions beat risky ones. Among them prefer finishing the
+      # detour early, or making real castle-side progress right away.
+      # Penalize wall-clipped motion even when the ball alone moves away.
+      unsafe = max(0,radius-clearance)
+      clipped = max(0,travel-hypot(tx-px,ty-py))
+      score = (-(remaining if clear_time is None else 0)
+               + .28*progress - 4*unsafe - .4*clipped
+               - (clear_time if clear_time is not None else STEER_HORIZON+.10)*speed
+               - .7*index)
+      if route and route[0] == sign:
+        score -= .8*abs(index-route[1])
+      if best is None or score > best[0]:
+        best = score,sign,index
+  _,sign,index = best
+  # No forced index-rate limit: the correct tangent may change sharply
+  # at a rebound. The side lock supplies stability, not a delayed turn.
+  p.recovery_route = sign,index
+  forward,lateral = HEADINGS[index]
+  length = speed*.24
+  tx,ty = _clamp_position(px-d*forward*length,py+sign*lateral*length,bounds)
+  # Queue a concrete castleward target; never turn back towards the enemy
+  # because a stale projected target happens to lie on the other side.
+  return min(0,(tx-p.x)*d)*d, sign*max(0,(ty-p.y)*sign)
 
 
 def _dash_distance(p):
@@ -168,6 +301,9 @@ def blink_direction(p, e, b, delay=0, move=None):
   # Interpolate the observed trajectory at the exact blink start/end.
   # Existing path() includes vertical walls, spin, and castle rebounds.
   samples = [(0, b.x, b.y)] + list(path(b, rebound=True))
+  sides,room = _detour_sides(p,b,_bounds(p,b),px,samples[1:],delay,sign)
+  if sign not in sides or room[sign] < radius:
+    return None
   def ball_at(t):
     for (t0, x0, y0), (t1, x1, y1) in zip(samples, samples[1:]):
       if t <= t1:
