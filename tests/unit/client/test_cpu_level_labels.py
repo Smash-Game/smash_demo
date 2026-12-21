@@ -1,16 +1,25 @@
 import unittest
 from smash_demo.client.app.state import ClientAppState,menu_choices
 
+
 class CpuLevelLabelTests(unittest.TestCase):
-  def test_level_five_display_name(self):
+  def test_all_difficulty_names_and_selected_seat(self):
     s = ClientAppState(fixed_mode=True,menu_stage="level")
-    for jp,name in ((True,"ぼけなす"),(False,"Bokenasu")):
-      self.assertEqual(menu_choices(s,jp)[4],f"Lv5  {name}")
+    for jp,names in ((True,("初心者向け","やさしい","ふつう","強い","ぼけなす")),
+                     (False,("Beginner","Easy","Normal","Strong","Bokenasu"))):
+      self.assertEqual(menu_choices(s,jp),
+                       tuple(f"Lv{i}  {name}" for i,name in enumerate(names,1)))
       s.menu_stage="local"
       s.picker="level"
-      s.levels[0]=5
-      self.assertEqual(menu_choices(s,jp)[4],f"Lv5 {name}")
-      self.assertEqual(s.seat_label(0,jp),f"CPU Lv5 {name}")
-      s.levels[0]=4
-      self.assertEqual(s.seat_label(0,jp),"CPU Lv4")
+      self.assertEqual(menu_choices(s,jp),
+                       tuple(f"Lv{i} {name}" for i,name in enumerate(names,1)))
+      for i,name in enumerate(names,1):
+        s.levels[0]=i
+        self.assertEqual(s.seat_label(0,jp),f"CPU Lv{i} {name}")
       s.menu_stage="level"
+
+  def test_card_and_doubles_keep_four_named_difficulties(self):
+    for doubles in (False,True):
+      s=ClientAppState(fixed_mode=False,doubles_mode=doubles,menu_stage="local",picker="level")
+      self.assertEqual(menu_choices(s,True),
+                       ("Lv1 初心者向け","Lv2 やさしい","Lv3 ふつう","Lv4 強い"))

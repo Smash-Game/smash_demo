@@ -1,6 +1,7 @@
 """ヘルプ・設定・ペアリング・ポーズ・ゲームオーバー画面。"""
 from smash_demo.client.app.state import (
     current_online_gameover_choices,
+    cpu_level_label,
     lobby_leave_choices,
     online_roster_has_matchup,
 )
@@ -151,7 +152,8 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
   cx, cy = geom.center_x, geom.height // 2
   winner = app_state.winner or ""
   if not assets.use_jp:
-    winner = winner.replace("ぼけなす", "Bokenasu")
+    for level in range(1, 6):
+      winner = winner.replace(f"CPU {cpu_level_label(level)}", f"CPU {cpu_level_label(level, False)}")
   w_txt = assets.font_l.render(winner, True, YELLOW)
   screen.blit(w_txt, (cx - w_txt.get_width() // 2, cy - 125))
   client = app_state.online_client

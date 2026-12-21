@@ -15,11 +15,13 @@ from smash_demo.shared.rules import (
 )
 
 # The setup screen orders slots differently from the simulation's team data.
-EX_DISPLAY_NAME = "ぼけなす"
-EX_DISPLAY_NAME_FALLBACK = "Bokenasu"
+CPU_LEVEL_NAMES_JP = ("初心者向け", "やさしい", "ふつう", "強い", "ぼけなす")
+CPU_LEVEL_NAMES_EN = ("Beginner", "Easy", "Normal", "Strong", "Bokenasu")
 
-def ex_display_name(use_jp=True):
-  return EX_DISPLAY_NAME if use_jp else EX_DISPLAY_NAME_FALLBACK
+
+def cpu_level_label(level, use_jp=True, gap=" "):
+  names = CPU_LEVEL_NAMES_JP if use_jp else CPU_LEVEL_NAMES_EN
+  return f"Lv{level}{gap}{names[level - 1]}" if 1 <= level <= len(names) else f"Lv{level}"
 
 RANDOM_PICK = "Random"
 SETUP_CHOICES = (*CHARACTERS, RANDOM_PICK)
@@ -100,7 +102,7 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
     if app_state.picker == "role":
       return ("1P", "2P", "CPU")
     if app_state.picker == "level":
-      return tuple(f"Lv{i}" for i in range(1, 5)) + ((f"Lv5 {ex_display_name(use_jp)}",) if app_state.fixed_mode else ())
+      return tuple(cpu_level_label(i, use_jp) for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
     seats = tuple(app_state.seat_label(i, use_jp) for i in range(len(app_state.levels)))
     if app_state.local_mode != "card":
       return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
@@ -108,14 +110,8 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
       return seats + (("観戦開始" if use_jp else "Watch match"),)
     return seats + (("試合開始" if use_jp else "Start match"),)
   if stage == "level":
-    levels = (
-        ("Lv1  初心者向け", "Lv2  やさしい", "Lv3  ふつう", "Lv4  強い")
-        if use_jp
-        else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
-    )
-    if app_state.fixed_mode and not app_state.doubles_mode:
-      return levels + (f"Lv5  {ex_display_name(use_jp)}",)
-    return levels
+    return tuple(cpu_level_label(i, use_jp, gap="  ")
+                 for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
   if stage == "cpu_team":
     return (
         ("おすすめ構成", "CPUカスタム")
@@ -249,7 +245,7 @@ class ClientAppState:
     level = self.levels[seat]
     if level <= 0:
       return f"{self.control_for(seat)}P"
-    return f"CPU Lv5 {ex_display_name(use_jp)}" if level == 5 else f"CPU Lv{level}"
+    return f"CPU {cpu_level_label(level, use_jp)}"
 
   def panel_seat(self, panel):
     return self.setup_page + panel * (len(self.levels) // 2)
