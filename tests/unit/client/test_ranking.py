@@ -43,6 +43,47 @@ class RankingTests(unittest.TestCase):
     self.assertTrue(all(j==by_id[j["id"]] for j in quick))
     self.assertEqual(len({tuple(sorted((j["left"],j["right"]))) for j in q+f}),1512)
 
+  def test_roster_expansion(self):
+    from math import comb
+    for n in (10,12,16):
+      mains,teams,groups,finalists,rounds,totals=e.roster_spec([f"Character {i}" for i in range(n)])
+      self.assertEqual(len(teams),n*comb(n-1,2))
+      self.assertEqual(totals["precise"],4*len(teams)+7*n*(n-1))
+      self.assertEqual(totals["quick"],21*n)
+      with patch.multiple(e,MAINS=mains,TEAMS=teams,GROUPS=groups,
+                          FINALISTS_PER_MAIN=finalists,QUICK_ROUNDS=rounds,TOTALS=totals,
+                          FINALIST_COUNT=n*finalists,QUICK_COUNT=totals["quick"]):
+        q,f=self.plan()
+        quick=e.quick_plan(f)
+        self.assertEqual(len(q)+len(f),totals["precise"])
+        self.assertEqual(len(quick),totals["quick"])
+        self.assertEqual(len({tuple(sorted((j["left"],j["right"]))) for j in q+f}),totals["precise"])
+        for schedule,count,num in ((q,4,len(teams)),(f,n-1,n*7),(quick,3,n*7)):
+          l=Counter(j["left"] for j in schedule)
+          self.assertEqual(l,Counter(j["right"] for j in schedule))
+          self.assertEqual(len(l),num)
+          self.assertEqual(set(l.values()),{count})
+
+  def test_observed_metrics(self):
+    from smash_demo.client.app.ranking_metrics import analytics,new_metrics
+    a,b=new_metrics(),new_metrics()
+    a.update(break_times=[5.2,10.],break_ticks=180,returns=20,converted=5,castle_hits=5,
+             skills=[2,3,1],causes={"smash":2,"break":3})
+    b.update(break_times=[18.],break_ticks=60,castle_hits=1,causes={"spin":1},castle_hp=12.)
+    teams=e.TEAMS
+    r={"left":0,"right":len(e.GROUPS[e.MAINS[0]]),"winner":1,"seconds":30.,"telemetry":{"players":[a,b]}}
+    v={row["id"]:row for row in analytics([r],teams)["team"]}[0]
+    self.assertEqual(v["wins"]["hist"],[1,0,0,0,0,0])
+    self.assertEqual(v["self_breaks"],2)
+    self.assertEqual(v["self_break_rate"],100)
+    self.assertEqual(v["self_break_time"],10)
+    self.assertEqual(v["self_conversion"],25)
+    self.assertEqual(v["opp_castle_hp"],12)
+    self.assertEqual(v["causes"]["break"],3)
+    self.assertEqual(v["against"]["spin"],1)
+    del r["telemetry"]
+    self.assertNotIn("self_break_rate",analytics([r],teams)["team"][0])
+
   def test_real_physics_is_deterministic(self):
     q,_,_=e.qualifier_plan()
     with patch.object(e,"CAP_TICKS",90):
@@ -73,7 +114,7 @@ class RankingTests(unittest.TestCase):
     self.assertEqual(len(data["finals"]),63)
     self.assertEqual(len(data["qualifiers"]),252)
     self.assertTrue(all((folder/f"{n}.csv").exists() for n in
-                         ("matches","roles","matchups","qualifiers","finals")))
+                         ("matches","roles","matchups","qualifiers","finals","analytics","scoring_events","break_events","match_analytics")))
     reopened=RankingSession(self.root)
     self.assertEqual(reopened.precise,folder.name)
     self.assertEqual(reopened.summary["meta"]["mode"],"precise")
@@ -131,6 +172,28 @@ class RankingTests(unittest.TestCase):
       if tab in ("roles","matchup"):
         session.role_phase="qualifier"
         draw_ranking(pg,screen,None,app,assets,None)
+    session.set_tab("finals")
+    session.activate("filter_main",app)
+    session.activate("pick:"+e.MAINS[0],app)
+    self.assertTrue(session.rows())
+    self.assertTrue(all(e.TEAMS[r["team"]][0]==e.MAINS[0] for r in session.rows()))
+    session.activate("filter_sort",app)
+    session.activate("pick:mean_win",app)
+    session.activate("team:"+str(session.rows()[0]["team"]),app)
+    draw_ranking(pg,screen,None,app,assets,None)
+    session.activate("detail_log",app)
+    session.activate("match:"+session.rows()[0]["id"],app)
+    draw_ranking(pg,screen,None,app,assets,None)
+    session.set_tab("analytics")
+    from smash_demo.client.app.ranking import ANALYSIS_VIEWS
+    for scope in ("team","main","sub"):
+      session.analysis_scope=scope
+      for view in ANALYSIS_VIEWS:
+        session.analysis_view=view
+        draw_ranking(pg,screen,None,app,assets,None)
+    session.activate("filter_view",app)
+    draw_ranking(pg,screen,None,app,assets,None)
+    session.activate("filter_cancel",app)
     meta={**meta,"mode":"quick","baseline":"precise-test"}
     session.summary=e.summarize(meta,[fake_match(x) for x in e.quick_plan(f)])
     for tab in TABS:

@@ -4,7 +4,7 @@ from ...rules.modes import BASIC_HEAL_AMOUNT
 from math import ceil, hypot
 from smash_demo.shared.rules.ball import BALL_BASE_DAMAGE
 from copy import copy
-from .strategy import path
+from .strategy import path, PROFILES
 from .corrosion import escape_smash
 from .rain_guard import plan, threats, two_cast_window
 from .finish import DAMAGE_SUBS, blast_radius, damage_score
@@ -370,6 +370,8 @@ def decide(p, e, b):
         press(2)
     elif main == "Shrine Maiden" and (p.miko_next != 2 or loss > 8 or risk < 0.85 or near < 160):
       press(2)
+    elif main not in PROFILES and (attack or defend):
+      press(2)
   smash = (
     p.sp >= 50
     and (not b.is_smashed)
@@ -411,6 +413,8 @@ def decide(p, e, b):
         n = miko_priority(p,e,b,p.choice/60,smash)
       elif s == "Speed" and p.action:
         n = 118 if p.action in ("save", "recover") else 79
+      elif s not in PROFILES and (attack or defend):
+        n = 55
       if n:
         scores.append((n, i))
     if scores:

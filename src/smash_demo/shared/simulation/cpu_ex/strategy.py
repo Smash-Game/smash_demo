@@ -101,7 +101,7 @@ def plan(p, e, b, delay):
     p.push = False
   elif st > 30 and (margin > 4 or e.is_broken or (not threat)):
     p.push = True
-  stand = PROFILES[main] + (52 if p.front else 0)
+  stand = PROFILES.get(main,330) + (52 if p.front else 0)
   if main == "Grim Reaper" and p.grim_active:
     stand += 65
   if main == "Haste" and p.haste_rift is None:

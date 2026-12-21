@@ -12,20 +12,33 @@ import random
 import time
 
 from smash_demo.shared.rules.characters import CHARACTERS
-from smash_demo.shared.simulation import Ball, determine_winner
-from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
+from smash_demo.shared.simulation import determine_winner
+from .ranking_metrics import ObservedBall, ObservedPlayer, analytics, export_analytics
 
 SCHEMA = 1
 SEED = 20261221
 CAP_TICKS = 14400
-MAINS = tuple(CHARACTERS)
-TEAMS = tuple((m, *s) for m in MAINS
-              for s in combinations((n for n in MAINS if n != m), 2))
-GROUPS = {m: [i for i,t in enumerate(TEAMS) if t[0] == m] for m in MAINS}
+def roster_spec(characters):
+  """Derive all counts and teams from the live registered character list."""
+  mains=tuple(characters)
+  if len(set(mains))!=len(mains) or len(mains)<5:
+    raise ValueError("Ranking requires at least five distinct characters")
+  teams=tuple((m,*s) for m in mains
+              for s in combinations((n for n in mains if n!=m),2))
+  groups={m:[i for i,t in enumerate(teams) if t[0]==m] for m in mains}
+  finalists=min(7,len(next(iter(groups.values()))))
+  quick_rounds=min(3,(len(mains)-1)//2)
+  totals={"precise":len(teams)*4+len(mains)*(len(mains)-1)*finalists,
+          "quick":len(mains)*quick_rounds*finalists}
+  return mains,teams,groups,finalists,quick_rounds,totals
+
+
+MAINS,TEAMS,GROUPS,FINALISTS_PER_MAIN,QUICK_ROUNDS,TOTALS = roster_spec(CHARACTERS)
 QUALIFIER_COUNT = len(TEAMS)*4
-FINAL_COUNT = len(MAINS)*(len(MAINS)-1)*7
-QUICK_COUNT = len(MAINS)*3*7
-TOTALS = {"precise": QUALIFIER_COUNT+FINAL_COUNT, "quick": QUICK_COUNT}
+FINAL_COUNT = TOTALS["precise"]-QUALIFIER_COUNT
+QUICK_COUNT = TOTALS["quick"]
+FINALIST_COUNT = len(MAINS)*FINALISTS_PER_MAIN
+QUICK_GAMES = QUICK_ROUNDS*2
 
 
 def fingerprint() -> str:
@@ -37,6 +50,7 @@ def fingerprint() -> str:
       digest.update(p.relative_to(root).as_posix().encode())
       digest.update(p.read_bytes())
   digest.update(Path(__file__).read_bytes())
+  digest.update(Path(__file__).with_name("ranking_metrics.py").read_bytes())
   return digest.hexdigest()[:16]
 
 
@@ -115,7 +129,7 @@ def selected_teams(rows) -> dict:
   s=aggregate(rows)
   if len(s)!=len(TEAMS) or any(sum(v[:3])!=8 for v in s.values()):
     raise ValueError("Qualifier is incomplete")
-  return {m:sorted(ids,key=lambda i:(-_score(s[i]),-s[i][3],i))[:7]
+  return {m:sorted(ids,key=lambda i:(-_score(s[i]),-s[i][3],i))[:FINALISTS_PER_MAIN]
           for m,ids in GROUPS.items()}
 
 
@@ -126,7 +140,7 @@ def final_plan(selected, used, rng) -> list[dict]:
     a,b=selected[ma],selected[mb]
     for orientation in range(2):
       for _ in range(10000):
-        q=list(zip(rng.sample(a,7),rng.sample(b,7)))
+        q=list(zip(rng.sample(a,FINALISTS_PER_MAIN),rng.sample(b,FINALISTS_PER_MAIN)))
         if not any(_pair(i,j) in used for i,j in q):
           break
       else:
@@ -146,34 +160,39 @@ def quick_plan(precise_jobs: list[dict]) -> list[dict]:
     if job["phase"]!="final":
       continue
     a,b=(index[TEAMS[job[k]][0]] for k in ("left","right"))
-    if (b-a)%len(MAINS) in (1,2,3):
+    if (b-a)%len(MAINS) in range(1,QUICK_ROUNDS+1):
       jobs.append(dict(job))
   left=Counter(j["left"] for j in jobs)
   right=Counter(j["right"] for j in jobs)
-  if len(jobs)!=QUICK_COUNT or len(left)!=63 or left!=right or set(left.values())!={3}:
+  if len(jobs)!=QUICK_COUNT or len(left)!=FINALIST_COUNT or left!=right or set(left.values())!={QUICK_ROUNDS}:
     raise ValueError("Saved precise fixtures are missing or incompatible")
   return jobs
 
 
 def simulate(job: dict) -> dict:
   random.seed(job["seed"])
-  p1,p2=(ExPlayer(pid,200 if pid==1 else 1000,350,None,{},[],None,True,
+  p1,p2=(ObservedPlayer(pid,200 if pid==1 else 1000,350,None,{},[],None,True,
           [*TEAMS[i][1:],TEAMS[i][0]],enemy=None,seed=job["seed"]+pid)
           for pid,i in ((1,job["left"]),(2,job["right"])))
   p1.enemy,p2.enemy=p2,p1
-  b=Ball(None)
+  b=ObservedBall(None)
   dt=1/60
   u1,u2,ub=p1.update,p2.update,b.update
   winner=None
+  b.players=(p1,p2)
   for f in range(CAP_TICKS):
+    p1.metric_time=p2.metric_time=(f+1)*dt
     u1(dt,None,b)
     u2(dt,None,b)
     ub(dt,p1,p2)
+    p1.metrics["break_ticks"]+=p1.is_broken
+    p2.metrics["break_ticks"]+=p2.is_broken
     winner=determine_winner(p1,p2)
     if winner is not None:
       break
-  return {**job,"winner":winner,"hp1":p1.hp/p1.max_hp,"hp2":p2.hp/p2.max_hp,
-          "seconds":(f+1)/60,"hits":b.hit_count}
+  return {**job,"winner":winner,"hp1":p1.hp/p1.max_hp if p1.max_hp else 0,"hp2":p2.hp/p2.max_hp if p2.max_hp else 0,
+          "seconds":(f+1)/60,"hits":b.hit_count,
+          "telemetry":{"version":1,"players":[p1.metrics,p2.metrics],"events":b.events}}
 
 
 def _rank(stats, team=False):
@@ -231,6 +250,7 @@ def summarize(meta,rows):
   return {"meta":meta,"teams":[list(t) for t in TEAMS],"finals":finalists,
           "qualifiers":qualifiers,"roles":roles(f),"qualifier_roles":roles(q),
           "matchup":matchup(f),"qualifier_matchup":matchup(q),
+          "analytics":analytics(f,TEAMS),"qualifier_analytics":analytics(q,TEAMS),
           "matches":sorted(rows,key=lambda r:(r["phase"]!="qualifier",int(r["id"].split(":")[1]))),
           "metrics":{"games":len(rows),"seconds":sum(r["seconds"] for r in rows),
                      "avg_seconds":sum(r["seconds"] for r in rows)/max(1,len(rows)),
@@ -283,6 +303,7 @@ def export_csv(folder,summary):
         [[phase,a,b,*[v[k] for k in fields]]
          for phase,key in (("final","matchup"),("qualifier","qualifier_matchup"))
          for a,rs in summary[key].items() for b,v in rs.items()])
+  export_analytics(write,summary)
   write("matches.csv",["Phase","ID","Left main","Left sub1","Left sub2",
          "Right main","Right sub1","Right sub2","Seed","Winner","HP left","HP right","Seconds","Hits"],
         [[r["phase"],r["id"],*TEAMS[r["left"]],*TEAMS[r["right"]],

@@ -7,11 +7,15 @@ import sys
 import time
 import uuid
 
-from .ranking_engine import (SCHEMA, TEAMS, TOTALS, aggregate, fingerprint, quick_plan,
+from .ranking_engine import (SCHEMA, TEAMS, TOTALS, FINALIST_COUNT, QUICK_GAMES, aggregate, fingerprint, quick_plan,
                              read_json, write_json)
+from .ranking_metrics import analytics
 
 DEFAULT_ROOT=Path(__file__).resolve().parents[4]/".local"/"rankings"
-TABS=("finals","qualifiers","roles","matchup","matches","history")
+TABS=("finals","qualifiers","roles","matchup","analytics","matches","history")
+ANALYSIS_VIEWS=("time","break","scoring","conceding","damage","skills")
+SORT_KEYS=("rank","win_rate","fast_win","mean_win","self_break","opp_break","conversion","hp")
+MATRIX_PAGE=9
 PAGE_SIZE=12
 
 
@@ -32,6 +36,18 @@ class RankingSession:
     self.page=0
     self.focus=0
     self.role_phase="final"
+    self.main_filter=self.sub_filter=None
+    self.filter_open=None
+    self.sort_key="rank"
+    self.sort_reverse=False
+    self.analysis_view="time"
+    self.analysis_scope="team"
+    self.detail_team=None
+    self.detail_mode="matches"
+    self.match_team=None
+    self.detail_match=None
+    self._cache_key=None
+    self._cache_rows=[]
     self.last_poll=0.
     self.code=fingerprint()
     self.refresh()
@@ -93,8 +109,17 @@ class RankingSession:
       data=read_json(self.root/run_id/"summary.json")
       if data["meta"]["schema"]!=SCHEMA:
         raise ValueError("Incompatible ranking summary")
+      # Old saved results are still viewable after a roster change. Win
+      # times are derived from old logs; missing telemetry is not fabricated.
+      if "analytics" not in data:
+        data["analytics"]=analytics([r for r in data["matches"] if r["phase"]=="final"],data["teams"])
+        data["qualifier_analytics"]=analytics([r for r in data["matches"] if r["phase"]=="qualifier"],data["teams"])
       self.summary=data
       self.selected=run_id
+      self._cache_key=None
+      self.detail_team=self.match_team=self.detail_match=None
+      self.main_filter=self.sub_filter=None
+      self.filter_open=None
       self.page=0
       self.role_phase="final"
     except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -140,7 +165,7 @@ class RankingSession:
         precise=read_json(self.root/baseline/"summary.json")
         ids={j["id"] for j in jobs}
         stats=aggregate(r for r in precise["matches"] if r["id"] in ids)
-        if len(stats)!=63 or any(sum(v[:3])!=6 for v in stats.values()):
+        if len(stats)!=FINALIST_COUNT or any(sum(v[:3])!=QUICK_GAMES for v in stats.values()):
           raise ValueError("Saved precise match results are incomplete")
         # The same six fixtures, not all sixteen: unchanged rules show
         # zero difference rather than sampling noise.
@@ -218,23 +243,140 @@ class RankingSession:
     self.tab=tab
     self.page=0
     self.role_phase="final"
+    self.filter_open=None
+    self.detail_team=self.detail_match=None
+    self.match_team=None
+
+  @property
+  def names(self):
+    return list(dict.fromkeys(t[0] for t in self.summary["teams"])) if self.summary else list(dict.fromkeys(t[0] for t in TEAMS))
+
+  def analysis_data(self):
+    if not self.summary:
+      return {}
+    key="qualifier_analytics" if self.role_phase=="qualifier" else "analytics"
+    if key not in self.summary:
+      # Unit-test previews and older result objects use the same fallback.
+      phase="qualifier" if self.role_phase=="qualifier" else "final"
+      self.summary[key]=analytics([r for r in self.summary["matches"] if r["phase"]==phase],self.summary["teams"])
+    return self.summary[key]
+
+  def _rank_analytics(self):
+    phase="qualifier_analytics" if self.tab=="qualifiers" or (self.tab=="analytics" and self.role_phase=="qualifier") else "analytics"
+    return self.summary.get(phase,{}).get("team",[]) if self.summary else []
+
+  def _team_filter(self,team):
+    t=self.summary["teams"][team]
+    return (self.main_filter is None or t[0]==self.main_filter) and (self.sub_filter is None or self.sub_filter in t[1:])
+
+  def _sort(self,rows):
+    key=self.sort_key
+    if key=="rank":
+      return rows[::-1] if self.sort_reverse else rows
+    def value(row):
+      stats=row.get("analysis",row)
+      w=stats.get("wins")
+      if key=="win_rate":
+        return row.get("rate",(100*(w.get("count",0)+.5*stats.get("draws",0))/max(1,stats.get("games",1))) if isinstance(w,dict) else 0)
+      if key in ("fast_win","mean_win"):
+        return w.get("min" if key=="fast_win" else "mean") if isinstance(w,dict) else None
+      return {"self_break":stats.get("self_break_rate"),"opp_break":stats.get("opp_break_rate"),
+              "conversion":stats.get("self_conversion"),"hp":row.get("hp_diff")}.get(key)
+    # Missing measurements are always last, never silently ranked as zero.
+    valid=[r for r in rows if value(r) is not None]
+    missing=[r for r in rows if value(r) is None]
+    ascending=key in ("fast_win","mean_win","self_break")
+    valid.sort(key=value,reverse=(not ascending)!=self.sort_reverse)
+    return valid+missing
 
   def rows(self):
     if self.tab=="history":
       return self.history
     if not self.summary:
       return []
+    key=(id(self.summary),self.tab,self.role_phase,self.main_filter,self.sub_filter,
+         self.sort_key,self.sort_reverse,self.analysis_scope,self.detail_team,self.match_team)
+    if key==self._cache_key:
+      return self._cache_rows
+    rows=[]
     if self.tab=="matches":
-      return self.summary["matches"]
-    if self.tab in ("finals","qualifiers"):
-      return self.summary[self.tab]
-    return []
+      rows=[r for r in self.summary["matches"] if self.match_team is None
+            or self.match_team in (r["left"],r["right"])]
+    elif self.tab in ("finals","qualifiers"):
+      by_id={r["id"]:r for r in self._rank_analytics()}
+      rows=self._sort([{**r,"analysis":by_id.get(r["team"],{})} for r in self.summary[self.tab]
+                       if self._team_filter(r["team"])])
+    elif self.tab=="analytics":
+      stats=self.analysis_data()
+      if self.detail_team is not None:
+        phase="qualifier" if self.role_phase=="qualifier" else "final"
+        rows=[r for r in self.summary["matches"] if r["phase"]==phase
+              and self.detail_team in (r["left"],r["right"])]
+      else:
+        rows=list(stats.get(self.analysis_scope,[]))
+        if self.analysis_scope=="team":
+          rows=[r for r in rows if self._team_filter(r["id"])]
+          rankings=self.summary["qualifiers" if self.role_phase=="qualifier" else "finals"]
+          hp={r["team"]:r["hp_diff"] for r in rankings}
+          rows=[{**r,"hp_diff":hp.get(r["id"])} for r in rows]
+        else:
+          key_roles="qualifier_roles" if self.role_phase=="qualifier" else "roles"
+          hp={r["character"]:r["hp_diff"] for r in self.summary[key_roles][self.analysis_scope]}
+          rows=[{**r,"hp_diff":hp.get(r["id"])} for r in rows]
+        rows=self._sort(rows)
+    self._cache_key,self._cache_rows=key,rows
+    return rows
+
+  def opponent_stats(self):
+    """Current team's empirical matchups grouped by enemy main."""
+    groups={}
+    for r in self.rows():
+      side=1 if r["left"]==self.detail_team else 2
+      opponent=self.summary["teams"][r["right" if side==1 else "left"]][0]
+      g=groups.setdefault(opponent,{"name":opponent,"wins":0,"draws":0,"losses":0,"hp":0.,"time":0.})
+      g["wins" if r["winner"]==side else "draws" if r["winner"] is None else "losses"]+=1
+      g["hp"]+=r[f"hp{side}"]-r[f"hp{3-side}"]
+      g["time"]+=r["seconds"]
+    for g in groups.values():
+      g["n"]=g["wins"]+g["losses"]+g["draws"]
+      g["rate"]=100*(g["wins"]+.5*g["draws"])/g["n"]
+    return sorted(groups.values(),key=lambda g:(-g["rate"],g["name"]))
+
+  def match_events(self):
+    row=next((r for r in self.summary["matches"] if r["id"]==self.detail_match),None) if self.summary else None
+    if not row:
+      return []
+    tele=row.get("telemetry",{})
+    events=list(tele.get("events",[]))
+    for side,stats in enumerate(tele.get("players",[]),1):
+      events.extend({"kind":"break","time":t,"target":side} for t in stats["break_times"])
+    return sorted(events,key=lambda v:v["time"])
 
   @property
   def pages(self):
+    if self.tab=="history":
+      return max(1,(len(self.history)+PAGE_SIZE-1)//PAGE_SIZE)
+    if not self.summary:
+      return 1
+    if self.tab=="roles":
+      key="qualifier_roles" if self.role_phase=="qualifier" else "roles"
+      n=max((len(v) for v in self.summary[key].values()),default=0)
+      return max(1,(n+MATRIX_PAGE-1)//MATRIX_PAGE)
+    if self.tab=="matchup":
+      n=len(self.names)
+      chunks=(n+MATRIX_PAGE-1)//MATRIX_PAGE
+      return max(1,chunks**2)
+    if self.tab=="analytics" and self.detail_team is not None:
+      return max(1,((len(self.opponent_stats()) if self.detail_mode=="opponents" else len(self.rows()))+5)//6)
+    if self.tab=="matches" and self.detail_match is not None:
+      return max(1,(len(self.match_events())+PAGE_SIZE-1)//PAGE_SIZE)
     return max(1,(len(self.rows())+PAGE_SIZE-1)//PAGE_SIZE)
 
   def page_by(self,direction):
+    if self.filter_open:
+      self.filter_page=max(0,min((len(self.filter_options())-1)//24,self.filter_page+direction))
+      self.focus=1
+      return
     self.page=max(0,min(self.pages-1,self.page+direction))
 
   def controls(self):
@@ -247,9 +389,38 @@ class RankingSession:
       ("view_quick",(188,160,148,38),bool(self.quick)),
     ]
     for i,tab in enumerate(TABS):
-      out.append(("tab_"+tab,(32+i*189,217,181,38),True))
-    if self.tab in ("roles","matchup") and self.summary and self.summary["qualifiers"]:
-      out.append(("phase",(940,270,228,34),True))
+      width=1136//len(TABS)
+      out.append(("tab_"+tab,(32+i*width,217,width-6,38),True))
+    if self.tab in ("roles","matchup","analytics") and self.summary and self.summary["qualifiers"]:
+      out.append(("phase",(940,264,228,28),True))
+    if self.summary and self.tab in ("finals","qualifiers","analytics") and self.detail_team is None:
+      offset=0
+      if self.tab=="analytics":
+        out.extend([("filter_view",(32,264,142,28),True),
+                    ("scope",(182,264,108,28),True)])
+        offset=265
+      if self.tab!="analytics" or self.analysis_scope=="team":
+        out.extend([("filter_main",(32+offset,264,155,28),True),
+                    ("filter_sub",(195+offset,264,155,28),True)])
+      out.extend([("filter_sort",(358+offset,264,140,28),True),
+                  ("direction",(506+offset,264,57,28),True),
+                  ("reset_filter",(571+offset,264,76,28),True)])
+      if self.tab in ("finals","qualifiers") or self.analysis_scope=="team":
+        for i,row in enumerate(self.rows()[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]):
+          team=row["id"] if self.tab=="analytics" else row["team"]
+          out.append(("team:"+str(team),(32,316+i*26,1136,25),True))
+    if self.tab=="analytics" and self.detail_team is not None:
+      out.extend([("detail_back",(32,270,120,34),True),
+                  ("detail_log",(670,270,145,34),True),
+                  ("detail_mode",(823,270,112,34),True)])
+    if self.tab=="matches":
+      if self.detail_match is not None:
+        out.append(("match_back",(32,270,160,34),True))
+      else:
+        if self.match_team is not None:
+          out.append(("unfilter_matches",(32,270,200,28),True))
+        for i,row in enumerate(self.rows()[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]):
+          out.append(("match:"+row["id"],(32,316+i*26,1136,25),True))
     if self.tab=="history":
       for i,row in enumerate(self.rows()[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]):
         if row["complete"]:
@@ -257,7 +428,22 @@ class RankingSession:
     out.extend([("prev",(815,665,85,35),self.page>0),
                 ("next",(909,665,85,35),self.page+1<self.pages),
                 ("back",(1011,665,157,35),True)])
+    if self.filter_open:
+      choices=self.filter_options()
+      # Modal menu uses a paged grid, supports arbitrary character counts.
+      start=self.filter_page*24
+      out=[("filter_cancel",(886,140,190,36),True)]
+      for i,(value,label) in enumerate(choices[start:start+24]):
+        out.append(("pick:"+value,(124+(i%4)*241,198+(i//4)*53,228,45),True))
+      out.extend([("filter_prev",(820,544,100,35),self.filter_page>0),
+                  ("filter_next",(932,544,140,35),start+24<len(choices))])
     return out
+
+  def filter_options(self):
+    if self.filter_open in ("main","sub"):
+      return [("__all__","All")]+[(n,n) for n in self.names]
+    opts=ANALYSIS_VIEWS if self.filter_open=="view" else SORT_KEYS
+    return [(n,n) for n in opts]
 
   def focus_by(self,direction):
     options=[i for i,(_,_,enabled) in enumerate(self.controls()) if enabled]
@@ -281,6 +467,67 @@ class RankingSession:
         self.tab="finals"
     elif action=="phase":
       self.role_phase="qualifier" if self.role_phase=="final" else "final"
+      self.detail_team=None
+      self.page=0
+    elif action.startswith("filter_") and action[7:] in ("main","sub","sort","view"):
+      self.filter_open=action[7:]
+      self.filter_page=0
+      self.focus=1
+    elif action=="filter_cancel":
+      self.filter_open=None
+      self.focus=0
+    elif action in ("filter_prev","filter_next"):
+      self.filter_page+=1 if action=="filter_next" else -1
+      self.focus=1
+    elif action.startswith("pick:"):
+      value=action[5:]
+      if self.filter_open=="main": self.main_filter=None if value=="__all__" else value
+      elif self.filter_open=="sub": self.sub_filter=None if value=="__all__" else value
+      elif self.filter_open=="sort": self.sort_key=value
+      elif self.filter_open=="view": self.analysis_view=value
+      self.filter_open=None
+      self.page=0
+      self.focus=0
+    elif action=="direction":
+      self.sort_reverse=not self.sort_reverse
+      self.page=0
+    elif action=="reset_filter":
+      self.main_filter=self.sub_filter=None
+      self.sort_key="rank"
+      self.sort_reverse=False
+      self.page=0
+    elif action=="scope":
+      self.analysis_scope=("team","main","sub")[(("team","main","sub").index(self.analysis_scope)+1)%3]
+      self.page=0
+    elif action.startswith("team:"):
+      from_qualifier=self.tab=="qualifiers" or self.tab=="analytics" and self.role_phase=="qualifier"
+      self.tab="analytics"
+      self.role_phase="qualifier" if from_qualifier else "final"
+      self.detail_team=int(action[5:])
+      self.detail_mode="matches"
+      self.page=0
+      self.focus=0
+    elif action=="detail_back":
+      self.detail_team=None
+      self.page=0
+    elif action=="detail_mode":
+      self.detail_mode="opponents" if self.detail_mode=="matches" else "matches"
+      self.page=0
+    elif action=="detail_log":
+      self.match_team=self.detail_team
+      self.detail_team=None
+      self.tab="matches"
+      self.page=0
+    elif action=="unfilter_matches":
+      self.match_team=None
+      self.page=0
+    elif action.startswith("match:"):
+      self.detail_match=action[6:]
+      self.page=0
+      self.focus=0
+    elif action=="match_back":
+      self.detail_match=None
+      self.page=0
     elif action.startswith("history:"):
       self.select(action.split(":",1)[1])
       self.set_tab("finals")
@@ -289,6 +536,9 @@ class RankingSession:
     elif action=="next":
       self.page_by(1)
     elif action=="back":
+      if self.filter_open:
+        self.filter_open=None
+        return
       app.state="title"
       app.menu_stage="mode"
       app.menu_cursor=4
