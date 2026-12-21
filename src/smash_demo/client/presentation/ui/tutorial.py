@@ -3,7 +3,7 @@ import math
 from functools import lru_cache
 from smash_demo.client.app.tutorial import LESSONS, category_indices, tutorial_locks_player_movement
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
-from smash_demo.shared.rules.skills import BASIC_POWER_ATK_BONUS, GIANT_AURA_MULTIPLIER
+from smash_demo.shared.rules.skills import BASIC_POWER_ATK_BONUS, GIANT_AURA_MULTIPLIER, GIANT_MAIN_COOLDOWN
 from smash_demo.client.presentation.theme import (
     CYAN, PANEL_BG, SKILL_COLORS, WHITE, YELLOW,
     single_hud_panel_bounds, single_skill_card_bounds, character_display_name,
@@ -189,7 +189,7 @@ COMPARISON_NOTES = {
     ("sub", "Rainbless"): ("HPを回復し、残りのHP枠に2秒間のシールドを得る。",),
     ("main", "Speed"): ("3秒間、移動速度が2倍（CT10秒）。計測には操作の違いも含まれる。",),
     ("sub", "Speed"): ("入力方向へダッシュしてSTを消費。時間には操作差も含まれる。",),
-    ("main", "Giant"): (f"4秒間オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減少。STの回復待ちもなくなる。",),
+    ("main", "Giant"): (f"4秒間オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減少。STの回復待ちもなくなる。CT{GIANT_MAIN_COOLDOWN:g}秒。",),
     ("sub", "Giant"): ("STを即時回復。ここでは2秒間の自然回復と比べる。",),
     ("main", "Haste"): ("裂け目は3秒後に再発動でき、帰還時に斬撃が出る。", "斬撃中はスマッシュ不可。球が人か城に触れると封印が解除。", "自分のスマッシュ中は再発動できない。"),
     ("sub", "Haste"): ("スマッシュへの追加ダメージを実際の城で比べる。",),

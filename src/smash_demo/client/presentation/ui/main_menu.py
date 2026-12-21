@@ -22,6 +22,7 @@ from smash_demo.shared.rules import (
     DOUBLES_BASIC_STAMINA_RECOVERY,
     FIXED_COOLDOWNS,
     GIANT_AURA_MULTIPLIER,
+    GIANT_MAIN_COOLDOWN,
     HASTE_MAG_BONUS,
     HASTE_RIFT_DELAY,
     HASTE_SPECIAL_COOLDOWN,
@@ -293,7 +294,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"STを約{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}回復"
             if is_local_doubles
             else "STを17.5回復",
-            f"オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費20%減・回復待ちなし / 4秒",
+            f"オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費20%減・回復待ちなし / 4秒・CT{GIANT_MAIN_COOLDOWN:g}秒",
         ),
         "Haste": (
             f"MAG+{HASTE_MAG_BONUS}（スマッシュダメージ+{HASTE_MAG_BONUS * 2}）/ 4秒",
@@ -323,7 +324,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
             f"ST +{DOUBLES_BASIC_STAMINA_RECOVERY:.1f}"
             if is_local_doubles
             else "ST +17.5",
-            f"Aura x{GIANT_AURA_MULTIPLIER}, ST cost -20%, instant regen / 4s",
+            f"Aura x{GIANT_AURA_MULTIPLIER}, ST cost -20%, instant regen / 4s, CD {GIANT_MAIN_COOLDOWN:g}s",
         ),
         "Haste": (
             f"MAG +{HASTE_MAG_BONUS} (smash damage +{HASTE_MAG_BONUS * 2}) / 4s",

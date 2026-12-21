@@ -80,7 +80,7 @@ class SmashEffectTests(unittest.TestCase):
     self.assertNotIn(pygame.image.tobytes(screen, 'RGB'), surfaces)
 
   def test_main_cooldown_gauges_use_character_duration(self):
-    for skill, cooldown in (('Giant', 14), ('Power', 14)):
+    for skill, cooldown in (('Giant', 16), ('Power', 14)):
       with self.subTest(skill=skill):
         player = SimpleNamespace(fixed_team=('Speed', 'Haste', skill),
                                  booom_flinch_timer=0, is_broken=False)
