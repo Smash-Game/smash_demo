@@ -94,3 +94,67 @@ class ExPerceptionTests(unittest.TestCase):
       dx, dy = attack_return(p, e, self.b, d * 100, 0)
       self.assertNotEqual(dy, 0)
       self.assertGreater(dx * d, 0)
+
+  def test_trajectory_shared_within_observation_but_not_modified_smash(self):
+    from copy import copy
+    from unittest.mock import patch
+    from smash_demo.shared.simulation.cpu_ex import strategy
+    view = self.p.perception.observe(self.b,self.e,.05)
+    view.vx = 400
+    with patch.object(strategy,"_trace_path",wraps=strategy._trace_path) as trace:
+      first = list(strategy.path(view))
+      self.assertEqual(first,list(strategy.path(view)))
+      self.assertEqual(trace.call_count,1)
+      shot = copy(view)
+      shot.vx *= 2
+      shot.smash_owner = self.p.pid
+      self.assertNotEqual(first,list(strategy.path(shot)))
+      self.assertEqual(trace.call_count,2)
+      self.assertEqual(first,list(strategy.path(view)))
+      self.assertEqual(trace.call_count,2)
+
+  def test_return_search_reuses_valid_aim_but_reacts_to_wall_or_new_flight(self):
+    from unittest.mock import patch
+    from smash_demo.shared.simulation.cpu_ex import rally
+    p,e,b = self.p,self.e,self.b
+    b.vx = -400
+    p.frame = 0
+    def fake_search(p,e,b,dx,dy):
+      p.return_goal = (p.x+dx,p.y+dy)
+      return dx,dy
+    with patch.object(rally,"attack_return",side_effect=fake_search) as search, \
+         patch.object(rally,"_valid_return_goal",return_value=True):
+      self.assertEqual(rally.committed_return(p,e,b,30,0),(30,0))
+      p.frame = 1
+      self.assertEqual(rally.committed_return(p,e,b,31,0),(30,0))
+      self.assertEqual(search.call_count,1)
+      b.vy = 120 # A sharp change in observed trajectory invalidates the hold.
+      self.assertEqual(rally.committed_return(p,e,b,31,0),(31,0))
+      self.assertEqual(search.call_count,2)
+      b.hit_count += 1
+      self.assertEqual(rally.committed_return(p,e,b,32,0),(32,0))
+      self.assertEqual(search.call_count,3)
+      p.frame = 4
+      rally.committed_return(p,e,b,33,0)
+      self.assertEqual(search.call_count,4)
+
+  def test_ordinary_micro_turns_do_not_oscillate_but_urgent_turn_is_immediate(self):
+    p,b = self.p,self.b
+    self.assertEqual(p._steady_goal(b,10,0),(310,350))
+    self.assertEqual(p._steady_goal(b,-10,0),(310,350))
+    self.assertEqual(p._steady_goal(b,11,0),(310,350))
+    self.assertEqual(p._steady_goal(b,-15,0),(310,350))
+    self.assertEqual(p._steady_goal(b,-16,0),(284,350))
+    self.assertEqual(p._steady_goal(b,60,0,urgent=True),(360,350))
+    b.hit_count += 1
+    self.assertEqual(p._steady_goal(b,-60,0),(240,350))
+
+  def test_small_arrival_deadband_never_slows_long_move_or_recovery(self):
+    p,b = self.p,self.b
+    p.target = (p.x+2,p.y)
+    self.assertEqual(p._cpu_get_move(b),(0,0))
+    p.target = (p.x+100,p.y)
+    self.assertEqual(p._cpu_get_move(b),(100,0))
+    p.target = (p.x-2,p.y)
+    p.recovery_route = (1,0)
+    self.assertEqual(p._cpu_get_move(b),(-2,0))

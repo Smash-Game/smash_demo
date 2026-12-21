@@ -20,14 +20,27 @@ def attack_return(p, e, b, dx, dy):
   home = g.field_left if d == 1 else g.field_right
   goal = g.field_right if d == 1 else g.field_left
   armed = p.sp >= 50 and not haste_blocks_smash(p, b)
+  speed = p.current_speed
+  enemy_broken = e.is_broken
+  enemy_speed = e.current_speed / BREAK_SPEED_MULTIPLIER if enemy_broken else e.current_speed
+  enemy_break = e.break_timer
+  recovery_start = max(.20,enemy_break)
+  low,high = g.field_top+b.radius,g.field_bottom-b.radius
+  span = high-low
+  normal_speed = max(1,b.normal_speed)
+  normals = [(offset,(radius**2-offset**2)**.5) for offset in (0,-6,6,-12,12,-18,18,-24,24)]
+  base_x = p.x+dx
+  prior = getattr(p,"return_goal",None)
   for t, x, y in path(b):
     if (x - p.x) * d < 0:
       break
-    if t <= delay or abs(x - (p.x + dx)) > radius + 40:
+    if t <= delay or abs(x - base_x) > radius + 40:
       continue
-    reach = (t - delay) * p.current_speed
-    for offset in (0, -6, 6, -12, 12, -18, 18, -24, 24):
-      front = (radius ** 2 - offset ** 2) ** 0.5
+    reach = (t - delay) * speed
+    distance = (e.x-x)*d
+    if distance <= 0:
+      continue
+    for offset,front in normals:
       px, py = x - d * front, y - offset
       if not g.field_top + p.radius <= py <= g.field_bottom - p.radius:
         continue
@@ -36,32 +49,77 @@ def attack_return(p, e, b, dx, dy):
       if hypot(px - p.x, py - p.y) > reach:
         continue
       slope = offset / front
-      distance = (e.x - x) * d
-      if distance <= 0:
-        continue
       raw = y + slope * distance
-      low, high = g.field_top + b.radius, g.field_bottom - b.radius
-      span = high - low
       crossing = high - abs((raw - low) % (2 * span) - span)
-      flight = distance * radius / (front * max(1, b.normal_speed))
-      castle = (abs(goal - x) - b.radius) * radius / (front * max(1, b.normal_speed))
+      flight = distance * radius / (front * normal_speed)
+      castle = (abs(goal - x) - b.radius) * radius / (front * normal_speed)
       if armed:
         castle = min(castle, (castle + p.choice / 60) / 2)
         flight = min(flight, (flight + p.choice / 60) / 2)
       arrival = t + flight
-      broken = arrival < e.break_timer
+      broken = arrival < enemy_break
       future_y = e.y + e.vy * min(0.18, arrival)
       block = (e.core_radius if broken else e.radius) + b.radius
-      speed = e.current_speed / BREAK_SPEED_MULTIPLIER if e.is_broken else e.current_speed
-      recovery = max(0, arrival - max(0.20, e.break_timer))
-      clearance = abs(crossing - future_y) * front / radius - block - recovery * speed
+      recovery = max(0, arrival - recovery_start)
+      clearance = abs(crossing - future_y) * front / radius - block - recovery * enemy_speed
       # In a break, take the first safe, short route to the castle.
-      urgency = 240 * (t + castle) if e.is_broken else 0
+      urgency = 240 * (t + castle) if enemy_broken else 0
       score = (min(58 if broken else 160, clearance) - urgency - abs(offset) * 0.7 - 25 * (not low <= raw <= high)
                - 0.4 * abs(px - p.x - dx) - 60 * t)
+      if prior is not None:
+        # Nearly equal lines should not flip between different hit points.
+        score -= min(35,.30*hypot(px-prior[0],py-prior[1]))
       if best is None or score > best[0]:
         best = (score, px - p.x, py - p.y)
+  p.return_goal = (p.x+best[1],p.y+best[2]) if best else None
   return best[1:] if best else (dx, dy)
+
+
+def _valid_return_goal(p,b,goal):
+  """Validate the committed point using current observations, not old aim."""
+  gx,gy = goal
+  d = 1 if p.side == 1 else -1
+  radius = p.radius+b.radius
+  distance = hypot(gx-p.x,gy-p.y)
+  delay = p.motor/60
+  speed = p.current_speed
+  if (b.x-gx)*d < 0:
+    return False
+  for t,x,y in path(b):
+    if (x-gx)*d < 0:
+      break
+    if (hypot(x-gx,y-gy) <= radius+5*p.scale
+        and distance <= max(0,t-delay)*speed+10*p.scale):
+      return True
+  return False
+
+
+def committed_return(p,e,b,dx,dy):
+  # A full search every third tick is sufficient between ordinary
+  # observations. Re-evaluate immediately if the goal becomes invalid,
+  # a new flight arrives or the defender changes state.
+  state = (b.hit_count,b.smash_owner,b.last_touch_pid,e.is_broken,
+           p.sp>=50,p.is_broken,p.radius,e.radius,p.speed_timer>0,e.speed_timer>0,
+           b.vx>0)
+  motion = (b.vx,b.vy,b.curve_rate)
+  old_motion = getattr(p,"return_motion",motion)
+  sudden = (abs(motion[0]-old_motion[0])>80*b.scale
+            or abs(motion[1]-old_motion[1])>80*b.scale
+            or abs(motion[2]-old_motion[2])>.25)
+  goal = getattr(p,"return_goal",None)
+  same = getattr(p,"return_state",None)==state and not sudden
+  valid = same and goal is not None and _valid_return_goal(p,b,goal)
+  if same and p.frame < getattr(p,"return_refresh",-1) and (goal is None or valid):
+    return (goal[0]-p.x,goal[1]-p.y) if goal is not None else (dx,dy)
+  p.return_state = state
+  p.return_motion = motion
+  p.return_refresh = p.frame+3
+  p.return_goal = goal if valid else None
+  move = attack_return(p,e,b,dx,dy)
+  if p.return_goal is None and valid:
+    p.return_goal = goal
+    return goal[0]-p.x,goal[1]-p.y
+  return move
 
 
 def rally(p, e, b, dx, dy):
@@ -71,7 +129,9 @@ def rally(p, e, b, dx, dy):
   opened = p.frame < p.open_until
   if (not p.is_broken and b.vx * d < -60 and not p.action and not p.dash_timer
       and (e.is_broken or p.sp >= 50 or p.stamina >= 25)):
-    return attack_return(p, e, b, dx, dy)
+    return committed_return(p, e, b, dx, dy)
+  p.return_goal = None
+  p.return_state = None
   if p.is_broken or b.is_smashed or p.action == "save":
     return (dx, dy)
   ux = d * b.vx

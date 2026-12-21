@@ -11,6 +11,7 @@ from smash_demo.shared.rules.skills import (
   DASH_SPEED_GROWTH_RATIO,
 )
 from smash_demo.shared.simulation.ball_motion import apply_ball_spin
+from .perception import BallView
 
 PROFILES = {
   "Power": 410,
@@ -26,6 +27,22 @@ PROFILES = {
 
 
 def path(b, *, rebound=False):
+  # Each observed frame has a single trajectory per set of inputs. The
+  # ordinary intercept, attacking return, and recovery can share it.
+  # A hypothetical smash uses a copied view with different velocity/owner.
+  if isinstance(b, BallView):
+    key = (rebound,b.x,b.y,b.vx,b.vy,b.curve_rate,b.spin_elapsed,
+           b.spin_distance,b.scale,b.is_smashed,b.radius)
+    cache = getattr(b, "_path_cache", None)
+    if cache is None:
+      cache = b._path_cache = {}
+    if key not in cache:
+      cache[key] = tuple(_trace_path(b,rebound=rebound))
+    return iter(cache[key])
+  return _trace_path(b,rebound=rebound)
+
+
+def _trace_path(b, *, rebound=False):
   g = b.geometry
   q = SimpleNamespace(
     **{

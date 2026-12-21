@@ -54,6 +54,7 @@ def _direct_contact(p, b, points, bounds, delay):
   d, back, front, lo, hi = bounds
   radius = p.radius+b.radius
   px, py = _project_player(p,delay,bounds)
+  speed = p.current_speed
   for t, x, y in points:
     if t > EARLY_PASS_HORIZON:
       break
@@ -65,7 +66,7 @@ def _direct_contact(p, b, points, bounds, delay):
       if (x-tx)*d >= 0 and hypot(x-tx,y-ty) <= radius:
         return True
       continue
-    reach = p.current_speed*(t-delay)
+    reach = speed*(t-delay)
     # Several possible normals on the front of the aura, including
     # off-centre returns and the actual (clamped) vertical field limits.
     for offset in (0, -.5, .5, -.8, .8):
@@ -97,6 +98,7 @@ def _retreat_intercept(p, b, bounds, delay):
   px, py = _project_player(p,delay,bounds)
   radius = p.radius+b.radius
   best = None
+  speed = p.current_speed
   # Before the castle rebound, search for a reachable contact from behind
   # the ball. If none fits, minimize the remaining distance to that contact.
   for t,x,y in path(b):
@@ -108,9 +110,9 @@ def _retreat_intercept(p, b, bounds, delay):
       tx,ty = _clamp_position(x-d*ox,y+oy,bounds)
       if (tx-p.x)*d >= 0 or (x-tx)*d < 0 or hypot(x-tx,y-ty) > radius:
         continue
-      reach = p.current_speed*(t-delay)
+      reach = speed*(t-delay)
       missing = max(0,hypot(tx-px,ty-py)-reach)
-      score = missing + p.current_speed*.10*t
+      score = missing + speed*.10*t
       if best is None or score < best[0]:
         best = score,tx,ty
   if best:
@@ -124,8 +126,9 @@ def _detour_sides(p, b, bounds, px, points, delay, preferred):
   # Consider the ball now and while the player can be crossing its x.
   # A wall side must have a whole contact radius of usable centre space.
   ys = [b.y]
+  near = radius+p.current_speed*STEER_HORIZON
   ys += [y for t,x,y in points if delay <= t <= delay+STEER_HORIZON
-         and abs(x-px) <= radius + p.current_speed*STEER_HORIZON]
+         and abs(x-px) <= near]
   room = {-1: min(y-lo for y in ys), 1: min(hi-y for y in ys)}
   legal = [s for s in (preferred,-preferred) if room[s] >= radius+7*p.scale]
   if legal:

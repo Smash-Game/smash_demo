@@ -1,6 +1,7 @@
 """V11 CPU for local fixed-team singles. Each match owns its history."""
 
 import random
+from math import hypot
 from collections import defaultdict
 
 from ..player_sim import Player
@@ -78,6 +79,10 @@ class ExPlayer(Player):
     self.confirm = self.frame = 0
     self.queue = {}
     self.target = (self.x, self.y)
+    self.planned_goal = None
+    self.goal_context = None
+    self.turn_intent = [0, 0]
+    self.pending_turn = [0, 0]
     self.recovery_route = None
     self.recovery_early = False
     self.burst_until = self.finish_until = -1
@@ -103,7 +108,41 @@ class ExPlayer(Player):
   def _cpu_get_move(self, ball):
     if self.frame <= self.burst_until and self.observation.vx*(3-2*self.side) < 0:
       return self.burst_target[0]-self.x, self.burst_target[1]-self.y
-    return (self.target[0] - self.x, self.target[1] - self.y)
+    dx,dy = self.target[0]-self.x,self.target[1]-self.y
+    if not self.recovery_route and hypot(dx,dy) < 3*self.scale:
+      return 0.0,0.0
+    return dx,dy
+
+  def _steady_goal(self,b,dx,dy,urgent=False):
+    """Suppress indecisive ordinary reversals, not a new urgent command."""
+    pos = (self.x,self.y)
+    goal = (self.x+dx,self.y+dy)
+    context = (b.hit_count,b.smash_owner,b.last_touch_pid,(b.vx>0)-(b.vx<0))
+    if urgent or self.planned_goal is None or context != self.goal_context:
+      self.planned_goal = goal
+      self.goal_context = context
+      self.turn_intent = [(g>x)-(g<x) for g,x in zip(goal,pos)]
+      self.pending_turn = [0,0]
+      return goal
+    result = list(goal)
+    for i,(g,x,old) in enumerate(zip(goal,pos,self.planned_goal)):
+      if abs(g-old) <= 5*self.scale:
+        result[i] = old
+        self.pending_turn[i] = 0
+        continue
+      direction = (g-x>3*self.scale)-(g-x<-3*self.scale)
+      if direction and self.turn_intent[i] and direction != self.turn_intent[i]:
+        # Require another consistent decision for a reversal during the
+        # same flight. Keep walking to the old target, never pause to think.
+        if self.pending_turn[i] != direction:
+          self.pending_turn[i] = direction
+          result[i] = old
+          continue
+      self.pending_turn[i] = 0
+      if direction:
+        self.turn_intent[i] = direction
+    self.planned_goal = tuple(result)
+    return self.planned_goal
 
   def _cpu_update_skills(self, dt, b):
     """Run reaction delays on a 60 Hz clock even when rendering slows."""
@@ -166,17 +205,26 @@ class ExPlayer(Player):
       if self.choice/60 < eta < self.choice/60 + .48:
         self.requests.append(2)
         intent = "save"
-    dx, dy = rally(self, e, b, dx, dy)
-    dx, dy = adaptation.adjust(self, e, b, dx, dy)
-    dx, dy = feint.decide(self, e, b, dx, dy)
     if recovery is not None:
-      dx, dy = recovery
+      # Ordinary attack position searches would be thrown away by recovery.
+      # Keep skill timing, but do not spend time on conflicting movement.
+      self.return_goal = self.return_state = self.trick = None
+      if sign*b.vx > 0:
+        rally(self,e,b,dx,dy)
+      dx,dy = recovery
+    else:
+      dx,dy = rally(self,e,b,dx,dy)
+      dx,dy = adaptation.adjust(self,e,b,dx,dy)
+      dx,dy = feint.decide(self,e,b,dx,dy)
     if f <= self.finish_until and b.last_touch_pid == self.pid and sign*b.vx > 0:
       if spin_ready(self,b) and 3 not in self.requests and timing.smash_lane(self,e,b):
         self.requests.append(3)
-    turn = self.perception.movement_delay(f, dy)
+    urgent = (recovery is not None or bool(self.action) or b.is_smashed
+              or self.dash_timer > 0 or self.is_broken or bool(self.trick))
+    target = self._steady_goal(b,dx,dy,urgent)
+    turn = self.perception.movement_delay(f,target[1]-self.y)
     self.queue.setdefault(f + self.motor + turn, []).append(
-      (f, (self.x + dx, self.y + dy), [], None, None, None)
+      (f,target,[],None,None,None)
     )
     if self.requests:
       # Preserve attach vs remote intent and discard stale requests after a return.
