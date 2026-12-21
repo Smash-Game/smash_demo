@@ -15,6 +15,12 @@ from smash_demo.shared.rules import (
 )
 
 # The setup screen orders slots differently from the simulation's team data.
+EX_DISPLAY_NAME = "ぼけなす"
+EX_DISPLAY_NAME_FALLBACK = "Bokenasu"
+
+def ex_display_name(use_jp=True):
+  return EX_DISPLAY_NAME if use_jp else EX_DISPLAY_NAME_FALLBACK
+
 RANDOM_PICK = "Random"
 SETUP_CHOICES = (*CHARACTERS, RANDOM_PICK)
 SETUP_ORDER = (2, 1, 0)
@@ -94,8 +100,8 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
     if app_state.picker == "role":
       return ("1P", "2P", "CPU")
     if app_state.picker == "level":
-      return tuple(f"Lv{i}" for i in range(1, 5)) + (("Lv5 EX",) if app_state.fixed_mode else ())
-    seats = tuple(app_state.seat_label(i) for i in range(len(app_state.levels)))
+      return tuple(f"Lv{i}" for i in range(1, 5)) + ((f"Lv5 {ex_display_name(use_jp)}",) if app_state.fixed_mode else ())
+    seats = tuple(app_state.seat_label(i, use_jp) for i in range(len(app_state.levels)))
     if app_state.local_mode != "card":
       return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
     if min(app_state.levels) > 0:
@@ -108,7 +114,7 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
         else ("Lv1  Beginner", "Lv2  Easy", "Lv3  Normal", "Lv4  Strong")
     )
     if app_state.fixed_mode and not app_state.doubles_mode:
-      return levels + ("Lv5  EX",)
+      return levels + (f"Lv5  {ex_display_name(use_jp)}",)
     return levels
   if stage == "cpu_team":
     return (
@@ -239,11 +245,11 @@ class ClientAppState:
   def control_for(self, seat):
     return None if self.levels[seat] > 0 else 1 - self.levels[seat]
 
-  def seat_label(self, seat):
+  def seat_label(self, seat, use_jp=True):
     level = self.levels[seat]
     if level <= 0:
       return f"{self.control_for(seat)}P"
-    return "CPU Lv5 EX" if level == 5 else f"CPU Lv{level}"
+    return f"CPU Lv5 {ex_display_name(use_jp)}" if level == 5 else f"CPU Lv{level}"
 
   def panel_seat(self, panel):
     return self.setup_page + panel * (len(self.levels) // 2)

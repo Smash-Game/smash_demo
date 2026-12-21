@@ -111,7 +111,7 @@ def _draw_local(pg, screen, geom, app, assets):
     if per_side == 2:
       side += f"  {seat % 2 + 1}"
     label(assets.font_m, side, cx - 190, box.centery, accent)
-    label(assets.font_m, "CPU" if selected and app.picker == "level" else app.seat_label(seat),
+    label(assets.font_m, "CPU" if selected and app.picker == "level" else app.seat_label(seat, jp),
           cx + 48, box.centery)
     pg.draw.lines(screen, accent if selected else muted, False,
                   [(cx+247, box.centery-3), (cx+254, box.centery+4), (cx+261, box.centery-3)], 2)
@@ -352,7 +352,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     focused = not app_state.custom_match or app_state.setup_player == player_index
     if app_state.custom_match:
       seat = app_state.panel_seat(player_index)
-      title = f"{app_state.seat_label(seat)}   /   {status}"
+      title = f"{app_state.seat_label(seat, assets.use_jp)}   /   {status}"
       if focused:
         title = ">   " + title
     text = assets.font_m.render(title, True, GREEN if ready else CYAN if valid else RED)

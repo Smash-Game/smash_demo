@@ -24,7 +24,7 @@ class ExTests(unittest.TestCase):
   def test_select_and_restart(self):
     s = self.state
     for jp in (True, False):
-      self.assertEqual(menu_choices(s, jp)[4], "Lv5  EX")
+      self.assertEqual(menu_choices(s, jp)[4], "Lv5  ぼけなす" if jp else "Lv5  Bokenasu")
     s.cpu_level = 2
     s.menu_cursor = 4
     menu_confirm(s, self.assets, pygame)

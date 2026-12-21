@@ -149,7 +149,10 @@ def _draw_paused(pygame_mod, screen, geom, app_state, assets, _controllers) -> N
 def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
   screen.blit(_make_overlay(pygame_mod, geom, 180), (0, 0))
   cx, cy = geom.center_x, geom.height // 2
-  w_txt = assets.font_l.render(app_state.winner or "", True, YELLOW)
+  winner = app_state.winner or ""
+  if not assets.use_jp:
+    winner = winner.replace("ぼけなす", "Bokenasu")
+  w_txt = assets.font_l.render(winner, True, YELLOW)
   screen.blit(w_txt, (cx - w_txt.get_width() // 2, cy - 125))
   client = app_state.online_client
   if client is not None:
