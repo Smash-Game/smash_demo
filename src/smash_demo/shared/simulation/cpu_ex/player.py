@@ -12,7 +12,7 @@ from .hybrid import hybrid
 from .pressure import pressure
 from .perception import Perception
 from .rally import rally
-from .recovery import recover
+from .recovery import blink_direction, recover
 from .strategy import plan, spin_ready
 
 
@@ -144,6 +144,12 @@ class ExPlayer(Player):
       and (self.stamina < 36)
     ):
       self.action = self.aim = None
+    recovery = recover(self, b)
+    if recovery is not None and "Speed" in self.slots[:2] and not self.dash_timer:
+      # A missed ball is a detour, not a straight defensive interception.
+      recovery_aim = blink_direction(self, e, b, self.choice/60, recovery)
+      if recovery_aim is not None:
+        self.action, self.aim = "recover", recovery_aim
     timing.decide(self, e, b)
     # Prepare a possible emergency save early enough for the skill delay.
     # This queues a check, not an unconditional activation.
@@ -158,7 +164,6 @@ class ExPlayer(Player):
     dx, dy = rally(self, e, b, dx, dy)
     dx, dy = adaptation.adjust(self, e, b, dx, dy)
     dx, dy = feint.decide(self, e, b, dx, dy)
-    recovery = recover(self, b)
     if recovery is not None:
       dx, dy = recovery
     if f <= self.finish_until and b.last_touch_pid == self.pid and sign*b.vx > 0:
@@ -210,9 +215,14 @@ class ExPlayer(Player):
           self.burst_until = f + max(2, round(eta*60))
           if action == "spin":
             self.finish_until = self.burst_until + 10
-        # A queued attack can become obsolete during the reaction delay.
-        if i < 2 and self.slots[i] == "Speed" and action == "save" and (b.x-self.x)*sign < 0:
-          continue
+        # Re-evaluate a queued defensive blink if the ball has passed us.
+        # Never use the stale interception aim to chase a ball into our castle.
+        skill_aim = aim
+        if i < 2 and self.slots[i] == "Speed":
+          if action == "recover" or (action == "save" and (self.recovery_route or (b.x-self.x)*sign < 0)):
+            skill_aim = blink_direction(self, e, b)
+            if skill_aim is None:
+              continue
         if i < 3 and self.slots[i] == "Speed" and action == "spin":
           if not spin_ready(self, b) or sign * b.vx >= 0 or e.is_broken:
             continue
@@ -236,8 +246,8 @@ class ExPlayer(Player):
           continue
         setattr(self, "pressed" + str(i), f)
         old = self.move_input
-        if i < 3 and self.slots[i] == "Speed" and aim:
-          self.move_input = aim
+        if i < 3 and self.slots[i] == "Speed" and skill_aim:
+          self.move_input = skill_aim
         before = tuple(self.slot_cooldowns)
         rain = i < 2 and self.slots[i] == "Rainbless"
         if rain:

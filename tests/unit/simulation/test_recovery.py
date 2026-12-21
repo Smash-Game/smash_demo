@@ -66,3 +66,98 @@ class RecoveryTests(unittest.TestCase):
     pts = list(path(b, rebound=True))
     self.assertGreater(pts[1][1], pts[0][1])
     self.assertGreater(pts[1][2], pts[0][2])
+
+
+class RecoveryBlinkTests(unittest.TestCase):
+  def setup_ball(self, pid=1, dy=0):
+    d = 1 if pid == 1 else -1
+    p = ExPlayer(pid, 600-300*d, 350, None, {}, [], None, True,
+                 ['Power','Speed','Giant'], enemy=None, seed=1)
+    e = ExPlayer(3-pid, 600+300*d, 350, None, {}, [], None, True,
+                 ['Power','Giant','Rainbless'], enemy=p, seed=2)
+    p.enemy = e
+    b = Ball(None)
+    b.x, b.y, b.vx, b.vy = p.x-100*d, p.y+dy, -450*d, 0
+    p.observation = b
+    return p, e, b, d
+
+  def test_delayed_save_becomes_fixed_side_detour_without_smash_stock(self):
+    for pid in (1, 2):
+      for dy in (-10, 10):
+        with self.subTest(pid=pid, dy=dy):
+          p, e, b, d = self.setup_ball(pid, dy)
+          recover(p,b)
+          side = p.recovery_route[0]
+          # This stale aim points towards the enemy and the wrong lateral side.
+          p.queue[0] = [(0, None, [1], (d, -side), "save", None)]
+          p._think(1/60,b)
+          self.assertGreater(p.dash_timer, 0)
+          self.assertEqual(p.sp, 0)
+          self.assertLess(p.dash_direction[0]*d, 0)
+          self.assertGreater(p.dash_direction[1]*side, 0)
+          self.assertEqual(p.recovery_route[0], side)
+          self.assertGreater(recover(p,b)[1]*side, 0)
+          self.assertEqual(p.recovery_route[0], side)
+          b.x = p.x + (p.radius+b.radius+1)*d
+          self.assertIsNone(recover(p,b))
+          self.assertIsNone(p.recovery_route)
+
+  def test_new_recovery_intent_is_queued_with_skill_delay(self):
+    p, e, b, d = self.setup_ball()
+    p._think(1/60,b)
+    self.assertEqual(p.dash_timer, 0)
+    self.assertTrue(any(1 in req and action == "recover"
+                        for _, _, req, _, action, _ in p.queue[p.choice]))
+
+  def test_stale_detour_is_cancelled_after_recovery(self):
+    p, e, b, d = self.setup_ball()
+    recover(p,b)
+    p.queue[0] = [(0,None,[1],(-1,1),"recover",None)]
+    b.x = p.x + (p.radius+b.radius+1)*d
+    p._think(1/60,b)
+    self.assertEqual(p.dash_timer, 0)
+    self.assertEqual(p.slot_cooldowns[1], 0)
+
+  def test_no_blink_when_overlapping_or_without_enough_stamina(self):
+    from smash_demo.shared.simulation.cpu_ex.recovery import blink_direction
+    p, e, b, d = self.setup_ball()
+    recover(p,b)
+    self.assertIsNotNone(blink_direction(p,e,b))
+    b.x = p.x - 20*d
+    self.assertIsNone(blink_direction(p,e,b))
+    b.x = p.x - 100*d
+    p.stamina = p.stamina_cost(10)
+    self.assertIsNone(blink_direction(p,e,b))
+
+  def test_no_blink_when_normal_recovery_finishes_in_time(self):
+    from smash_demo.shared.simulation.cpu_ex.recovery import blink_direction
+    p, e, b, d = self.setup_ball(dy=100)
+    recover(p,b)
+    b.x, b.vx = p.x-20*d, 400*d
+    self.assertIsNotNone(p.recovery_route)
+    self.assertIsNone(blink_direction(p,e,b))
+
+  def test_detour_blink_shortens_physical_recovery(self):
+    from smash_demo.shared.rules.ball import BALL_SPEED_PER_SECOND
+    for pid in (1, 2):
+      times = []
+      for ready in (False, True):
+        p, e, b, d = self.setup_ball(pid)
+        p.slot_cooldowns[2] = 100
+        p.basic_uses[0] = 0
+        if not ready:
+          p.slot_cooldowns[:2] = [8, 8]
+        b.elapsed = (450-b.normal_speed)/BALL_SPEED_PER_SECOND
+        b.x -= b.vx*.05
+        p.perception.observe(b,e,.05)
+        b.x += b.vx*.05
+        p.perception.observe(b,e,.05)
+        p.queue[0] = [(0, None, [1], (-d,0), "save", None)]
+        for tick in range(90):
+          p.update(1/60,None,b)
+          b.update(1/60,p if pid==1 else e,e if pid==1 else p)
+          if (b.x-p.x)*d >= p.radius+b.radius:
+            times.append(tick+1)
+            break
+      self.assertEqual(len(times),2)
+      self.assertLess(times[1], times[0])

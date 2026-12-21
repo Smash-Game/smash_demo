@@ -335,7 +335,7 @@ def decide(p, e, b):
       elif s == "Shrine Maiden" and (attack or defend or loss > 18):
         n = 58
       elif s == "Speed" and p.action:
-        n = 118 if p.action == "save" else 79
+        n = 118 if p.action in ("save", "recover") else 79
       if n:
         scores.append((n, i))
     if scores:
