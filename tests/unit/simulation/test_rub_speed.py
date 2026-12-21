@@ -17,10 +17,11 @@ class RubTests(unittest.TestCase):
     self.b = Ball(None)
 
   def test_curve_and_ramp(self):
-    self.assertEqual([rub_multiplier(d) for d in (0, 375, 750, 1000)], [1, 1.25, 1.3, 1.3])
-    for d in range(426):
+    self.assertEqual([rub_multiplier(d) for d in (0, 375, 750, 1000)], [1, 1.2, 1.2, 1.2])
+    for d in range(325):
       self.assertEqual(rub_multiplier(d), 1 + 0.5 * smoothstep(d / 750))
-    self.assertEqual(rub_multiplier(426), 1.3)
+    for d in range(325, 1501):
+      self.assertEqual(rub_multiplier(d), 1.2)
     for fps in (30, 60, 144):
       speed = RubSpeed()
       speed.sample(3, 750, 750, 1, 1)
@@ -31,10 +32,10 @@ class RubTests(unittest.TestCase):
         old = speed.multiplier
         speed.advance(1 / fps)
         self.assertLessEqual(old, speed.multiplier)
-      self.assertAlmostEqual(speed.multiplier, 1.3)
+      self.assertAlmostEqual(speed.multiplier, 1.2)
       speed.cancel()
       speed.advance(0.05)
-      self.assertAlmostEqual(speed.multiplier, 1.15)
+      self.assertAlmostEqual(speed.multiplier, 1.1)
       speed.advance(0.05)
       self.assertAlmostEqual(speed.multiplier, 1)
 
@@ -84,7 +85,7 @@ class RubTests(unittest.TestCase):
         speed.sample(2, sign * 650 * scale, 750 * scale, 1, scale)
         speed.sample(2, 0, 750 * scale, 1, scale)
         speed.release(2)
-        self.assertEqual(speed.target, 1.3)
+        self.assertEqual(speed.target, 1.2)
         speed.hit(2)
         speed.sample(2, 750 * scale, 750 * scale, 0.1, scale)
         speed.release(2)
@@ -97,10 +98,10 @@ class RubTests(unittest.TestCase):
     b.rub_speed.release(1)
     b.activate_smash(1)
     b.update(.10, *self.players)
-    self.assertAlmostEqual(math.hypot(b.vx, b.vy), 2.6 * b.normal_speed)
+    self.assertAlmostEqual(math.hypot(b.vx, b.vy), 2.4 * b.normal_speed)
     b.y = b.geometry.field_top
     resolve_vertical_boundary(b)
-    self.assertEqual(b.rub_speed.target, 1.3)
+    self.assertEqual(b.rub_speed.target, 1.2)
     b.x = b.geometry.field_right
     resolve_horizontal_boundary(b, self.players, *self.players)
     self.assertEqual(b.rub_speed.target, 1)
@@ -109,7 +110,7 @@ class RubTests(unittest.TestCase):
     self.assertEqual(b.flight_speed, b.normal_speed)
 
   def test_equal_distance_keeps_spin_angle(self):
-    for b, factor in ((self.b, 1), (Ball(None), 1.5)):
+    for b, factor in ((self.b, 1), (Ball(None), 1.2)):
       b.rub_speed.multiplier = factor
       b.vx, b.vy = 400 * factor, 0
       b.curve_rate = 0.9
