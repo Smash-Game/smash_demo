@@ -493,7 +493,8 @@ def _draw_player_hud(pygame_mod, screen, p, base_x, align_right, app_state, asse
   if not p.fixed_team:
     status_str += f"  Deck: {len(p.deck)}"
   elif p.fixed_team[2] == "Poisoner":
-    status_str += "  POISON READY" if p.poison_passive_cd<=0 else f"  POISON {p.poison_passive_cd:.0f}s"
+    status_str += ("  POISON x2" if p.poison_main_timer>0 else
+                   "  POISON READY" if p.poison_passive_cd<=0 else f"  POISON {p.poison_passive_cd:.0f}s")
   elif p.fixed_team[2] == "Grim Reaper":
     status_str += f"  BLOOD LV {blood_level(p)}"
   info_txt = assets.font_s.render(

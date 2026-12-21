@@ -1,4 +1,5 @@
 """Grim Reaper's blood points, temporary stats, and lifesteal."""
+from smash_demo.shared.simulation.player_health import change_temporary_max_hp
 from smash_demo.shared.rules.skills import (
     GRIM_BLOOD_THRESHOLD, GRIM_BLOOD_DAMAGE_RATE, GRIM_MAIN_DURATION, GRIM_HP_PER_LEVEL,
     GRIM_SUB_DURATION, GRIM_SUB_LIFESTEAL_RATIO,
@@ -58,17 +59,8 @@ def sync_max_hp(player):
   change = desired - player.grim_hp_bonus
   if not change:
     return
-  old_max = player.max_hp
-  old_hp = player.hp
   player.grim_hp_bonus = desired
-  player.health_limit[0] = max(0.0, old_max + change)
-  if change > 0 and old_max > 0 and old_hp > 0:
-    player.hp = min(player.max_hp, old_hp * player.max_hp / old_max)
-  else:
-    player.hp = min(old_hp, player.max_hp)
-  overflow = max(0.0, player.hp + player.shield_amount - player.max_hp)
-  if overflow:
-    player.absorb_damage(overflow)
+  change_temporary_max_hp(player, change)
 
 
 def advance_grim_timer(player, dt):

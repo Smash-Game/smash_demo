@@ -3,7 +3,7 @@ import math
 from typing import Any, Mapping
 from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
 from smash_demo.shared.rules.player import BASE_MAG
-from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES, GRIM_MAIN_DURATION
+from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES, GRIM_MAIN_DURATION, POISON_HP_BONUS
 
 from smash_demo.shared.protocol.types import (
     BALL_NONNEGATIVE_FIELDS,
@@ -179,6 +179,8 @@ def _validate_player_state(value: Any) -> None:
     _validate_team(player["fixed_team"], "player.fixed_team")
   team = player["fixed_team"]
   max_hp = (CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp) + player.get('grim_hp_bonus', 0)
+  if team and team[2] == 'Poisoner' and player.get('poison_main_timer', 0) > 0:
+    max_hp += POISON_HP_BONUS
   if player["max_hp"] > max_hp:
     raise ProtocolError("player.max_hp must not exceed the character's maximum HP")
   for index, val in enumerate(player["slot_cooldowns"]):

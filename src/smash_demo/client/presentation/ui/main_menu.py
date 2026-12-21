@@ -305,7 +305,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("水: HP+8・ST+10", "酒瓶3本・8秒で補充 / 飲酒で一時シールド"),
         "Shrine Maiden": ("ランダムな加護 / 8秒", "次の加護を表示 / 15秒、再使用も15秒"),
-        "Poisoner": ("6秒以内の次の城命中にMAG÷5の毒×3", "7秒間ST・MAG+10、毒ガス / CT21秒"),
+        "Poisoner": ("6秒以内の次の城命中にMAG÷5の毒×3", "7秒間全6ステ+1pt・毒×2・毒ガス / CT21秒"),
         "Grim Reaper": ("ATK+3・HPダメージの30%回復 / 4秒", "Lv1から15秒強化 / スマッシュ2回で再使用"),
     }
   else:
@@ -335,7 +335,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
         ),
         "Drinker": ("Water: HP +8, ST +10", "3 bottles, +1/8s; drink for temporary shield"),
         "Shrine Maiden": ("Random blessing / 8s", "Shown blessing / 15s, 15s cooldown"),
-        "Poisoner": ("Next castle hit within 6s: floor(MAG/5) x3", "7s ST/MAG +10, lingering poison gas / CD21s"),
+        "Poisoner": ("Next castle hit within 6s: floor(MAG/5) x3", "7s all six stats +1pt, poison x2, gas / CD21s"),
         "Grim Reaper": ("ATK +3; heal 30% of HP damage / 4s", "Level 1+: 15s buff / recharge with 2 smashes"),
     }
   single_setup = app_state.online_mode or app_state.p2_is_cpu

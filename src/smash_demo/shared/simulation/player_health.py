@@ -54,3 +54,16 @@ def add_shield(player, amount, duration):
   amount = min(max(0.0, amount), capacity)
   if amount > 0:
     player.shields.append({"amount": amount, "remaining": duration})
+
+
+def change_temporary_max_hp(player, delta):
+  """Preserve the HP ratio when adding a temporary cap; clamp when removing it."""
+  old_max, old_hp = player.max_hp, player.hp
+  player.health_limit[0] = max(0.0, old_max + delta)
+  if delta > 0 and old_max > 0 and old_hp > 0:
+    player.hp = min(player.max_hp, old_hp * player.max_hp / old_max)
+  else:
+    player.hp = min(old_hp, player.max_hp)
+  overflow = max(0.0, player.hp + player.shield_amount - player.max_hp)
+  if overflow:
+    player.absorb_damage(overflow)

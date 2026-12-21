@@ -1,6 +1,6 @@
 import unittest
 from smash_demo.shared.simulation import Ball, Player
-from smash_demo.shared.simulation.abilities.poisoner import (poison_attack, advance_poison_ball, emit_poison_gas)
+from smash_demo.shared.simulation.abilities.poisoner import (poison_attack, advance_poison_ball, emit_poison_gas, schedule_poison, pending_poison_ticks)
 from smash_demo.shared.simulation.player_timers import advance_player_timers
 from smash_demo.shared.rules.skills import POISON_GAS_RADIUS, POISON_GAS_DURATION
 from smash_demo.server.snapshot.snapshot_builder import SnapshotManager
@@ -24,7 +24,7 @@ class PoisonerTests(unittest.TestCase):
     self.assertEqual((p.current_atk,p.current_mag,p.max_stamina),(10,16,50))
     b.elapsed=.4
     poison_attack(b,p,q)
-    self.assertEqual(b.poison_pending[2],{t:(4,1) for t in (2,3,4,5)})
+    self.assertEqual(b.poison_pending[2],{t:{1:4} for t in (2,3,4,5)})
     p.use_skill(0,b) # MAG +9 does not change previously snapshotted damage.
     poison_attack(b,p,q)
     self.assertEqual(p.poison_passive_cd,30)
@@ -40,21 +40,51 @@ class PoisonerTests(unittest.TestCase):
   def test_main_buff_overlap_and_cooldown(self):
     p,q,b=self.p,self.q,self.b
     p.stamina=25
-    poison_attack(b,p,q)
-    p.use_skill(2,b)
-    self.assertEqual((p.poison_main_timer,p.slot_cooldowns[2],p.current_mag,p.max_stamina,p.stamina),(7,21,26,60,35))
-    poison_attack(b,p,q)
-    self.assertEqual(b.poison_pending[2],{t:(6,1) for t in (1,2,3,4)})
+    p.hp=60
+    poison_attack(b,p,q)  # MAG16: four damage per tick.
     self.advance(1)
+    self.assertEqual(q.hp,q.max_hp-4)
+    p.use_skill(0,b)  # Haste MAG buff must not alter existing snapshots.
+    p.use_skill(2,b)
+    self.assertEqual((p.poison_main_timer,p.slot_cooldowns[2],p.poison_passive_cd),(7,21,0))
+    self.assertEqual((p.hp,p.max_hp,p.max_hp_ceiling,p.current_atk,p.current_def,p.current_mag,p.upr,p.max_stamina,p.stamina),
+                     (62.5,125,125,11,9,26,116,52,27))
+    self.assertEqual(b.poison_pending[2],{t:{1:8} for t in (2,3,4)})
+    self.assertEqual(q.hp,q.max_hp-4)  # No retroactive damage to ticks already dealt.
     b.elapsed=1.25
-    p.use_skill(0,b) # MAG35 -> eight damage per tick
-    poison_attack(b,p,q)
-    self.assertEqual(b.poison_pending[2][2],(6,1))
-    self.assertEqual(b.poison_pending[2][3],(8,1))
-    p.stamina=60
+    poison_attack(b,p,q)  # MAG26: floor(26/4) * 2 = 12.
+    self.assertEqual(b.poison_pending[2][2],{1:8})
+    self.assertEqual(b.poison_pending[2][3],{1:12})
+    p.stamina=52
     advance_player_timers(p,7)
-    self.assertEqual((p.current_mag,p.max_stamina,p.stamina),(16,50,50))
-    self.assertEqual(p.slot_cooldowns[2],14)
+    self.assertEqual((p.current_atk,p.current_def,p.current_mag,p.upr,p.max_stamina,p.stamina),(10,8,16,108,50,50))
+    self.assertEqual((p.hp,p.max_hp,p.max_hp_ceiling,p.slot_cooldowns[2]),(62.5,120,120,14))
+    self.advance(4.75)
+    self.assertEqual(q.hp,q.max_hp-4-8-12*4)  # Amplified snapshot persists past expiry.
+
+  def test_main_existing_poison_only_owned_and_overlap(self):
+    p,q,b=self.p,self.q,self.b
+    ally=Player(3,200,300,None,{},[],None,side=1,fixed_team=["Poisoner","Haste","Speed"],
+                health=p.health,health_limit=p.health_limit,shields=p.shields)
+    p.teammate,ally.teammate=ally,p
+    p.initial_max_hp=ally.initial_max_hp=240
+    p.health_limit[0]=p.hp=240
+    self.players=(p,q,ally)
+    # Ally's six would win before main; own four overtakes after doubling.
+    schedule_poison(b,p,q,4,4,0)
+    schedule_poison(b,ally,q,6,4,0)
+    schedule_poison(b,q,p,5,4,0)
+    p.use_skill(2,b)
+    self.assertEqual(b.poison_pending[2][1],{1:8,3:6})
+    self.assertEqual(b.poison_pending[1][1],{2:5})
+    self.assertEqual((p.max_hp,ally.max_hp,p.max_hp_ceiling,ally.max_hp_ceiling),(245,245,245,245))
+    p.apply_corrosion(2)
+    self.advance(1)
+    self.assertEqual(q.hp,q.max_hp-8)
+    self.assertEqual(p.hp,238)
+    advance_player_timers(p,7)
+    self.assertEqual((p.max_hp,ally.max_hp,p.max_hp_ceiling,ally.max_hp_ceiling),(238,238,240,240))
+    self.assertEqual(p.hp,238)
 
   def test_gas_and_sub(self):
     p,q,b=self.p,self.q,self.b
@@ -62,9 +92,9 @@ class PoisonerTests(unittest.TestCase):
     b.x=b.geometry.field_right-POISON_GAS_RADIUS/2
     emit_poison_gas(b,[p],0)
     self.advance(1)
-    self.assertEqual(b.poison_pending[2],{t:(6,1) for t in (2,3,4,5)})
+    self.assertEqual(b.poison_pending[2],{t:{1:8} for t in (2,3,4,5)})
     self.advance(1)
-    self.assertEqual(q.hp,q.max_hp-6)
+    self.assertEqual(q.hp,q.max_hp-8)
     self.advance(2)
     self.assertEqual(b.poison_clouds,[])
     sub=Player(1,200,350,None,{},[],None,fixed_team=["Poisoner","Haste","Speed"])
@@ -72,7 +102,7 @@ class PoisonerTests(unittest.TestCase):
     sub.use_skill(0,b)
     poison_attack(b,sub,q)
     self.assertEqual(sub.poison_sub_timer,0)
-    self.assertEqual(b.poison_pending[2],{t:(2,1) for t in (1,2,3)})
+    self.assertEqual(b.poison_pending[2],{t:{1:2} for t in (1,2,3)})
 
   def test_shield_and_shared_hp_single_tick(self):
     p,q,b=self.p,self.q,self.b
@@ -86,6 +116,19 @@ class PoisonerTests(unittest.TestCase):
     self.assertEqual((q.hp,q.shield_amount),(hp,4))
     self.advance(2)
     self.assertEqual(q.hp,hp-4)
+
+  def test_ex_observes_remaining_poison_without_mutable_schedule(self):
+    from smash_demo.shared.simulation.cpu_ex.perception import Perception
+    p,q,b=self.p,self.q,self.b
+    poison_attack(b,p,q)
+    self.advance(1)
+    view=Perception().observe(b,q)
+    self.assertFalse(hasattr(view,"poison_pending"))
+    self.assertEqual(pending_poison_ticks(view,p),3)
+    self.assertEqual(pending_poison_ticks(view,q),0)
+    self.advance(1)
+    self.assertEqual(pending_poison_ticks(view,p),3)
+    self.assertEqual(pending_poison_ticks(b,p),2)
 
   def test_full_cloud_snapshot_within_datagram(self):
     p,q,b=self.p,self.q,self.b
@@ -107,3 +150,4 @@ class PoisonerTests(unittest.TestCase):
     self.assertEqual(len(decoded["ball"]["poison_clouds"]),42)
     self.assertEqual(decoded["ball"]["poison_until"],[5,7])
     self.assertEqual(decoded["players"][0]["poison_main_timer"],7)
+    self.assertEqual(decoded["players"][0]["max_hp"],125)

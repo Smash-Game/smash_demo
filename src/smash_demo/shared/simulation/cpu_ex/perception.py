@@ -82,6 +82,14 @@ class Perception:
         self.next_sample = self.elapsed + self.PERIOD
     # The measured rate already includes any spin ramp. Project it as
     # instantaneous curvature, without consulting the real spin clock.
+    # Own poison status is known to the caster; expose only per-owner counts,
+    # not mutable damage schedules or hidden trajectory data.
+    poison_ticks={}
+    if any(ball.poison_until):
+      for pending in ball.poison_pending.values():
+        for owners in pending.values():
+          for pid in owners:
+            poison_ticks[pid]=poison_ticks.get(pid,0)+1
     return BallView(
         x=x, y=y, vx=self.vx, vy=self.vy, curve_rate=self.rate,
         spin_elapsed=0.0, spin_distance=SPIN_DELAY_DISTANCE + SPIN_RAMP_DISTANCE,
@@ -90,7 +98,7 @@ class Perception:
         smash_owner=self.owner if visible else None, game_level=ball.game_level,
         progress=ball.progress, booom_owner=ball.booom_owner, booom_stacks=ball.booom_stacks,
         haste_boost=ball.haste_boost, haste_distance=ball.haste_distance,
-        zone_hold_time=tuple(ball.zone_hold_time),
+        zone_hold_time=tuple(ball.zone_hold_time), poison_ticks_by_pid=poison_ticks,
     )
 
   def movement_delay(self, frame, dy):

@@ -9,7 +9,7 @@ from smash_demo.shared.rules.player import (
 )
 from smash_demo.shared.rules.skills import (
     BASIC_SKILL_USES,
-    DRINKER_MAX_BOTTLES, POISON_ST_BONUS,
+    DRINKER_MAX_BOTTLES, POISON_ST_BONUS, POISON_HP_BONUS,
 )
 
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
@@ -174,9 +174,11 @@ class Player:
 
   @property
   def max_hp_ceiling(self):
-    bonus = self.grim_hp_bonus
+    bonus = self.grim_hp_bonus + (POISON_HP_BONUS if self.poison_main_timer > 0 else 0)
     if self.teammate is not None:
       bonus += self.teammate.grim_hp_bonus
+      if self.teammate.poison_main_timer > 0:
+        bonus += POISON_HP_BONUS
     return self.initial_max_hp + bonus
 
   def apply_corrosion(self, amount, flash=False):

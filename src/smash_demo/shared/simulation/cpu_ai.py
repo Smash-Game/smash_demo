@@ -429,13 +429,14 @@ def _score_grim(ctx: CpuSkillContext) -> float | None:
 
 
 def _score_poison(ctx: CpuSkillContext) -> float | None:
+  from smash_demo.shared.simulation.abilities.poisoner import pending_poison_ticks
   p=ctx.player
   attacking=ctx.ball.vx*(1 if p.side==1 else -1)>0
   if ctx.index==2:
+    if pending_poison_ticks(ctx.ball,p)>=2:
+      return 9.0
     if attacking and (ctx.enemy_deep or ctx.threat):
       return 7.5
-    if ctx.danger and p.stamina<=p.max_stamina-10:
-      return 7.0
   elif attacking and ctx.enemy_deep and p.poison_sub_timer<=0:
     return 7.0
   return None

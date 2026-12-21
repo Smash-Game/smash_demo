@@ -25,6 +25,7 @@ from smash_demo.shared.rules.skills import (
   HASTE_SLASH_SPEED,
   MIKO_HEAL_RATIO_PER_SECOND, MIKO_STAT_BONUS,
 )
+from smash_demo.shared.simulation.abilities.poisoner import pending_poison_ticks
 from smash_demo.shared.simulation.abilities.haste import (
   haste_blocks_smash,
   haste_slash_contact,
@@ -366,7 +367,7 @@ def decide(p, e, b):
       if attack or near < 115:
         press(2)
     elif main == "Poisoner":
-      if attack or (defend and st <= p.max_stamina-10) or (ux>0 and p.sp>=50 and b.last_touch_pid==p.pid):
+      if pending_poison_ticks(b,p)>=2 or attack or (ux>0 and p.sp>=50 and b.last_touch_pid==p.pid):
         press(2)
     elif main == "Rainbless":
       if loss >= 30 or (loss >= 16 and defend):
