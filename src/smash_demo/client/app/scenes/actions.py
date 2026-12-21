@@ -199,6 +199,15 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   stage = app_state.menu_stage
   cursor = app_state.menu_cursor
   if stage == "mode":
+    if cursor == 4:
+      from smash_demo.client.app.ranking import RankingSession
+      if app_state.ranking is None:
+        app_state.ranking = RankingSession()
+      elif not app_state.ranking.busy:
+        app_state.ranking.refresh()
+      app_state.online_mode = False
+      app_state.state = "ranking"
+      return
     if cursor == 3:
       from smash_demo.client.app.tutorial import start_tutorial
       start_tutorial(app_state, assets, pygame_mod)

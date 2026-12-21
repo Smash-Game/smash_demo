@@ -89,9 +89,9 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル")
+        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング")
         if use_jp
-        else ("Fixed skills", "Card mode", "Doubles", "Tutorial")
+        else ("Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking")
     )
   if stage == "opponent":
     local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
@@ -182,6 +182,7 @@ class ClientAppState:
   cpu_level: int = 3
   menu_stage: str = "mode"
   menu_cursor: int = 0
+  ranking: Any = None
   # 0 = 1P, -1 = 2P. Positive values are the independent CPU levels.
   local_levels: dict = field(default_factory=lambda: {
       "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, -1, 3],

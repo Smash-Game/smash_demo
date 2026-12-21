@@ -39,6 +39,17 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   _ensure_key_config(app_state, pygame_mod)
   st = app_state.state
   key = event.key
+  if st == "ranking":
+    ranking=app_state.ranking
+    if key == pygame_mod.K_ESCAPE:
+      ranking.activate("back",app_state)
+    elif key in (pygame_mod.K_LEFT,pygame_mod.K_a,pygame_mod.K_RIGHT,pygame_mod.K_d,pygame_mod.K_TAB):
+      ranking.focus_by(-1 if key in (pygame_mod.K_LEFT,pygame_mod.K_a) else 1)
+    elif key in (pygame_mod.K_UP,pygame_mod.K_w,pygame_mod.K_DOWN,pygame_mod.K_s):
+      ranking.page_by(-1 if key in (pygame_mod.K_UP,pygame_mod.K_w) else 1)
+    elif key in (pygame_mod.K_RETURN,pygame_mod.K_KP_ENTER,pygame_mod.K_SPACE):
+      ranking.confirm(app_state)
+    return
   keyboard_is_1p = controllers.auto_assign or controllers.assignments[0] in (
       KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
   )

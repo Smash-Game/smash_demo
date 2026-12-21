@@ -14,6 +14,7 @@ from smash_demo.client.presentation.ui.main_menu import (
 )
 from smash_demo.client.presentation.ui.menu_common import draw_howto_panel
 from smash_demo.client.presentation.ui.tutorial import draw_tutorial
+from smash_demo.client.presentation.ui.ranking import draw_ranking
 from smash_demo.client.presentation.ui.system_overlays import (
     _draw_gameover,
     _draw_help_overlay,
@@ -25,6 +26,7 @@ from smash_demo.client.presentation.ui.system_overlays import (
 _OVERLAY_RENDERERS = {
     "username": _draw_username,
     "title": _draw_title,
+    "ranking": draw_ranking,
     "room_menu": _draw_room_menu,
     "room_code": _draw_room_code,
     "room_lobby": _draw_room_lobby,

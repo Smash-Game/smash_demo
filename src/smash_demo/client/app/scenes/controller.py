@@ -80,6 +80,18 @@ def handle_controller_inputs(
     horizontal = data["horizontal_edge"]
     original_state = app_state.state
     tutorial = getattr(app_state, "tutorial", None)
+    if app_state.state == "ranking":
+      if player_index == 0:
+        ranking=app_state.ranking
+        if data["skill_edges"][2]:
+          ranking.activate("back",app_state)
+        elif data["confirm_edge"]:
+          ranking.confirm(app_state)
+        elif horizontal:
+          ranking.focus_by(horizontal)
+        elif direction:
+          ranking.page_by(direction)
+      continue
     if app_state.state == "tutorial_select":
       if player_index == 0:
         from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back

@@ -195,6 +195,19 @@ async def main() -> None:
     for event in pygame_mod.event.get():
       if event.type == pygame_mod.QUIT:
         app_state.running = False
+      elif (app_state.state == "ranking" and event.type == pygame_mod.MOUSEBUTTONDOWN):
+        if event.button == 1:
+          w,h=pygame_mod.display.get_surface().get_size()
+          if w>0 and h>0:
+            scale=min(w/app_state.geometry.width,h/app_state.geometry.height)
+            left=(w-app_state.geometry.width*scale)/2
+            top=(h-app_state.geometry.height*scale)/2
+            x,y=event.pos
+            app_state.ranking.click((x-left)/scale,(y-top)/scale,app_state)
+        elif event.button in (4,5):
+          app_state.ranking.page_by(-1 if event.button==4 else 1)
+      elif app_state.state == "ranking" and event.type == pygame_mod.MOUSEWHEEL:
+        app_state.ranking.page_by(-event.y)
       elif app_state.state == "username" and event.type == pygame_mod.TEXTEDITING:
         app_state.ime_text = event.text
       elif app_state.state == "username" and event.type == pygame_mod.TEXTINPUT:
@@ -243,6 +256,7 @@ async def main() -> None:
         "username",
         "title",
         "tutorial_select",
+        "ranking",
         "setup",
         "doubles_setup",
         "connecting",
@@ -363,9 +377,13 @@ async def main() -> None:
       app_state.ball.advance_damage_popups(dt)
 
     updated = time.perf_counter()
-    draw_field(pygame_mod, screen, active_geom, app_state, assets)
+    if app_state.ranking is not None:
+      app_state.ranking.poll()
+    if app_state.state != "ranking":
+      draw_field(pygame_mod, screen, active_geom, app_state, assets)
     field_done = time.perf_counter()
-    draw_hud(pygame_mod, screen, active_geom, app_state, assets, controllers)
+    if app_state.state != "ranking":
+      draw_hud(pygame_mod, screen, active_geom, app_state, assets, controllers)
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
     if app_state.state in ("playing", "paused", "gameover"):
       draw_damage_popups(
@@ -388,6 +406,8 @@ async def main() -> None:
                     hud_done, scaled, time.perf_counter())
     await asyncio.sleep(0)
 
+  if app_state.ranking is not None:
+    app_state.ranking.close()
   leave_online_session(app_state)
   pygame_mod.quit()
   if sys.platform != "emscripten":

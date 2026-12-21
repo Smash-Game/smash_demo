@@ -234,3 +234,11 @@ tests/
 - ルートの `online_net.py`、`protocol.py`、`game_logic.py`、`server_components.py` は、利用中の互換APIがある間はパッケージへ委譲する。
 - 分割時は関連する `game-development-architecture.md`、`game-logic.md`、`migration-plan.md` も必要に応じて更新する。
 - 移行完了後は本節の「現在の構成」を実装に合わせて更新し、目標案とのずれを残さない。
+
+### ランキング・アナリティクス
+
+- `client/app/ranking.py`: ローカル計測の画面状態、子プロセス管理、履歴。
+- `client/app/ranking_engine.py`: 対戦カード選抜、共有シミュレーション呼び出し、集計・CSV出力。
+- `client/app/ranking_worker.py`: 並列計測、チェックポイント、完了結果の永続化。
+- `client/presentation/ui/ranking.py`: ランキング、役割別分析、相性表、試合・計測履歴の描画。
+- `.local/rankings/`: Git管理外のローカル計測データ。サーバーには送信しない。
