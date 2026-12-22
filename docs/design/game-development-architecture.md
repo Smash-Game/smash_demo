@@ -64,7 +64,7 @@ src/smash_demo/
       player.py              # Playerの基本値、スタミナ、移動
       ball.py                # Ballの基本値、物理
       characters.py          # キャラクター定義と基礎値
-      skills.py              # スキル定義、クールダウン、使用条件の定義
+      skills/                # キャラクター別のスキル定数と共通値（パッケージからも公開）
       modes.py               # 固定スキル、カード、ダブルスのルール設定
     simulation/
       player/                # 移動、状態更新、スタミナ等

@@ -1,0 +1,6 @@
+"""miko ???????"""
+
+MIKO_BLESSINGS = ("力", "守", "癒")
+MIKO_MAIN_DURATION = 15.0
+MIKO_STAT_BONUS = 10
+MIKO_HEAL_RATIO_PER_SECOND = 0.02
