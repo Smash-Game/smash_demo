@@ -170,8 +170,8 @@ class Ball:
         launch_velocity=haste_slash_launch_velocity,
     )
 
-  def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float) -> None:
-    collide_player(self, p, players, step, dt, step_dt)
+  def _collide_player(self, p, players, step: int, steps: int, dt: float, step_dt: float):
+    origin = collide_player(self, p, players, step, dt, step_dt)
     # One pulse per entry. Even an ineligible entry must exit to rearm.
     pid = p.pid
     if self.in_aura[pid]:
@@ -183,6 +183,7 @@ class Ball:
     elif pid in self.aura_slow:
       del self.aura_slow[pid]
       self.aura_rearm[pid] = self.elapsed + AURA_SLOW_DURATION
+    return origin
 
   def _aura_factor(self, players):
     if not self.aura_slow or self.is_smashed or self.haste_strength():
@@ -231,10 +232,19 @@ class Ball:
 
       resolve_vertical_boundary(self)
 
+      blast_origin = None
       for p in players:
-        self._collide_player(p, players, step, steps, dt, step_dt)
+        origin = self._collide_player(p, players, step, steps, dt, step_dt)
+        if blast_origin is None and origin is not None:
+          blast_origin = origin
 
-      resolve_horizontal_boundary(self, players, p1, p2)
+      castle_origin = resolve_horizontal_boundary(
+          self, players, p1, p2, defer_booom=True
+      )
+      if blast_origin is None:
+        blast_origin = castle_origin
+      if blast_origin is not None and self.booom_owner is not None:
+        self.detonate_booom(players, origin=blast_origin)
 
       if emitters:
         emit_poison_gas(self,emitters,before+(step+1)*step_dt)

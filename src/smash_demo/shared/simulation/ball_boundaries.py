@@ -13,7 +13,7 @@ def resolve_vertical_boundary(ball) -> None:
     ball.vy = -abs(ball.vy)
 
 
-def resolve_horizontal_boundary(ball, players, left_player, right_player) -> None:
+def resolve_horizontal_boundary(ball, players, left_player, right_player, *, defer_booom=False):
   """Resolve a Ball crossing either castle boundary in one physics step."""
   geom = ball.geometry
   if ball.x - ball.radius <= geom.field_left:
@@ -26,13 +26,15 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         right_player,
     )
     ball._damage_castle(target_player=left_player, attacker=attacker)
-    ball.detonate_booom(players, origin=origin)
+    if not defer_booom:
+      ball.detonate_booom(players, origin=origin)
     ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
     ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}
+    return origin
   elif ball.x + ball.radius >= geom.field_right:
     clear_haste_smash_seals(players)
     origin = (ball.x, ball.y)
@@ -43,11 +45,13 @@ def resolve_horizontal_boundary(ball, players, left_player, right_player) -> Non
         left_player,
     )
     ball._damage_castle(target_player=right_player, attacker=attacker)
-    ball.detonate_booom(players, origin=origin)
+    if not defer_booom:
+      ball.detonate_booom(players, origin=origin)
     ball.rub_speed.cancel()
     ball.clear_haste_boost()
     ball.clear_smash()
     ball.curve_rate = 0.0
     ball.spin_distance = 0.0
     ball.rubbing = {player.pid: 0.0 for player in players}
+    return origin
 

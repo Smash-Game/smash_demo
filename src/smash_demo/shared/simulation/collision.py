@@ -28,8 +28,8 @@ from smash_demo.shared.rules.skills import (
 )
 
 
-def collide_player(ball, player, players, step, dt, step_dt) -> None:
-  """Resolve one Ball/Player contact during a Ball physics substep."""
+def collide_player(ball, player, players, step, dt, step_dt):
+  """Resolve contact and return the bomb origin for a real reflection, if any."""
   opponents = [other for other in players if other.side != player.side]
   remaining = dt - (step + 1) * step_dt
   px, py = player.x - player.vx * remaining, player.y - player.vy * remaining
@@ -164,4 +164,4 @@ def collide_player(ball, player, players, step, dt, step_dt) -> None:
     ball.x = px + nx * (core_dist + 0.01)
     ball.y = py + ny * (core_dist + 0.01)
   if detonate:
-    ball.detonate_booom(players, origin=origin)
+    return origin

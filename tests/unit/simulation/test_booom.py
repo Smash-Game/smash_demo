@@ -274,6 +274,60 @@ class BooomTests(unittest.TestCase):
     self.assertFalse(b.booom_remote_requested)
     self.assertIsNone(b.booom_owner)
 
+  def test_automatic_blast_keeps_oblique_return_when_receiver_breaks(self):
+    import copy
+
+    for offset in (-20, 20):
+      with self.subTest(offset=offset):
+        self.setUp()
+        b, p, e = self.ball, self.attacker, self.target
+        e.stamina = 6
+        b.x, b.y = e.x - 52, e.y + offset
+        b.vx, b.vy = 290, 0
+        b.booom_owner, b.booom_side, b.booom_stacks = 1, 1, 1
+        plain_p, plain_e, plain_b = copy.deepcopy((p, e, b))
+        plain_b.booom_owner = None
+
+        b.update(1 / 60, p, e)
+        plain_b.update(1 / 60, plain_p, plain_e)
+
+        self.assertIsNotNone(b.booom_blast)
+        self.assertTrue(e.is_broken)
+        self.assertEqual(b.last_touch_pid, e.pid)
+        self.assertLess(b.vx, 0)
+        self.assertAlmostEqual(b.vx, plain_b.vx)
+        self.assertAlmostEqual(b.vy, plain_b.vy)
+
+  def test_simultaneous_contacts_finish_before_blast_breaks_receiver(self):
+    b, p, e = self.ball, self.attacker, self.target
+    p.x, e.x = 600, 700
+    e.stamina = 6
+    b.x, b.y, b.vx, b.vy = 655, p.y, -290, 0
+    b.booom_owner, b.booom_side, b.booom_stacks = 1, 1, 1
+    b.update(.001, p, e)
+    self.assertEqual(b.hit_count, 2)
+    self.assertEqual(b.last_touch_pid, e.pid)
+    self.assertGreater(e.sp, 0)
+    self.assertTrue(e.is_broken)
+    self.assertIsNotNone(b.booom_blast)
+
+  def test_attached_bomb_does_not_enlarge_ball_contact(self):
+    import copy
+
+    for distance in (57, 59, 70):
+      with self.subTest(distance=distance):
+        self.setUp()
+        b, p, e = self.ball, self.attacker, self.target
+        b.x, b.y, b.vx, b.vy = e.x - distance, e.y, 290, 0
+        b.booom_owner, b.booom_side, b.booom_stacks = 1, 1, 1
+        plain_p, plain_e, plain_b = copy.deepcopy((p, e, b))
+        plain_b.booom_owner = None
+        b.update(.001, p, e)
+        plain_b.update(.001, plain_p, plain_e)
+        self.assertEqual(b.radius, plain_b.radius)
+        self.assertEqual(b.hit_count, plain_b.hit_count)
+        self.assertEqual(b.in_aura[e.pid], plain_b.in_aura[plain_e.pid])
+
   def test_outward_core_overlap_is_not_a_reflection(self):
     b,p,e = self.ball,self.attacker,self.target
     b.x,b.y = e.x-40,e.y
