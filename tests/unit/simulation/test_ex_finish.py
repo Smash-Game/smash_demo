@@ -50,7 +50,7 @@ class ExFinishTests(unittest.TestCase):
       b.booom_owner, b.booom_stacks = p.pid, 3
       self.assertEqual(damage_score(p, e, b, "Power", .2, False, False), 135)
 
-  def test_remote_blast_kills_without_castle_contact(self):
+  def test_remote_and_player_contact_blast_kills_without_castle_contact(self):
     p, e, b = self.p, self.e, self.b
     p.booom_stacks = 3
     p.use_skill(2, b)
@@ -67,6 +67,8 @@ class ExFinishTests(unittest.TestCase):
     p._think(1/60, b)
     self.assertTrue(b.booom_remote_requested)
     b.update(1/60, p, e)
+    self.assertEqual(e.hp, 35)
+    b.update(.1, p, e)
     self.assertEqual(e.hp, 0)
     self.assertLess(b.x, b.geometry.field_right - b.radius)
 

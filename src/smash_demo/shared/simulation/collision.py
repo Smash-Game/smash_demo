@@ -127,7 +127,8 @@ def collide_player(ball, player, players, step, dt, step_dt):
   detonate = (
       ball.booom_owner is not None
       and (player.side != ball.booom_side or player.pid == ball.booom_owner)
-      and ((hit and not core_contact) or (core_contact and inward < 0))
+      and inward < 0
+      and (hit or core_contact)
   )
   origin = (ball.x, ball.y)
   if not hit and core_contact and inward < 0 and ball.rub_speed.owner != player.pid:

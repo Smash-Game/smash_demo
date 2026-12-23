@@ -80,6 +80,7 @@ def detonate_booom(ball, players, origin=None) -> None:
   ball.booom_owner = ball.booom_side = None
   ball.booom_stacks = 0
   ball.booom_remote_requested = False
+  ball.booom_contact_delay = None
   ball.booom_blast = [x, y, radius, BOOOM_BLAST_DURATION]
   for player in players:
     if player.side == side:

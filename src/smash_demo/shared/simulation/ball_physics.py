@@ -15,6 +15,7 @@ from smash_demo.shared.rules.ball import (
 )
 from smash_demo.shared.rules.geometry import DEFAULT_GEOMETRY, MatchGeometry
 from smash_demo.shared.rules.player import BASE_MAG
+from smash_demo.shared.rules.skills import BOOOM_CONTACT_EXPLOSION_DELAY
 from smash_demo.shared.simulation.rub_speed import RubSpeed
 from smash_demo.shared.simulation.ball_tick import prepare_ball_tick
 from smash_demo.shared.simulation.ball_motion import (
@@ -87,6 +88,7 @@ class Ball:
     self.booom_basic_events = []
     self.booom_blast = None
     self.booom_remote_requested = False
+    self.booom_contact_delay = None
     self.poison_clouds = []
     self.poison_emit_at = {}
     self.poison_pending = {1:{},2:{}}
@@ -214,6 +216,7 @@ class Ball:
         self, players, dt, flight_speed, target_speed
     )
     for step in range(steps):
+      pending_contact_blast = self.booom_contact_delay is not None
       advance_castle_damage_cooldowns(self, step_dt)
       self._apply_spin(step_dt)
       # Affect travel only. Preserve incident velocity for collision response.
@@ -241,10 +244,16 @@ class Ball:
       castle_origin = resolve_horizontal_boundary(
           self, players, p1, p2, defer_booom=True
       )
-      if blast_origin is None:
-        blast_origin = castle_origin
-      if blast_origin is not None and self.booom_owner is not None:
-        self.detonate_booom(players, origin=blast_origin)
+      if self.booom_owner is not None:
+        if pending_contact_blast:
+          self.booom_contact_delay -= step_dt
+          if self.booom_contact_delay <= 1e-9:
+            self.detonate_booom(players)
+        elif blast_origin is not None:
+          self.booom_contact_delay = BOOOM_CONTACT_EXPLOSION_DELAY
+          self.booom_remote_requested = False
+        elif castle_origin is not None:
+          self.detonate_booom(players, origin=castle_origin)
 
       if emitters:
         emit_poison_gas(self,emitters,before+(step+1)*step_dt)
@@ -252,7 +261,7 @@ class Ball:
 
     # A same-tick physical return/castle contact takes priority over a
     # queued remote explosion. Keep the button-press origin for a free shot.
-    if self.booom_remote_requested:
+    if self.booom_remote_requested and self.booom_contact_delay is None:
       self.booom_remote_requested = False
       self.detonate_booom(players, origin=remote_origin)
     if self.poison_clouds or self.poison_pending[1] or self.poison_pending[2]:

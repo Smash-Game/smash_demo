@@ -60,6 +60,8 @@ class BooomTests(unittest.TestCase):
 
     self.ball.aura_timers[self.target.pid] = game.AURA_CONTACT_DELAY
     self.ball.update(0.001, self.attacker, self.target)
+    self.target.vx = 0
+    self.ball.update(0.1, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
     self.assertGreater(self.target.booom_flinch_timer, 0)
     self.assertLess(self.ball.vx, 0)
@@ -70,6 +72,8 @@ class BooomTests(unittest.TestCase):
     self.ball.vx, self.ball.vy = 290, 0
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
     self.ball.update(0.001, self.attacker, self.target)
+    self.assertLess(self.ball.vx, 0)
+    self.ball.update(0.1, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
     self.assertLess(self.ball.vx, 0)
 
@@ -78,6 +82,7 @@ class BooomTests(unittest.TestCase):
     self.ball.vx, self.ball.vy = -290, 0
     self.ball.booom_owner, self.ball.booom_side, self.ball.booom_stacks = 1, 1, 1
     self.ball.update(0.001, self.attacker, self.target)
+    self.ball.update(0.1, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
     self.assertIsNotNone(self.ball.booom_blast)
     self.assertEqual(self.attacker.booom_flinch_timer, 0)
@@ -92,6 +97,8 @@ class BooomTests(unittest.TestCase):
     self.assertEqual(self.ball.booom_owner, 1)
     self.ball.aura_timers[self.attacker.pid] = game.AURA_CONTACT_DELAY
     self.ball.update(0.001, self.attacker, self.target)
+    self.attacker.vx = 0
+    self.ball.update(0.1, self.attacker, self.target)
     self.assertIsNone(self.ball.booom_owner)
 
   def test_enemy_castle_still_detonates_bomb(self):
@@ -254,6 +261,8 @@ class BooomTests(unittest.TestCase):
           return original(players,origin=origin)
         with patch.object(b,"detonate_booom",side_effect=check) as blast:
           b.update(.001,p,e)
+          self.assertEqual(blast.call_count,0)
+          b.update(.1,p,e)
           self.assertEqual(blast.call_count,1)
         self.assertTrue(e.is_broken)
 
@@ -270,9 +279,42 @@ class BooomTests(unittest.TestCase):
     self.assertEqual(b.last_touch_pid,e.pid)
     self.assertLess(b.vx,0)
     self.assertGreater(e.sp,0)
+    self.assertFalse(e.is_broken)
+    b.update(.1,p,e)
     self.assertTrue(e.is_broken)
     self.assertFalse(b.booom_remote_requested)
     self.assertIsNone(b.booom_owner)
+
+  def test_contact_blast_waits_and_follows_the_ball(self):
+    b, p, e = self.ball, self.attacker, self.target
+    b.x, b.y = e.x - 54, e.y
+    b.vx, b.vy = 290, 0
+    b.booom_owner, b.booom_side, b.booom_stacks = 1, 1, 1
+    b.update(.001, p, e)
+    contact_x = b.x
+    self.assertLess(b.vx, 0)
+    self.assertIsNone(b.booom_blast)
+    b.update(.099, p, e)
+    self.assertIsNone(b.booom_blast)
+    b.update(.001, p, e)
+    self.assertIsNotNone(b.booom_blast)
+    self.assertAlmostEqual(b.booom_blast[0], b.x)
+    self.assertLess(b.booom_blast[0], contact_x)
+    self.assertIsNone(b.booom_contact_delay)
+
+  def test_remote_during_contact_delay_does_not_detonate_early(self):
+    b, p, e = self.ball, self.attacker, self.target
+    b.x, b.y = e.x - 54, e.y
+    b.vx, b.vy = 290, 0
+    p.use_skill(2, b)
+    p.slot_cooldowns[2] = game.FIXED_COOLDOWNS[2] - game.BOOOM_REMOTE_DELAY
+    b.update(.001, p, e)
+    p.use_skill(2, b)
+    b.update(.05, p, e)
+    self.assertIsNone(b.booom_blast)
+    b.update(.05, p, e)
+    self.assertIsNotNone(b.booom_blast)
+    self.assertFalse(b.booom_remote_requested)
 
   def test_automatic_blast_keeps_oblique_return_when_receiver_breaks(self):
     import copy
@@ -291,12 +333,14 @@ class BooomTests(unittest.TestCase):
         b.update(1 / 60, p, e)
         plain_b.update(1 / 60, plain_p, plain_e)
 
-        self.assertIsNotNone(b.booom_blast)
-        self.assertTrue(e.is_broken)
+        self.assertIsNone(b.booom_blast)
         self.assertEqual(b.last_touch_pid, e.pid)
         self.assertLess(b.vx, 0)
         self.assertAlmostEqual(b.vx, plain_b.vx)
         self.assertAlmostEqual(b.vy, plain_b.vy)
+        b.update(.1, p, e)
+        self.assertIsNotNone(b.booom_blast)
+        self.assertTrue(e.is_broken)
 
   def test_simultaneous_contacts_finish_before_blast_breaks_receiver(self):
     b, p, e = self.ball, self.attacker, self.target
@@ -308,6 +352,7 @@ class BooomTests(unittest.TestCase):
     self.assertEqual(b.hit_count, 2)
     self.assertEqual(b.last_touch_pid, e.pid)
     self.assertGreater(e.sp, 0)
+    b.update(.1, p, e)
     self.assertTrue(e.is_broken)
     self.assertIsNotNone(b.booom_blast)
 
@@ -335,6 +380,16 @@ class BooomTests(unittest.TestCase):
     b.booom_owner,b.booom_side,b.booom_stacks = 1,1,1
     b.update(.001,p,e)
     self.assertEqual(b.booom_owner,1)
+    self.assertIsNone(b.booom_blast)
+
+  def test_outward_aura_overlap_does_not_detonate(self):
+    b, p, e = self.ball, self.attacker, self.target
+    b.x, b.y = e.x + 54, e.y
+    b.vx, b.vy = 290, 0
+    b.booom_owner, b.booom_side, b.booom_stacks = 1, 1, 1
+    b.update(.001, p, e)
+    self.assertGreater(b.vx, 0)
+    self.assertEqual(b.booom_owner, 1)
     self.assertIsNone(b.booom_blast)
 
   def test_castle_contact_reflects_and_damages_before_explosion(self):
