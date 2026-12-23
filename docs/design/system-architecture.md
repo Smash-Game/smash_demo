@@ -59,6 +59,8 @@ Server UDP ──> Server App ──> Room / Match / Snapshot
 
 Windowsで `pygame._sdl2` を読み込めない場合は、pygameに付属するSDLのGameController APIを直接使い、同じコントローラー割り当てと入力処理を維持する。
 
+`pygame.mouse` を読み込めない環境では警告を出し、試合中のマウス移動を無効にしてキーボードやコントローラーで操作を続ける。
+
 1. `client/app/runner.py` がpygameと画面ループを起動する。
 2. `client/input/` と `client/app/scenes/` が入力を画面操作へ変換し、`client/app/match_factory.py` が試合用エンティティを生成する。
 3. `client/app/local_match.py` がローカル試合のPlayer、Ball、CPUを進行させ、`client/app/online_session.py` がオンライン試合を進行させる。

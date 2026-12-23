@@ -81,6 +81,9 @@ def _resolve_server_address(argv) -> tuple[bool, str]:
 async def main() -> None:
   pygame_mod, game_controller = _import_pygame()
   pygame_mod.init()
+  mouse = pygame_mod.mouse
+  if not mouse:
+    logger.warning("Mouse input is unavailable; use a keyboard or controller.")
   if game_controller is not None:
     game_controller.init()
   controllers = ControllerManager(pygame_mod, game_controller)
@@ -277,7 +280,8 @@ async def main() -> None:
     if (
         app_state.state == "playing"
         and not app_state.show_help_in_game
-        and pygame_mod.mouse.get_pressed()[0]
+        and mouse
+        and mouse.get_pressed()[0]
     ):
       display_width, display_height = pygame_mod.display.get_surface().get_size()
       if display_width > 0 and display_height > 0:
@@ -288,7 +292,7 @@ async def main() -> None:
         mouse_height = round(active_geom.height * mouse_scale)
         mouse_left = (display_width - mouse_width) / 2
         mouse_top = (display_height - mouse_height) / 2
-        mouse_x, mouse_y = pygame_mod.mouse.get_pos()
+        mouse_x, mouse_y = mouse.get_pos()
         mouse_canvas_pos = (
             (mouse_x - mouse_left) / mouse_scale,
             (mouse_y - mouse_top) / mouse_scale,
