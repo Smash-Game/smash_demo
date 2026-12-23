@@ -88,7 +88,7 @@ def poison_attack(ball, attacker, target, *, now=None, gas=False):
         attacker.poison_passive_cd=POISON_PASSIVE_COOLDOWN
   if not gas and attacker.poison_sub_timer>0:
     attacker.poison_sub_timer=0.0
-    schedule_poison(ball,attacker,target,int(attacker.current_mag//5),POISON_SUB_TICKS,now)
+    schedule_poison(ball,attacker,target,int(attacker.current_mag//4),POISON_SUB_TICKS,now)
 
 
 def emit_poison_gas(ball, emitters, now):
