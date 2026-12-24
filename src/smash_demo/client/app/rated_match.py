@@ -12,9 +12,18 @@ def start(app):
     app.rating_error = "プロフィール保存先を利用できません"
     return False
   try:
-    team = list(app.teams[0])
-    app.rating_match_id = app.mastery_store.begin_match(team[2], app.cpu_level, team, list(app.cpu_team))
+    from smash_demo.client.app.state import RANDOM_PICK
+    team = list(getattr(app.p1, 'fixed_team', None) or app.teams[0])
+    opponent = list(getattr(app.p2, 'fixed_team', None) or app.cpu_team)
+    selections = getattr(app, 'rating_teams', None)
+    player_selection = list(selections[0]) if selections else team
+    cpu_selection = list(selections[1]) if selections else [RANDOM_PICK] * 3
+    fixed_count = sum(choice != RANDOM_PICK for choice in cpu_selection)
+    app.rating_match_id = app.mastery_store.begin_match(
+        team[2], app.cpu_level, team, opponent, cpu_fixed_count=fixed_count,
+        player_selection=player_selection, cpu_selection=cpu_selection)
     app.rating_result = None
+    app.rating_won = None
     app.rating_error = ""
     app.rating_active_time = 0.0
     app.rating_idle_time = 0.0
@@ -34,7 +43,9 @@ def start(app):
         return True
       app.replay_recorder = ReplayRecorder(app.rating_match_id, {
           'version': 1, 'match_id': app.rating_match_id, 'team': team,
-          'opponent': list(app.cpu_team), 'cpu_level': app.cpu_level, 'tick_rate': 60,
+          'opponent': opponent, 'cpu_level': app.cpu_level, 'tick_rate': 60,
+          'player_selection': player_selection, 'cpu_selection': cpu_selection,
+          'cpu_fixed_count': fixed_count,
           'game_version': game_version(), 'rule_version': RULE_VERSION, 'mode': 'rate',
           'started': app.mastery_store.pending_match()['started'],
           'initial_stats': [{'hp': p.hp, 'max_hp': p.max_hp, 'stamina': p.stamina,
@@ -47,7 +58,7 @@ def start(app):
       app.rating_error = f"リプレイ記録を開始できません: {exc}"
     return True
   except (sqlite3.Error, OSError, ValueError) as exc:
-    app.rating_error = f"レート戦を開始できません: {exc}"
+    app.rating_error = f"レーティング戦を開始できません: {exc}"
     return False
 
 

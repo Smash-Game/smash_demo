@@ -30,6 +30,23 @@ SETUP_DUPLICATE_MESSAGE_DURATION = 1.2
 SETUP_DUPLICATE_SHAKE_DURATION = 0.6
 
 
+def team_selection_valid(team) -> bool:
+  """おまかせは複数枠に置けるが、具体的なキャラクターは重複不可。"""
+  if len(team) != 3 or any(choice not in SETUP_CHOICES for choice in team):
+    return False
+  chosen = [choice for choice in team if choice != RANDOM_PICK]
+  return len(chosen) == len(set(chosen))
+
+
+def resolve_team(team):
+  """試合開始時に、おまかせ枠だけを既指定枠と重ならないよう抽選する。"""
+  if not team_selection_valid(team):
+    raise ValueError('invalid team selection')
+  pool = [character for character in CHARACTERS if character not in team]
+  draws = iter(random.sample(pool, team.count(RANDOM_PICK)))
+  return [next(draws) if choice == RANDOM_PICK else choice for choice in team]
+
+
 def cycle_doubles_roles(assignments, index: int, direction: int) -> None:
   roles = ("CPU", "1P", "2P")
   old = assignments[index]
@@ -89,9 +106,9 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング", "熟練度レート", "マイページ")
+        ("レーティングモード", "固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング", "マイページ")
         if use_jp
-        else ("Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking", "Mastery rate", "My page")
+        else ("Rating mode", "Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking", "My page")
     )
   if stage == "opponent":
     local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
@@ -169,6 +186,7 @@ class ClientAppState:
   rating_mode: bool = False
   rating_match_id: str | None = None
   rating_result: Any = None
+  rating_won: bool | None = None
   rating_result_at: float = 0.0
   rating_anim_seconds: float = 0.0
   rating_error: str = ""
@@ -217,6 +235,10 @@ class ClientAppState:
   )
   cpu_team: list[str] = field(default_factory=lambda: random.sample(CHARACTERS, 3))
   cpu_level: int = 3
+  rating_levels: list[int] = field(default_factory=lambda: [0, 3])
+  rating_teams: list[list[str]] = field(default_factory=lambda: [
+      ["Power", "Rainbless", "Speed"], [RANDOM_PICK, RANDOM_PICK, RANDOM_PICK],
+  ])
   menu_stage: str = "mode"
   menu_cursor: int = 0
   ranking: Any = None
@@ -270,7 +292,11 @@ class ClientAppState:
 
   @property
   def levels(self):
-    return self.local_levels[self.local_mode]
+    return self.rating_levels if self.rating_mode else self.local_levels[self.local_mode]
+
+  @property
+  def custom_teams(self):
+    return self.rating_teams if self.rating_mode else self.local_teams[self.local_mode]
 
   @property
   def custom_match(self):

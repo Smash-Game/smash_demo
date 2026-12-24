@@ -14,6 +14,53 @@ from smash_demo.client.input import KeyConfig
 
 
 class ReplayTests(unittest.TestCase):
+  def test_damage_popups_render_from_recorded_frames_in_replays_and_clips(self):
+    from smash_demo.client.app.runner import _draw_match_damage_popups
+
+    with tempfile.TemporaryDirectory() as folder:
+      pygame.font.init()
+      assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None,
+                               font_l=pygame.font.Font(None, 24))
+      app = ClientAppState(fixed_mode=True, p2_is_cpu=True)
+      app.key_config = KeyConfig(pygame)
+      app.replay_root = Path(folder)
+      create_match_entities(pygame, app, assets)
+      metadata = {'version': 1, 'match_id': 'damage', 'team': app.teams[0],
+                  'opponent': app.cpu_team, 'cpu_level': app.cpu_level, 'tick_rate': 60}
+      recorder = ReplayRecorder('damage', metadata, folder)
+      popup = [500.0, 300.0, 37, 0.2]
+      for tick, popups in enumerate(([], [popup], [])):
+        app.ball.damage_popups = popups
+        app.match_elapsed = tick / 60
+        recorder.capture(app)
+      recorder.finish()
+      recorder.thread.join(timeout=5)
+      self.assertFalse(recorder.thread.is_alive())
+      self.assertIsNone(recorder.failed)
+
+      def render():
+        screen = pygame.Surface((app.geometry.width, app.geometry.height), pygame.SRCALPHA)
+        _draw_match_damage_popups(pygame, screen, app.geometry, app, assets)
+        return screen
+
+      start_playback(app, 'damage', pygame, assets)
+      self.assertEqual(render().get_bounding_rect().size, (0, 0))
+      control(app, 'step')
+      self.assertEqual(app.ball.damage_popups, [popup])
+      app.replay_playback['show_hud'] = False
+      first = render()
+      self.assertGreater(first.get_bounding_rect().width, 0)
+      advance(app, 1)
+      self.assertEqual(pygame.image.tobytes(first, 'RGBA'), pygame.image.tobytes(render(), 'RGBA'))
+      seek(app, 1)
+      self.assertEqual(render().get_bounding_rect().size, (0, 0))
+
+      start_clip(app, {'match_id': 'damage', 'start_tick': 1, 'end_tick': 2}, pygame, assets)
+      self.assertEqual(app.ball.damage_popups, [popup])
+      self.assertGreater(render().get_bounding_rect().width, 0)
+      control(app, 'step')
+      self.assertEqual(render().get_bounding_rect().size, (0, 0))
+
   def test_snapshot_roundtrip_and_playback_do_not_settle_rewards(self):
     with tempfile.TemporaryDirectory() as folder:
       assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)

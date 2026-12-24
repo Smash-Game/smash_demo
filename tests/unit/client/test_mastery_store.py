@@ -102,6 +102,32 @@ class MasteryStoreTests(unittest.TestCase):
     self.assertEqual(self.store.profile()['title'], 'mr100:power')
     self.assertEqual(len(self.store.titles()), 1)
 
+  def test_cpu_selection_and_penalty_survive_restart_and_are_idempotent(self):
+    match = self.store.begin_match('Power', 5, ['Speed', 'Giant', 'Power'], ['Giant', 'Speed', 'Haste'],
+                                   cpu_fixed_count=2, player_selection=['Random', 'Giant', 'Power'],
+                                   cpu_selection=['Giant', 'Random', 'Haste'])
+    self.store.close()
+    self.store = MasteryStore(self.path)
+    pending = self.store.pending_match()
+    self.assertEqual(pending['cpu_fixed_count'], 2)
+    self.assertIn('Random', pending['cpu_selection'])
+    result = self.store.finish_match(match, True, 100, 3, active_seconds=100)
+    self.assertEqual((result['gross'], result['delta'], result['cpu_fixed_count']), (1600, 1600, 2))
+    self.assertEqual(self.store.finish_match(match, True, 100, 3, active_seconds=100), result)
+    self.assertEqual(self.store.profile()['total'], 1600)
+
+  def test_previous_rule_pending_match_keeps_old_reward_after_upgrade(self):
+    match = self.store.begin_match('Power', 5, [], [])
+    self.store.db.execute('UPDATE matches SET rule_version=1 WHERE id=?', (match,))
+    for column in ('cpu_fixed_count', 'player_selection', 'cpu_selection'):
+      self.store.db.execute('ALTER TABLE matches DROP COLUMN ' + column)
+    self.store.db.execute('PRAGMA user_version=5')
+    self.store.close()
+    self.store = MasteryStore(self.path)
+    pending = self.store.pending_match()
+    self.assertEqual((pending['rule_version'], pending['cpu_fixed_count']), (1, 0))
+    self.assertEqual(self.store.finish_match(match, True, 100, 3, active_seconds=100)['gross'], 2000)
+
 
 class SimpleClosedStore:
   def close(self):

@@ -14,6 +14,7 @@ from smash_demo.client.app.state import (
     current_online_gameover_choices,
     cycle_doubles_roles,
     menu_choices,
+    team_selection_valid,
 )
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
@@ -431,7 +432,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         if app_state.custom_match:
           confirm_panel(app_state, key_player, pygame_mod, assets)
           return
-        app_state.setup_ready[key_player] = team_is_valid(app_state.teams[key_player])
+        app_state.setup_ready[key_player] = (team_is_valid(app_state.teams[key_player]) if app_state.online_mode
+                                             else team_selection_valid(app_state.teams[key_player]))
         if app_state.setup_ready[key_player] and app_state.online_mode:
           submit_online_team(app_state)
         elif app_state.setup_ready[key_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):

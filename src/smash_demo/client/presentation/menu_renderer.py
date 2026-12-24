@@ -45,6 +45,19 @@ _OVERLAY_RENDERERS = {
 def draw_overlay(pygame_mod, screen, geom, app_state, assets, controllers) -> None:
   if app_state.state == "replay":
     playback = app_state.replay_playback
+    clip_button = pygame_mod.Rect(geom.width - 235, 20, 210, 42)
+    pygame_mod.draw.rect(screen, (31, 65, 70), clip_button, border_radius=9)
+    pygame_mod.draw.rect(screen, GREEN, clip_button, 2, border_radius=9)
+    if playback['clip_mark'] is None:
+      clip_text = 'C / Y  クリップを作る' if assets.use_jp else 'C / Y  CREATE CLIP'
+    elif playback['clip_end'] is None:
+      clip_text = 'C / Y  終了位置を指定' if assets.use_jp else 'C / Y  SET END'
+    else:
+      clip_text = 'C / Y  クリップを保存' if assets.use_jp else 'C / Y  SAVE CLIP'
+    caption = assets.font_s.render(clip_text, True, WHITE)
+    if caption.get_width() > clip_button.width - 12:
+      caption = pygame_mod.transform.smoothscale(caption, (clip_button.width - 12, caption.get_height()))
+    screen.blit(caption, caption.get_rect(center=clip_button.center))
     text = (f"REPLAY {'PAUSED' if playback['paused'] else 'PLAY'}  "
             f"{app_state.match_elapsed:.1f}s  x{playback['speed']:g}  "
             "SPACE: PAUSE  LEFT/RIGHT: 5s  .: STEP  V: SPEED  C: CLIP  ESC: BACK")

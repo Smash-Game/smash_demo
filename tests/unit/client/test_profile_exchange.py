@@ -56,13 +56,15 @@ class ProfileExchangeTests(unittest.TestCase):
         source.create_profile('Old')
         target.create_profile('New')
         source.db.execute('DROP TABLE highlights')
+        for column in ('cpu_fixed_count', 'player_selection', 'cpu_selection'):
+          source.db.execute('ALTER TABLE matches DROP COLUMN ' + column)
         source.db.execute('PRAGMA user_version=3')
         path = export_profile(source, root / 'shared.sqlite3')
         info = inspect_profile(path)
         self.assertEqual(info['version'], 3)
         import_profile(target, path, info['sha256'])
         self.assertEqual(target.profile()['name'], 'Old')
-        self.assertEqual(target.db.execute('PRAGMA user_version').fetchone()[0], 5)
+        self.assertEqual(target.db.execute('PRAGMA user_version').fetchone()[0], 6)
         self.assertEqual(inspect_profile(path)['version'], 3)
       finally:
         source.close()

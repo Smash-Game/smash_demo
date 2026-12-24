@@ -100,7 +100,8 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   if winner_pid is not None:
     if getattr(app_state, "rating_match_id", None):
       from smash_demo.client.app.rated_match import finish
-      finish(app_state, winner_pid == 1)
+      app_state.rating_won = winner_pid == 1
+      finish(app_state, app_state.rating_won)
     if app_state.doubles_mode:
       app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
     elif app_state.custom_match:

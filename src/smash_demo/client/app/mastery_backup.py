@@ -29,7 +29,7 @@ def _validate_backup(path):
   db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
   try:
     _check(db)
-    if db.execute('PRAGMA user_version').fetchone()[0] not in (1, 2, 3, 4, 5):
+    if db.execute('PRAGMA user_version').fetchone()[0] not in (1, 2, 3, 4, 5, 6):
       raise DataCorruptionError('Unsupported profile backup version')
     # Prevent treating an unrelated healthy SQLite database as a backup.
     for table in ('profile', 'characters', 'matches', 'titles'):

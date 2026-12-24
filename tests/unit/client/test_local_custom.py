@@ -6,7 +6,7 @@ import pygame
 from smash_demo.client.app.scenes.actions import menu_confirm, setup_confirm, confirm_panel, menu_back, back_one_step
 from smash_demo.client.app.scenes.controller import handle_controller_inputs
 from smash_demo.client.input.controller import ControllerManager
-from smash_demo.client.app.state import ClientAppState, SETUP_CHOICES, CHARACTERS
+from smash_demo.client.app.state import ClientAppState, SETUP_CHOICES, CHARACTERS, RANDOM_PICK
 from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
 
 
@@ -14,7 +14,7 @@ class LocalCustomTests(unittest.TestCase):
   def setUp(self):
     self.assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
     self.s = ClientAppState(state="title")
-    self.confirm(0)
+    self.confirm(1)
     self.confirm(0)
 
   def confirm(self, row):
@@ -115,8 +115,10 @@ class LocalCustomTests(unittest.TestCase):
       setup_confirm(s, 0)
     self.ready()
     team = s.local_teams["fixed"][0]
-    self.assertEqual(len(set(team)), 3)
-    self.assertTrue(set(team) <= set(CHARACTERS))
+    self.assertEqual(team, [RANDOM_PICK] * 3)
+    actual = s.p1.fixed_team
+    self.assertEqual(len(set(actual)), 3)
+    self.assertTrue(set(actual) <= set(CHARACTERS))
 
   def test_mixed_cancel(self):
     s = self.s
@@ -127,6 +129,6 @@ class LocalCustomTests(unittest.TestCase):
       s.setup_grid[0] = i
       setup_confirm(s, 0)
     self.assertEqual(s.teams[0][1], CHARACTERS[0])
-    self.assertEqual(len(set(s.teams[0])), 3)
+    self.assertEqual(s.teams[0], [RANDOM_PICK, CHARACTERS[0], RANDOM_PICK])
     back_one_step(s, self.assets, pygame)
     self.assertEqual(s.local_teams["fixed"][0], original)

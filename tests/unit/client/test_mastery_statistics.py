@@ -37,7 +37,7 @@ class StatisticsTests(unittest.TestCase):
         result = '{"seconds":"10","delta":2}'
         for index in range(130):
           character = 'power' if index == 0 else 'speed'
-          store.db.execute('INSERT INTO matches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          store.db.execute('INSERT INTO matches (id,started,finished,character,cpu_level,team,opponent,fee,points_before,rule_version,outcome,result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                            (str(index), f'{index:04}', f'{index:04}', character, 1,
                             '[]', '[]', '0', '0', 1, 'win', result))
         rows, total = history_page(store, folder)

@@ -1,6 +1,6 @@
 ﻿import unittest
 
-from smash_demo.client.app.state import ClientAppState
+from smash_demo.client.app.state import ClientAppState, RANDOM_PICK, SETUP_CHOICES, team_selection_valid
 from smash_demo.client.app.scenes.actions import setup_back, setup_confirm, setup_move
 
 
@@ -52,6 +52,20 @@ class SetupSelectionTests(unittest.TestCase):
     self.state.setup_grid[0] = 4
     setup_confirm(self.state, 0)
     self.assertEqual(self.state.teams[0], ["Haste", "Giant", "Speed"])
+
+  def test_random_is_kept_for_local_and_resolved_for_online(self):
+    for online in (False, True):
+      state = ClientAppState(online_mode=online)
+      setup_confirm(state, 0)
+      state.setup_grid[0] = SETUP_CHOICES.index(RANDOM_PICK)
+      for _ in range(3):
+        setup_confirm(state, 0)
+      self.assertTrue(team_selection_valid(state.teams[0]))
+      if online:
+        self.assertNotIn(RANDOM_PICK, state.teams[0])
+        self.assertEqual(len(set(state.teams[0])), 3)
+      else:
+        self.assertEqual(state.teams[0], [RANDOM_PICK] * 3)
 
 
 if __name__ == "__main__":

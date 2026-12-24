@@ -6,7 +6,7 @@ from math import isqrt
 
 
 BASE_POINTS = (1, 2, 4, 8, 20)
-RULE_VERSION = 1
+RULE_VERSION = 2
 
 
 def _nonnegative_int(value: int, name: str) -> int:
@@ -71,10 +71,13 @@ class MatchAward:
 
 
 def settle(points: int, cpu_level: int, seconds, glv: int, streak: int,
-           won: bool, *, fee: int | None = None) -> MatchAward:
+           won: bool, *, fee: int | None = None, cpu_fixed_count: int = 0) -> MatchAward:
   """試合開始時の fee を渡せる純粋計算。重複精算防止は保存層の責務。"""
   _nonnegative_int(points, "points")
   _nonnegative_int(streak, "streak")
+  _nonnegative_int(cpu_fixed_count, "cpu_fixed_count")
+  if cpu_fixed_count > 3:
+    raise ValueError('cpu_fixed_count must be between 0 and 3')
   base = base_points(cpu_level)
   bonus = glv_multiplier(glv)
   if not isinstance(won, bool):
@@ -92,6 +95,7 @@ def settle(points: int, cpu_level: int, seconds, glv: int, streak: int,
   after_streak = (streak + 1 if won else 0) if eligible else streak
   multiplier = streak_multiplier(after_streak) if eligible and won else Fraction(1)
   guaranteed = won and eligible and elapsed < 100
-  gross = _round_half_up(base * (max(elapsed, 100) if eligible else elapsed) * bonus * multiplier) if won else 0
+  selection_multiplier = Fraction(10 - cpu_fixed_count, 10)
+  gross = _round_half_up(base * (max(elapsed, 100) if eligible else elapsed) * bonus * multiplier * selection_multiplier) if won else 0
   delta = max(0, gross - fee) if won else -min(points, fee)
   return MatchAward(gross, fee, delta, points + delta, after_streak, multiplier, guaranteed)

@@ -1,6 +1,7 @@
 """ローカル・オンライン試合で使うPlayerとBallの生成を担当する。"""
 
 from smash_demo.client.input import KeyConfig
+from smash_demo.client.app.state import resolve_team
 from smash_demo.client.presentation.theme import GRAY
 from smash_demo.shared.rules import (
     BALL_RADIUS,
@@ -62,7 +63,9 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
           else app_state.doubles_cpu_teams[seat]
       )
       if custom:
-        team = app_state.local_teams["doubles"][seat].copy()
+        team = app_state.custom_teams[seat].copy()
+      if not app_state.online_mode:
+        team = resolve_team(team)
       img = assets.p1_img if side == 1 else assets.p2_img
       if img:
         diameter = max(2, round(PLAYER_CORE_RADIUS * 2 * DOUBLES_SCALE))
@@ -130,7 +133,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
     if custom:
       level = max(0, app_state.levels[seat])
       control = app_state.control_for(seat)
-      team = app_state.local_teams["fixed"][seat].copy() if app_state.fixed_mode else None
+      team = app_state.custom_teams[seat].copy() if app_state.fixed_mode else None
     else:
       cpu = seat == 1 and app_state.p2_is_cpu and not app_state.online_mode
       level = app_state.cpu_level if cpu else 0
@@ -138,6 +141,8 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
       team = app_state.cpu_team if cpu else app_state.teams[seat]
       if not (app_state.fixed_mode or app_state.online_mode):
         team = None
+    if team is not None and not app_state.online_mode:
+      team = resolve_team(team)
     use_ex = (level == 5 and app_state.fixed_mode and not app_state.online_mode
               and not app_state.doubles_mode and app_state.tutorial is None)
     cls = ExPlayer if use_ex else Player

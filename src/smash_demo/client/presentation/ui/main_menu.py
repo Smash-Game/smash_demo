@@ -7,7 +7,7 @@ from smash_demo.client.app.state import (
     SETUP_DUPLICATE_MESSAGE_DURATION,
     SETUP_DUPLICATE_SHAKE_DURATION,
     SETUP_ORDER, SETUP_CHOICES, RANDOM_PICK,
-    lobby_leave_choices,
+    lobby_leave_choices, team_selection_valid,
     menu_choices,
 )
 from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, SKILL_COLORS, WHITE, YELLOW, character_display_name
@@ -81,7 +81,8 @@ def _draw_local(pg, screen, geom, app, assets):
     image = font.render(value, True, color)
     screen.blit(image, image.get_rect(center=(x, y)))
 
-  label(assets.font_l, "ローカルカスタムマッチ" if jp else "Local custom match", cx, 77)
+  label(assets.font_l, ("レーティングモード" if jp else "Rating mode") if app.rating_mode else
+        ("ローカルカスタムマッチ" if jp else "Local custom match"), cx, 77)
   modes = {"fixed": ("固定スキル", "Fixed skills"), "card": ("カード", "Cards"),
            "doubles": ("ダブルス", "Doubles")}
   mode = modes[app.local_mode][0 if jp else 1]
@@ -114,8 +115,11 @@ def _draw_local(pg, screen, geom, app, assets):
     label(assets.font_m, side, cx - 190, box.centery, accent)
     label(assets.font_m, "CPU" if selected and app.picker == "level" else app.seat_label(seat, jp),
           cx + 48, box.centery)
-    pg.draw.lines(screen, accent if selected else muted, False,
-                  [(cx+247, box.centery-3), (cx+254, box.centery+4), (cx+261, box.centery-3)], 2)
+    if app.rating_mode and seat == 0:
+      label(assets.font_s, '固定' if jp else 'FIXED', cx + 245, box.centery, muted)
+    else:
+      pg.draw.lines(screen, accent if selected else muted, False,
+                    [(cx+247, box.centery-3), (cx+254, box.centery+4), (cx+261, box.centery-3)], 2)
     y += height
     if selected and app.picker:
       for n, name in enumerate(choices):
@@ -129,8 +133,10 @@ def _draw_local(pg, screen, geom, app, assets):
         label(assets.font_m, name, cx, rect.centery, WHITE if focus else muted)
         y += 37
       y += 4
-  hint = ("上下で選択    Enter / A  決定    Esc / B  戻る" if jp else
-          "Up / Down to select     Enter / A to confirm     Esc / B to go back")
+  hint = (("1P固定・CPUのレベルを選択    途中退出は敗北扱い" if jp else
+           "1P fixed / choose CPU level    Quitting counts as a loss") if app.rating_mode else
+          ("上下で選択    Enter / A  決定    Esc / B  戻る" if jp else
+           "Up / Down to select     Enter / A to confirm     Esc / B to go back"))
   label(assets.font_s, hint, cx, 638, muted)
 
 
@@ -286,16 +292,21 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
   if getattr(app_state, "rating_mode", False) and app_state.mastery_store is not None:
     from smash_demo.client.app.mastery import entry_fee, rank_progress, streak_multiplier
     profile = app_state.mastery_store.profile()
-    character = app_state.mastery_store.character(app_state.teams[0][2])
-    mr, progress, width = rank_progress(character["points"])
-    fee = entry_fee(character["points"], app_state.cpu_level)
-    multiplier = streak_multiplier(character["streak"] + 1) if app_state.cpu_level >= 5 else 1
+    main = app_state.teams[0][2]
+    character = app_state.mastery_store.character(main) if main != RANDOM_PICK else None
+    mr, progress, width = rank_progress(character["points"]) if character else (0, 0, 0)
+    fee = entry_fee(character["points"], app_state.cpu_level) if character else None
+    multiplier = streak_multiplier(character["streak"] + 1) if character and app_state.cpu_level >= 5 else 1
     from fractions import Fraction
     multiplier = Fraction(multiplier)
     thousandths = (multiplier.numerator * 2000 + multiplier.denominator) // (2 * multiplier.denominator)
-    info = (f"PR {profile['pr']}  MR {mr}  MP {character['points']:,}  NEXT {width-progress:,}  "
-            f"CPU {app_state.cpu_level}  FEE {'FREE' if not fee else format(fee, ',')}  "
-            f"STREAK {character['streak']}  x{thousandths // 1000}.{thousandths % 1000:03d}")
+    fixed = sum(choice != RANDOM_PICK for choice in app_state.teams[1])
+    mastery = (f"MR {mr}  MP {character['points']:,}  NEXT {width-progress:,}  "
+               f"FEE {'FREE' if not fee else format(fee, ',')}  STREAK {character['streak']}  "
+               f"x{thousandths // 1000}.{thousandths % 1000:03d}") if character else (
+                   'メインおまかせ / MR・参加費は開始時に決定' if assets.use_jp else 'MAIN RANDOM / MR & FEE DETERMINED AT START')
+    selection = f"CPU指定 {fixed}枠 / 報酬 {100-fixed*10}%" if assets.use_jp else f"CPU FIXED {fixed} / REWARD {100-fixed*10}%"
+    info = f"PR {profile['pr']}  CPU {app_state.cpu_level}  {selection}  {mastery}"
     text = assets.font_s.render(info, True, YELLOW)
     if text.get_width() > geom.width - 20:
       text = pygame_mod.transform.smoothscale(text, (geom.width - 20, text.get_height()))
@@ -378,7 +389,7 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     cursor = app_state.setup_slots[player_index]
     picks = app_state.setup_picks[player_index]
     ready = app_state.setup_ready[player_index]
-    valid = team_is_valid(app_state.selection_team(player_index))
+    valid = team_is_valid(app_state.selection_team(player_index)) if app_state.online_mode else team_selection_valid(app_state.selection_team(player_index))
     status = ("READY" if ready else "SELECTING") if valid else "DUPLICATE"
     title = f"{'YOUR TEAM' if app_state.online_mode else str(player_index + 1) + 'P'}  {status}"
     focused = not app_state.custom_match or app_state.setup_player == player_index
@@ -459,9 +470,9 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       character = SETUP_CHOICES[app_state.setup_grid[player_index]]
       role = (len(picks) == 0) if mode == "quick" else cursor == 1
       if character == RANDOM_PICK:
-        guide = ("3回連続OK！ 重複なしで抽選" if assets.use_jp else "Pick up to 3 times. No duplicates.")
+        guide = ("試合開始時に重複なしで抽選" if assets.use_jp else "Drawn without duplicates at match start") if not app_state.online_mode else ("3回連続OK！ 重複なしで抽選" if assets.use_jp else "Pick up to 3 times. No duplicates.")
         if mode == "replace":
-          guide = "未選択のキャラから抽選" if assets.use_jp else "Random unused character"
+          guide = ("試合開始時に未選択から抽選" if assets.use_jp else "Draw an unused character at match start") if not app_state.online_mode else ("未選択のキャラから抽選" if assets.use_jp else "Random unused character")
         note = assets.font_s.render(guide, True, CYAN)
         screen.blit(note, note.get_rect(center=(center, 548)))
       else:

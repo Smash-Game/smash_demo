@@ -15,7 +15,7 @@ from .game_version import game_version
 
 
 DEFAULT_PATH = Path(__file__).resolve().parents[4] / ".local" / "mastery.sqlite3"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 logger = logging.getLogger(__name__)
 
 
@@ -42,7 +42,7 @@ class MasteryStore:
     self.db.execute("PRAGMA foreign_keys=ON")
     self.db.execute("PRAGMA synchronous=FULL")
     version = self.db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, SCHEMA_VERSION):
       self.db.close()
       raise ValueError(f"Unsupported mastery database version: {version}")
     if version == 0:
@@ -106,6 +106,15 @@ class MasteryStore:
         CREATE INDEX IF NOT EXISTS match_character_idx ON matches(character, finished);
         CREATE INDEX IF NOT EXISTS match_cpu_idx ON matches(cpu_level, finished);
         PRAGMA user_version=5;
+        COMMIT;
+      """)
+    if version in (0, 1, 2, 3, 4, 5):
+      self.db.executescript("""
+        BEGIN IMMEDIATE;
+        ALTER TABLE matches ADD COLUMN cpu_fixed_count INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE matches ADD COLUMN player_selection TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE matches ADD COLUMN cpu_selection TEXT NOT NULL DEFAULT '[]';
+        PRAGMA user_version=6;
         COMMIT;
       """)
     self._migrate_character_ids()
@@ -174,8 +183,19 @@ class MasteryStore:
               "streak": 0, "best_streak": 0}
     return {key: row[key] if key == "id" else int(row[key]) for key in row.keys()}
 
-  def begin_match(self, character_id: str, cpu_level: int, team, opponent):
+  def begin_match(self, character_id: str, cpu_level: int, team, opponent, *,
+                  cpu_fixed_count=0, player_selection=None, cpu_selection=None):
     character_id = canonical_character_id(character_id)
+    if type(cpu_fixed_count) is not int or not 0 <= cpu_fixed_count <= 3:
+      raise ValueError('cpu_fixed_count must be between 0 and 3')
+    if player_selection is not None or cpu_selection is not None:
+      from .state import RANDOM_PICK, team_selection_valid
+      for selection, actual in ((player_selection, team), (cpu_selection, opponent)):
+        if selection is not None and (not team_selection_valid(selection) or len(actual) != 3 or
+            any(choice != RANDOM_PICK and choice != actual[index] for index, choice in enumerate(selection))):
+          raise ValueError('resolved team does not match its selection')
+      if cpu_selection is not None and sum(choice != RANDOM_PICK for choice in cpu_selection) != cpu_fixed_count:
+        raise ValueError('CPU selection count does not match its selection')
     if not character_id or not self.profile():
       raise ValueError("profile and character ID are required")
     match_id = str(uuid.uuid4())
@@ -183,9 +203,11 @@ class MasteryStore:
     try:
       points = self.character(character_id)["points"]
       fee = entry_fee(points, cpu_level)
-      self.db.execute("INSERT INTO matches(id, started, character, cpu_level, team, opponent, fee, points_before, rule_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      self.db.execute("INSERT INTO matches(id, started, character, cpu_level, team, opponent, fee, points_before, rule_version, cpu_fixed_count, player_selection, cpu_selection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                       (match_id, _now(), character_id, cpu_level, json.dumps(team, ensure_ascii=False),
-                       json.dumps(opponent, ensure_ascii=False), str(fee), str(points), RULE_VERSION))
+                       json.dumps(opponent, ensure_ascii=False), str(fee), str(points), RULE_VERSION,
+                       cpu_fixed_count, json.dumps(player_selection if player_selection is not None else team, ensure_ascii=False),
+                       json.dumps(cpu_selection if cpu_selection is not None else opponent, ensure_ascii=False)))
       self.db.execute("COMMIT")
     except Exception:
       self.db.execute("ROLLBACK")
@@ -213,7 +235,8 @@ class MasteryStore:
         if abandoned:
           won = False
         award = settle(character["points"], match["cpu_level"], seconds, glv,
-                       character["streak"], won, fee=int(match["fee"]))
+                       character["streak"], won, fee=int(match["fee"]),
+                       cpu_fixed_count=match['cpu_fixed_count'] if match['rule_version'] >= 2 else 0)
         # Callers must supply actual active, non-idle time, never wall-clock time.
         active = Fraction(str(active_seconds))
         if active < 0 or active > Fraction(str(seconds)):
@@ -250,6 +273,7 @@ class MasteryStore:
                        'guaranteed_seconds': award.guaranteed_seconds,
                        'glv_numerator': glv.numerator, 'glv_denominator': glv.denominator,
                        'total_before': old_profile['total'], 'total_after': total,
+                       'cpu_fixed_count': match['cpu_fixed_count'] if match['rule_version'] >= 2 else 0,
                        'new_mr_record': rank(award.points_after) > character['best_mr'],
                        'new_pr_record': rank(total) > old_profile['best_pr'],
                        'first_mr100': character['best_mr'] < 100 <= rank(award.points_after)})

@@ -47,6 +47,17 @@ class MasteryRulesTests(unittest.TestCase):
       with self.assertRaises(ValueError):
         settle(0, 1, invalid, 1, 0, True)
 
+  def test_cpu_fixed_slots_reduce_gross_before_entry_fee(self):
+    for count, gross, delta in ((0, 2000, 1400), (1, 1800, 1200),
+                                (2, 1600, 1000), (3, 1400, 800)):
+      result = settle(5000, 5, 100, 3, 0, True, fee=600, cpu_fixed_count=count)
+      self.assertEqual((result.gross, result.delta), (gross, delta))
+    # Apply all multipliers first and round once, not once per stage.
+    self.assertEqual(settle(0, 5, 100, 5, 1, True, cpu_fixed_count=1).gross, 2592)
+    self.assertEqual(settle(100, 5, 10, 1, 1, False, fee=80, cpu_fixed_count=3).delta, -80)
+    with self.assertRaises(ValueError):
+      settle(0, 5, 100, 1, 0, True, cpu_fixed_count=4)
+
 
 if __name__ == '__main__':
   unittest.main()

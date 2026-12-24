@@ -51,6 +51,17 @@ FPS = 60
 logger = logging.getLogger(__name__)
 
 
+def _draw_match_damage_popups(pygame_mod, screen, geom, app_state, assets):
+  if app_state.state not in ("playing", "paused", "gameover", "replay"):
+    return
+  draw_damage_popups(
+      screen, app_state.ball, assets.font_l, geom, pygame_mod=pygame_mod,
+      wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
+      haste_popups=getattr(getattr(app_state, '_haste_visual_tracker', None), 'popup_flags', ()),
+      skill_popups=getattr(getattr(app_state, '_damage_skill_tracker', None), 'popup_styles', ()),
+  )
+
+
 def _import_pygame():
   try:
     import pygame as pygame_module
@@ -118,7 +129,7 @@ async def main() -> None:
     if app_state.mastery_store.recovered_from:
       app_state.rating_error = "保存データをバックアップから復元しました。破損した元データも保存されています"
     if app_state.mastery_store.pending_match():
-      app_state.rating_error += (" / " if app_state.rating_error else "") + "未精算試合があります。レート選択時に途中退出として精算します"
+      app_state.rating_error += (" / " if app_state.rating_error else "") + "未精算試合があります。レーティング選択時に途中退出として精算します"
   except (OSError, ValueError, sqlite3.Error) as exc:
     logger.error("Local profile unavailable: %s", exc)
     app_state.player_name_error = f"Profile unavailable: {exc}"
@@ -224,7 +235,10 @@ async def main() -> None:
           scale = min(w / geom.width, h / geom.height)
           x = (event.pos[0] - (w - geom.width * scale) / 2) / scale
           y = (event.pos[1] - (h - geom.height * scale) / 2) / scale
-          if geom.height - 105 <= y <= geom.height - 75:
+          if geom.width - 235 <= x <= geom.width - 25 and 20 <= y <= 62:
+            from smash_demo.client.app.replay import control
+            control(app_state, 'clip')
+          elif geom.height - 105 <= y <= geom.height - 75:
             from smash_demo.client.app.replay import seek_timeline
             playback = app_state.replay_playback
             width = max(1, geom.width - 120)
@@ -482,13 +496,7 @@ async def main() -> None:
       except (OSError, ValueError, pygame_mod.error) as exc:
         app_state.rating_error = f'サムネイルを保存できません: {exc}'
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
-    if app_state.state in ("playing", "paused", "gameover"):
-      draw_damage_popups(
-          screen, app_state.ball, assets.font_l, active_geom, pygame_mod=pygame_mod,
-          wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
-          haste_popups=getattr(getattr(app_state, '_haste_visual_tracker', None), 'popup_flags', ()),
-          skill_popups=getattr(getattr(app_state, '_damage_skill_tracker', None), 'popup_styles', ()),
-      )
+    _draw_match_damage_popups(pygame_mod, screen, active_geom, app_state, assets)
 
     if remaining_start is not None and app_state.state == "playing":
       countdown.draw(pygame_mod, screen, assets.font_l, remaining_start)

@@ -13,6 +13,7 @@ from smash_demo.client.app.state import (
     current_online_gameover_choices,
     cycle_doubles_roles,
     menu_choices,
+    team_selection_valid,
 )
 from smash_demo.client.app.scenes.actions import (
     _confirm_shared_pause_key_config,
@@ -443,7 +444,8 @@ def handle_controller_inputs(
           if app_state.custom_match:
             confirm_panel(app_state, edit_player, pygame_mod, assets)
             break
-          app_state.setup_ready[edit_player] = team_is_valid(app_state.teams[edit_player])
+          app_state.setup_ready[edit_player] = (team_is_valid(app_state.teams[edit_player]) if app_state.online_mode
+                                               else team_selection_valid(app_state.teams[edit_player]))
           if app_state.setup_ready[edit_player] and app_state.online_mode:
             submit_online_team(app_state)
           elif app_state.setup_ready[edit_player] and (app_state.p2_is_cpu or all(app_state.setup_ready)):

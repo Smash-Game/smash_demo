@@ -19,6 +19,7 @@ TABLES_BY_VERSION = {
     3: TABLES - {'highlights'},
     4: TABLES,
     5: TABLES,
+    6: TABLES,
 }
 
 
@@ -51,6 +52,8 @@ def inspect_profile(source):
         'local_settings': {'key', 'value'},
         'highlights': {'id', 'match_id', 'tick', 'kind', 'start_tick', 'end_tick', 'created'},
     }
+    if version >= 6:
+      required_columns['matches'] |= {'cpu_fixed_count', 'player_selection', 'cpu_selection'}
     for table in TABLES_BY_VERSION[version]:
       columns = {column['name'] for column in db.execute('PRAGMA table_info(' + table + ')')}
       if columns != required_columns[table]:
@@ -85,6 +88,14 @@ def inspect_profile(source):
             or type(result['delta']) is not int or type(result['thanks']) is not int
             or result['thanks'] < 0 or type(result['glv']) is not int or result['glv'] < 0):
           raise ValueError('invalid match result values')
+    if version >= 6:
+      for row in db.execute('SELECT cpu_fixed_count, player_selection, cpu_selection FROM matches'):
+        if type(row['cpu_fixed_count']) is not int or not 0 <= row['cpu_fixed_count'] <= 3:
+          raise ValueError('invalid CPU selection count')
+        for key in ('player_selection', 'cpu_selection'):
+          selected = json.loads(row[key])
+          if not isinstance(selected, list) or len(selected) > 3 or any(not isinstance(name, str) or len(name) > 100 for name in selected):
+            raise ValueError('invalid saved selection')
     if version >= 2:
       for row in db.execute('SELECT start_tick, end_tick, title, note FROM clips'):
         if (type(row['start_tick']) is not int or type(row['end_tick']) is not int

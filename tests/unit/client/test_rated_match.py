@@ -94,7 +94,7 @@ class RatedMatchTests(unittest.TestCase):
     from smash_demo.client.presentation.ui.mypage import draw_mypage
     pygame.font.init()
     font = pygame.font.Font(None, 24)
-    assets = SimpleNamespace(font_l=font, font_m=font, font_s=font)
+    assets = SimpleNamespace(font_l=font, font_m=font, font_s=font, use_jp=False)
     self.assertTrue(rated_match.start(self.app))
     self.app.match_elapsed = self.app.rating_active_time = 10
     self.assertTrue(rated_match.finish(self.app, True))
@@ -113,10 +113,11 @@ class RatedMatchTests(unittest.TestCase):
     app = ClientAppState(state='title', mastery_store=self.store)
     app.replay_root = Path(self.tmp.name) / 'flow-replays'
     app.key_config = KeyConfig(pygame)
-    app.menu_cursor = 5
+    app.menu_cursor = 0
     menu_confirm(app, assets, pygame)
-    self.assertEqual(app.menu_stage, 'level')
+    self.assertEqual(app.menu_stage, 'local')
     app.cpu_level = 5
+    app.rating_levels[1] = 5
     app.state = 'setup'
     start_after_setup(app, pygame, assets)
     self.assertEqual(app.state, 'playing')
@@ -138,6 +139,145 @@ class RatedMatchTests(unittest.TestCase):
     assets.use_jp = False
     screen = pygame.Surface((app.geometry.width, app.geometry.height))
     _draw_gameover(pygame, screen, app.geometry, app, assets, None)
+
+  def test_rating_local_setup_resolves_random_again_on_each_match(self):
+    from smash_demo.client.app.scenes.actions import confirm_panel, menu_confirm, start_after_setup
+    from smash_demo.client.app.state import RANDOM_PICK, menu_choices
+    from smash_demo.client.input import KeyConfig
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    app = ClientAppState(state='title', mastery_store=self.store)
+    app.replay_root = Path(self.tmp.name) / 'random-replays'
+    app.key_config = KeyConfig(pygame)
+    self.assertEqual(menu_choices(app, True)[0], 'レーティングモード')
+    menu_confirm(app, assets, pygame)
+    self.assertEqual((app.menu_stage, app.levels), ('local', [0, 3]))
+    app.menu_cursor = 0
+    menu_confirm(app, assets, pygame)
+    self.assertEqual(app.levels, [0, 3])
+    app.menu_cursor = 1
+    menu_confirm(app, assets, pygame)
+    self.assertEqual(app.picker, 'level')
+    app.menu_cursor = 4
+    menu_confirm(app, assets, pygame)
+    self.assertEqual(app.levels, [0, 5])
+    app.rating_teams = [[RANDOM_PICK] * 3, ['Power', RANDOM_PICK, RANDOM_PICK]]
+    app.menu_cursor = 2
+    menu_confirm(app, assets, pygame)
+    self.assertEqual(app.state, 'setup')
+    confirm_panel(app, 0, pygame, assets)
+    with patch('smash_demo.client.app.state.random.sample', side_effect=lambda pool, count: pool[:count]):
+      confirm_panel(app, 1, pygame, assets)
+    first = (tuple(app.p1.fixed_team), tuple(app.p2.fixed_team))
+    from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
+    self.assertIsInstance(app.p2, ExPlayer)
+    self.assertEqual(app.rating_teams, [[RANDOM_PICK] * 3, ['Power', RANDOM_PICK, RANDOM_PICK]])
+    self.assertEqual(len(set(first[0])), 3)
+    self.assertEqual(len(set(first[1])), 3)
+    self.assertEqual(self.store.pending_match()['cpu_fixed_count'], 1)
+    app.match_elapsed = app.rating_active_time = 100
+    self.assertTrue(rated_match.finish(app, True))
+    self.assertEqual(app.rating_result['gross'], 1800)
+    app.replay_recorder.thread.join(timeout=5)
+    with patch('smash_demo.client.app.state.random.sample', side_effect=lambda pool, count: pool[-count:] if count else []):
+      start_after_setup(app, pygame, assets)
+    self.assertNotEqual(tuple(app.p1.fixed_team), first[0])
+    self.assertEqual(app.rating_teams[1], ['Power', RANDOM_PICK, RANDOM_PICK])
+    self.assertEqual(self.store.pending_match()['cpu_fixed_count'], 1)
+    rated_match.finish(app, False, abandoned=True)
+    app.replay_recorder.thread.join(timeout=5)
+
+  def test_failed_result_save_retries_with_actual_rating_winner(self):
+    from smash_demo.client.app.local_match import step_local_match
+    from smash_demo.client.app.scenes.actions import activate_gameover_choice, menu_confirm, start_after_setup
+    from smash_demo.client.input import KeyConfig
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    app = ClientAppState(state='title', mastery_store=self.store)
+    app.replay_root = Path(self.tmp.name) / 'retry-replays'
+    app.key_config = KeyConfig(pygame)
+    menu_confirm(app, assets, pygame)
+    start_after_setup(app, pygame, assets)
+    match_id = app.rating_match_id
+    app.p2.hp = 0
+    class Keys:
+      def __getitem__(self, key):
+        return False
+    with patch.object(pygame.key, 'get_pressed', return_value=Keys()), \
+         patch.object(self.store, 'finish_match', side_effect=OSError('temporary failure')):
+      step_local_match(app, pygame, 1/60, [(0, 0), (0, 0)], None)
+    self.assertEqual(app.state, 'gameover')
+    self.assertTrue(app.rating_won)
+    self.assertEqual(app.rating_match_id, match_id)
+    app.gameover_selection = 4
+    activate_gameover_choice(app, assets, pygame)
+    self.assertTrue(app.rating_result['won'])
+    self.assertEqual(self.store.history()[0]['outcome'], 'win')
+    self.assertIsNone(app.rating_match_id)
+    app.replay_recorder.thread.join(timeout=5)
+
+  def test_keyboard_confirms_both_rating_team_panels(self):
+    from smash_demo.client.app.scenes.actions import menu_confirm
+    from smash_demo.client.app.scenes.keyboard import handle_keydown
+    from smash_demo.client.input import ControllerManager, KeyConfig
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    app = ClientAppState(state='title', mastery_store=self.store)
+    app.replay_root = Path(self.tmp.name) / 'keyboard-replays'
+    app.key_config = KeyConfig(pygame)
+    menu_confirm(app, assets, pygame)
+    app.menu_cursor = 2
+    menu_confirm(app, assets, pygame)
+    controllers = ControllerManager(pygame)
+    app.setup_slots = [4, 4]
+    key = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN)
+    handle_keydown(app, key, pygame, assets, controllers, False)
+    self.assertEqual((app.setup_ready, app.setup_player), ([True, False], 1))
+    handle_keydown(app, key, pygame, assets, controllers, False)
+    self.assertEqual(app.state, 'playing')
+    self.assertTrue(app.p2.is_cpu)
+    self.assertTrue(rated_match.finish(app, False, abandoned=True))
+    app.replay_recorder.thread.join(timeout=5)
+
+  def test_controller_confirms_both_rating_team_panels(self):
+    from smash_demo.client.app.scenes.actions import menu_confirm
+    from smash_demo.client.app.scenes.controller import handle_controller_inputs
+    from smash_demo.client.input import ControllerManager, KeyConfig
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    app = ClientAppState(state='title', mastery_store=self.store)
+    app.replay_root = Path(self.tmp.name) / 'controller-replays'
+    app.key_config = KeyConfig(pygame)
+    menu_confirm(app, assets, pygame)
+    app.menu_cursor = 2
+    menu_confirm(app, assets, pygame)
+    controllers = ControllerManager()
+    controllers.begin_assignment()
+    controllers.assign(41)
+    app.setup_slots = [4, 4]
+    data = dict(stick=(0, 0), vertical_edge=0, vertical_repeated=False,
+                horizontal_edge=0, options_edge=False, skill_edges=[False] * 4,
+                confirm_edge=True)
+    handle_controller_inputs(app, {41: data}, [], controllers, assets, pygame, False)
+    self.assertEqual((app.setup_ready, app.setup_player), ([True, False], 1))
+    handle_controller_inputs(app, {41: data}, [], controllers, assets, pygame, False)
+    self.assertEqual(app.state, 'playing')
+    self.assertTrue(app.p2.is_cpu)
+    self.assertTrue(rated_match.finish(app, False, abandoned=True))
+    app.replay_recorder.thread.join(timeout=5)
+
+  def test_failed_rating_start_keeps_both_setup_panels_editable(self):
+    from smash_demo.client.app.scenes.actions import confirm_panel, menu_confirm
+    from smash_demo.client.input import KeyConfig
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    app = ClientAppState(state='title', mastery_store=self.store)
+    app.key_config = KeyConfig(pygame)
+    menu_confirm(app, assets, pygame)
+    app.menu_cursor = 2
+    menu_confirm(app, assets, pygame)
+    confirm_panel(app, 0, pygame, assets)
+    with patch.object(self.store, 'begin_match', side_effect=OSError('disk unavailable')):
+      confirm_panel(app, 1, pygame, assets)
+    self.assertEqual(app.state, 'setup')
+    self.assertEqual(app.setup_ready, [False, False])
+    self.assertFalse(app.p2_is_cpu)
+    self.assertIn('disk unavailable', app.rating_error)
 
 
 if __name__ == '__main__':
