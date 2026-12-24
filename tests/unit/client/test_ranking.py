@@ -190,7 +190,7 @@ class RankingTests(unittest.TestCase):
       launch.assert_called_once()
       folder=launch.call_args.args[0]
     self.assertTrue((folder/"run.json").exists())
-    self.assertEqual(menu_choices(ClientAppState(),True)[-1],"ランキング")
+    self.assertIn("ランキング", menu_choices(ClientAppState(),True))
     # Pause before any work, then resume the exact same folder.
     (folder/"stop").touch()
     run(folder,workers=2,runner=fake_match)

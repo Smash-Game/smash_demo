@@ -89,9 +89,9 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング")
+        ("固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング", "熟練度レート", "マイページ")
         if use_jp
-        else ("Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking")
+        else ("Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking", "Mastery rate", "My page")
     )
   if stage == "opponent":
     local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
@@ -165,6 +165,43 @@ class ClientAppState:
   lobby_leave_selection: int = 1
   player_name: str = ""
   player_name_error: str = ""
+  mastery_store: Any = None
+  rating_mode: bool = False
+  rating_match_id: str | None = None
+  rating_result: Any = None
+  rating_result_at: float = 0.0
+  rating_anim_seconds: float = 0.0
+  rating_error: str = ""
+  rating_active_time: float = 0.0
+  rating_idle_time: float = 0.0
+  rating_input_edge: bool = False
+  rating_had_damage: bool = False
+  rating_last_hp: float = 0.0
+  rating_last_broken: bool = False
+  rating_breaks: int = 0
+  replay_recorder: Any = None
+  replay_playback: Any = None
+  replay_edges: list = field(default_factory=lambda: [[], []])
+  replay_cleanup_done: bool = False
+  thumbnail_pending: str | None = None
+  mypage_tab: int = 0
+  mypage_selection: int = 0
+  mypage_cache: Any = None
+  mypage_delete_pending: str = ""
+  selected_replays: set = field(default_factory=set)
+  profile_import_pending: Any = None
+  mypage_detail: Any = None
+  mypage_search: str = ""
+  mypage_searching: bool = False
+  mypage_sort: int = 0
+  history_sort: int = 0
+  history_filter: int = 0
+  history_offset: int = 0
+  mypage_statistics: Any = None
+  statistics_graph: int = 0
+  clip_edit_field: str = ""
+  clip_edit_text: str = ""
+  clip_edit_id: str = ""
   ime_text: str = ""
   text_input_active: bool = False
   online_stock_limit: int = MAX_SMASH_STOCK

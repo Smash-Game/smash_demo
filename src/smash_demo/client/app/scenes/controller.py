@@ -62,6 +62,10 @@ def handle_controller_inputs(
     if player_index != 0 and getattr(app_state, "tutorial", None) is not None:
       continue
     data = inputs[device_id]
+    if (player_index == 0 and app_state.state == "playing"
+        and getattr(app_state, "rating_match_id", None)
+        and (any(data["skill_edges"]) or data["confirm_edge"])):
+      app_state.rating_input_edge = True
     if app_state.state in ("paused", "options"):
       if not is_menu_owner(controllers, getattr(app_state, "menu_owner", None), device_id):
         continue
@@ -80,6 +84,40 @@ def handle_controller_inputs(
     horizontal = data["horizontal_edge"]
     original_state = app_state.state
     tutorial = getattr(app_state, "tutorial", None)
+    if app_state.state == "mypage":
+      if player_index == 0:
+        from smash_demo.client.app.mypage import handle_mypage
+        if data["skill_edges"][2]:
+          handle_mypage(app_state, "back")
+        elif data["skill_edges"][0] and app_state.mypage_tab in (2, 3):
+          handle_mypage(app_state, "export")
+        elif data["skill_edges"][1] and app_state.mypage_tab in (2, 3):
+          handle_mypage(app_state, "import")
+        elif data["skill_edges"][0] and app_state.mypage_tab == 1:
+          handle_mypage(app_state, "sort")
+        elif data["confirm_edge"]:
+          handle_mypage(app_state, "confirm", pygame_mod, assets)
+        elif horizontal:
+          handle_mypage(app_state, "left" if horizontal < 0 else "right")
+        elif direction:
+          handle_mypage(app_state, "up" if direction < 0 else "down")
+      continue
+    if app_state.state == "replay":
+      if player_index == 0:
+        from smash_demo.client.app.replay import control
+        if data["skill_edges"][2]:
+          control(app_state, 'back')
+        elif data["skill_edges"][1]:
+          control(app_state, 'clip')
+        elif data["skill_edges"][0]:
+          control(app_state, 'step')
+        elif data["confirm_edge"]:
+          control(app_state, 'pause')
+        elif horizontal:
+          control(app_state, 'left' if horizontal < 0 else 'right')
+        elif direction:
+          control(app_state, 'speed')
+      continue
     if app_state.state == "ranking":
       if player_index == 0:
         ranking=app_state.ranking
@@ -251,8 +289,11 @@ def handle_controller_inputs(
           if data["confirm_edge"]:
             app_state.lobby_leave_confirm = False
             if app_state.lobby_leave_selection == 0:
-              leave_online_session(app_state)
-              app_state.state, app_state.menu_cursor = "title", 0
+              if getattr(app_state, 'rating_mode', False):
+                back_to_title(app_state)
+              else:
+                leave_online_session(app_state)
+                app_state.state, app_state.menu_cursor = "title", 0
           elif data["skill_edges"][2]:
             app_state.lobby_leave_confirm = False
         else:
@@ -290,7 +331,7 @@ def handle_controller_inputs(
         else:
           if direction:
             app_state.gameover_selection = move_menu_cursor(
-                app_state.gameover_selection, 4, direction, repeated
+                app_state.gameover_selection, 6 if getattr(app_state, 'rating_mode', False) else 4, direction, repeated
             )
           if data["confirm_edge"]:
             activate_gameover_choice(app_state, assets, pygame_mod)
@@ -452,6 +493,8 @@ def handle_controller_inputs(
               comparison_use_skill(app_state, player, idx)
             else:
               player.use_skill(idx, app_state.ball)
+              if getattr(app_state, 'rating_match_id', None) and player is app_state.p1:
+                app_state.replay_edges[0].append(idx)
     if app_state.state != original_state:
       break
   return sticks

@@ -30,6 +30,17 @@
 │  │  │  ├─ local_match.py
 │  │  │  ├─ match_factory.py
 │  │  │  ├─ match_session.py
+│  │  │  ├─ mastery.py              # ローカル熟練度の純粋計算
+│  │  │  ├─ mastery_store.py        # プロフィールと熟練度のSQLite保存
+│  │  │  ├─ rated_match.py          # レート戦と保存層の接続
+│  │  │  ├─ mypage.py               # マイページの状態とデータ取得
+│  │  │  ├─ replay.py               # レート戦の状態記録と再生
+│  │  │  ├─ mastery_backup.py       # SQLiteバックアップと復元
+│  │  │  ├─ mastery_statistics.py   # 保存済み履歴の集計
+│  │  │  ├─ highlights.py           # ハイライト候補と閾値
+│  │  │  ├─ replay_storage.py       # リプレイ容量・保護管理
+│  │  │  ├─ replay_exchange.py      # リプレイ・クリップの交換
+│  │  │  ├─ profile_exchange.py     # プロフィールの検証・交換
 │  │  │  ├─ online_session.py
 │  │  │  ├─ screen_handlers.py       # 互換ファサード
 │  │  │  └─ scenes/

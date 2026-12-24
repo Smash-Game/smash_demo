@@ -37,9 +37,9 @@ def _draw_username(pygame_mod, screen, geom, app_state, assets, _controllers) ->
   title = assets.font_l.render("PLAYER NAME", True, CYAN)
   screen.blit(title, title.get_rect(center=(cx, cy - 145)))
   prompt = (
-      "オンライン対戦で使うユーザーネームを入力してください"
+      "プレイヤーネームを入力してください"
       if assets.use_jp
-      else "Enter your username for online play"
+      else "Enter your player name"
   )
   screen.blit(assets.font_m.render(prompt, True, WHITE), assets.font_m.render(prompt, True, WHITE).get_rect(center=(cx, cy - 75)))
   box_rect = pygame_mod.Rect(cx - 240, cy - 15, 480, 56)
@@ -150,6 +150,13 @@ def _draw_title(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       titles[app_state.menu_stage][0 if assets.use_jp else 1], True, WHITE
   )
   screen.blit(heading, heading.get_rect(center=(cx, 100)))
+  if getattr(app_state, "rating_mode", False):
+    label = "RATE: 途中退出・強制終了は敗北、参加費を失います" if assets.use_jp else "RATE: quitting or forced exit counts as a loss and costs the fee"
+    note = assets.font_s.render(label, True, YELLOW)
+    screen.blit(note, note.get_rect(center=(cx, 640)))
+  if getattr(app_state, "rating_error", ""):
+    note = assets.font_s.render(app_state.rating_error, True, RED)
+    screen.blit(note, note.get_rect(center=(cx, 615)))
   for index, label in enumerate(menu_choices(app_state, assets.use_jp)):
     rect = pygame_mod.Rect(cx - 280, 140 + index * 67, 560, 56)
     selected = index == app_state.menu_cursor
@@ -178,7 +185,7 @@ def _draw_title(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
       else "Up/down: Select   Left/right: Change   A: Confirm   B: Back"
   )
   hint_text = assets.font_s.render(hint, True, YELLOW)
-  screen.blit(hint_text, hint_text.get_rect(center=(cx, 565)))
+  screen.blit(hint_text, hint_text.get_rect(center=(cx, 625 if app_state.menu_stage == "mode" else 565)))
   if app_state.menu_stage == "cpu_custom" and not team_is_valid(app_state.cpu_team):
     warning = assets.font_s.render(
         "スキルが重複しています" if assets.use_jp else "Choose three different skills",
@@ -273,6 +280,26 @@ def _draw_setup(pygame_mod, screen, geom, app_state, assets, _controllers) -> No
     heading += f"   {app_state.setup_page + 1} / 2"
   heading_txt = assets.font_l.render(heading, True, WHITE)
   screen.blit(heading_txt, heading_txt.get_rect(center=(cx, 100)))
+  if getattr(app_state, "rating_error", ""):
+    text = assets.font_s.render(app_state.rating_error, True, RED)
+    screen.blit(text, text.get_rect(center=(cx, 630)))
+  if getattr(app_state, "rating_mode", False) and app_state.mastery_store is not None:
+    from smash_demo.client.app.mastery import entry_fee, rank_progress, streak_multiplier
+    profile = app_state.mastery_store.profile()
+    character = app_state.mastery_store.character(app_state.teams[0][2])
+    mr, progress, width = rank_progress(character["points"])
+    fee = entry_fee(character["points"], app_state.cpu_level)
+    multiplier = streak_multiplier(character["streak"] + 1) if app_state.cpu_level >= 5 else 1
+    from fractions import Fraction
+    multiplier = Fraction(multiplier)
+    thousandths = (multiplier.numerator * 2000 + multiplier.denominator) // (2 * multiplier.denominator)
+    info = (f"PR {profile['pr']}  MR {mr}  MP {character['points']:,}  NEXT {width-progress:,}  "
+            f"CPU {app_state.cpu_level}  FEE {'FREE' if not fee else format(fee, ',')}  "
+            f"STREAK {character['streak']}  x{thousandths // 1000}.{thousandths % 1000:03d}")
+    text = assets.font_s.render(info, True, YELLOW)
+    if text.get_width() > geom.width - 20:
+      text = pygame_mod.transform.smoothscale(text, (geom.width - 20, text.get_height()))
+    screen.blit(text, text.get_rect(center=(cx, 70)))
   roles = (
       ("サブ1 / 左ボタン", "サブ2 / 上ボタン", "メイン / 右ボタン")
       if assets.use_jp

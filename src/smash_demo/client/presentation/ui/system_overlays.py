@@ -5,7 +5,7 @@ from smash_demo.client.app.state import (
     lobby_leave_choices,
     online_roster_has_matchup,
 )
-from smash_demo.client.presentation.theme import CYAN, GRAY, PANEL_BG, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GRAY, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.client.presentation.ui.menu_common import _make_overlay, draw_howto_panel
 
 
@@ -101,6 +101,11 @@ def _draw_paused(pygame_mod, screen, geom, app_state, assets, _controllers) -> N
   is_online = app_state.online_client is not None
   title = assets.font_l.render("ONLINE MENU" if is_online else "PAUSE", True, YELLOW)
   screen.blit(title, title.get_rect(center=(cx, cy - 170)))
+  if getattr(app_state, "rating_match_id", None):
+    warning = ("再戦・退出は敗北扱い / 参加費を失います" if assets.use_jp
+               else "Restart or exit counts as a loss and costs the fee")
+    text = assets.font_s.render(warning, True, RED)
+    screen.blit(text, text.get_rect(center=(cx, cy - 145)))
   if is_online:
     choices = (
         ("ゲーム再開", "再戦する", "キー設定", "タイトルへ戻る")
@@ -156,6 +161,17 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
       winner = winner.replace(f"CPU {cpu_level_label(level)}", f"CPU {cpu_level_label(level, False)}")
   w_txt = assets.font_l.render(winner, True, YELLOW)
   screen.blit(w_txt, (cx - w_txt.get_width() // 2, cy - 125))
+  result = getattr(app_state, "rating_result", None)
+  if getattr(app_state, "rating_mode", False) and result:
+    from smash_demo.client.presentation.ui.mastery_result import draw_mastery_result
+    draw_mastery_result(pygame_mod, screen, app_state, assets)
+  if getattr(app_state, "rating_error", ""):
+    text = assets.font_s.render(app_state.rating_error, True, RED)
+    screen.blit(text, text.get_rect(center=(cx, cy + 245)))
+  store = getattr(app_state, 'mastery_store', None)
+  if store is not None and store.backup_error:
+    text = assets.font_s.render('BACKUP FAILED: ' + store.backup_error, True, RED)
+    screen.blit(text, text.get_rect(center=(cx, cy + 270)))
   client = app_state.online_client
   if client is not None:
     disconnected, choices = current_online_gameover_choices(app_state, assets.use_jp)
@@ -203,6 +219,10 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
   else:
     has_setup = app_state.fixed_mode or app_state.doubles_mode
     choices = (
+        (("同じ条件で再戦", "編成選択へ戻る", "マイページ", "リプレイ再生", "お気に入り切替", "クリップ作成")
+         if assets.use_jp else
+         ("Rematch", "Change team", "My page", "Play replay", "Toggle favorite", "Create clip"))
+        if getattr(app_state, 'rating_mode', False) else (
         (
             "再戦する",
             "スキルを変更して再戦" if has_setup else "モードを選んで再戦",
@@ -216,9 +236,10 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
             "Back to match setup",
             "Back to home",
         )
-    )
+    ))
     for index, label in enumerate(choices):
-      rect = pygame_mod.Rect(cx - 220, cy - 25 + index * 55, 440, 46)
+      compact = getattr(app_state, 'rating_mode', False)
+      rect = pygame_mod.Rect(cx - 220, cy - 25 + index * (43 if compact else 55), 440, 38 if compact else 46)
       selected = index == app_state.gameover_selection
       pygame_mod.draw.rect(
           screen, (85, 105, 135) if selected else PANEL_BG, rect, border_radius=8
@@ -234,7 +255,7 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
         else "Left stick: Select / Bottom button: Confirm"
     )
   hint_txt = assets.font_s.render(hint, True, WHITE)
-  screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + 210)))
+  screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + (245 if getattr(app_state, 'rating_mode', False) else 210))))
   
   if app_state.lobby_leave_confirm and app_state.online_client is not None:
     modal_bg = _make_overlay(pygame_mod, geom, 170)

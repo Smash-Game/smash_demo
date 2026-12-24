@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import sqlite3
 import sys
 import time
 
@@ -107,6 +108,21 @@ async def main() -> None:
       online_mode=online_mode,
       geometry=geom,
   )
+  try:
+    from smash_demo.client.app.mastery_store import MasteryStore
+    app_state.mastery_store = MasteryStore()
+    profile = app_state.mastery_store.profile()
+    if profile:
+      app_state.player_name = profile["name"]
+      app_state.state = "title"
+    if app_state.mastery_store.recovered_from:
+      app_state.rating_error = "保存データをバックアップから復元しました。破損した元データも保存されています"
+    if app_state.mastery_store.pending_match():
+      app_state.rating_error += (" / " if app_state.rating_error else "") + "未精算試合があります。レート選択時に途中退出として精算します"
+  except (OSError, ValueError, sqlite3.Error) as exc:
+    logger.error("Local profile unavailable: %s", exc)
+    app_state.player_name_error = f"Profile unavailable: {exc}"
+    app_state.rating_error = f"保存データを読み込めません。初期化せず保持しています: {exc}"
   app_state.key_config = KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)
   create_match_entities(pygame_mod, app_state, assets)
   first_player_device = None
@@ -177,7 +193,9 @@ async def main() -> None:
       app_state.frame_metrics = None
       app_state.next_frame_metrics_update = 0.0
 
-    if app_state.state == "username" and not app_state.text_input_active:
+    text_entry = (app_state.state == "username" or
+                  app_state.state == 'mypage' and (app_state.mypage_searching or app_state.clip_edit_field))
+    if text_entry and not app_state.text_input_active:
       pygame_mod.key.start_text_input()
       pygame_mod.key.set_text_input_rect(
           pygame_mod.Rect(
@@ -188,7 +206,7 @@ async def main() -> None:
           )
       )
       app_state.text_input_active = True
-    elif app_state.state != "username" and app_state.text_input_active:
+    elif not text_entry and app_state.text_input_active:
       pygame_mod.key.stop_text_input()
       app_state.ime_text = ""
       app_state.text_input_active = False
@@ -198,6 +216,37 @@ async def main() -> None:
     for event in pygame_mod.event.get():
       if event.type == pygame_mod.QUIT:
         app_state.running = False
+      elif (app_state.state == "replay" and event.type == pygame_mod.MOUSEBUTTONDOWN
+            and event.button == 1):
+        w, h = pygame_mod.display.get_surface().get_size()
+        if w > 0 and h > 0:
+          geom = app_state.geometry
+          scale = min(w / geom.width, h / geom.height)
+          x = (event.pos[0] - (w - geom.width * scale) / 2) / scale
+          y = (event.pos[1] - (h - geom.height * scale) / 2) / scale
+          if geom.height - 105 <= y <= geom.height - 75:
+            from smash_demo.client.app.replay import seek_timeline
+            playback = app_state.replay_playback
+            width = max(1, geom.width - 120)
+            span = max(1, playback['end'] - playback['start'])
+            markers = ((name, playback[name]) for name in ('clip_mark', 'clip_end') if playback[name] is not None)
+            nearest = min(markers, key=lambda item: abs(x - (60 + width * (item[1] - playback['start']) / span)), default=None)
+            if (nearest and playback['clip_end'] is not None and
+                abs(x - (60 + width * (nearest[1] - playback['start']) / span)) <= 12):
+              playback['drag_marker'] = 'start' if nearest[0] == 'clip_mark' else 'end'
+            else:
+              seek_timeline(app_state, (x - 60) / width, width)
+      elif (app_state.state == 'replay' and event.type == pygame_mod.MOUSEMOTION
+            and app_state.replay_playback['drag_marker'] and event.buttons[0]):
+        w, h = pygame_mod.display.get_surface().get_size()
+        if w > 0 and h > 0:
+          geom = app_state.geometry
+          scale = min(w / geom.width, h / geom.height)
+          x = (event.pos[0] - (w - geom.width * scale) / 2) / scale
+          from smash_demo.client.app.replay import adjust_clip_marker
+          adjust_clip_marker(app_state, app_state.replay_playback['drag_marker'], (x - 60) / max(1, geom.width - 120))
+      elif app_state.state == 'replay' and event.type == pygame_mod.MOUSEBUTTONUP and event.button == 1:
+        app_state.replay_playback['drag_marker'] = None
       elif (app_state.state == "ranking" and event.type == pygame_mod.MOUSEBUTTONDOWN):
         if event.button == 1:
           w,h=pygame_mod.display.get_surface().get_size()
@@ -211,6 +260,16 @@ async def main() -> None:
           app_state.ranking.page_by(-1 if event.button==4 else 1)
       elif app_state.state == "ranking" and event.type == pygame_mod.MOUSEWHEEL:
         app_state.ranking.page_by(-event.y)
+      elif app_state.state == 'mypage' and app_state.clip_edit_field and event.type == pygame_mod.TEXTINPUT:
+        limit = 100 if app_state.clip_edit_field == 'title' else 2000
+        app_state.clip_edit_text = (app_state.clip_edit_text + event.text)[:limit]
+      elif app_state.state == "mypage" and app_state.mypage_searching and event.type == pygame_mod.TEXTINPUT:
+        app_state.mypage_search = (app_state.mypage_search + event.text)[:40]
+        app_state.mypage_selection = 0
+        if app_state.mypage_tab == 2:
+          from smash_demo.client.app.mypage import refresh_history
+          app_state.history_offset = 0
+          refresh_history(app_state)
       elif app_state.state == "username" and event.type == pygame_mod.TEXTEDITING:
         app_state.ime_text = event.text
       elif app_state.state == "username" and event.type == pygame_mod.TEXTINPUT:
@@ -260,6 +319,7 @@ async def main() -> None:
         "title",
         "tutorial_select",
         "ranking",
+        "mypage",
         "setup",
         "doubles_setup",
         "connecting",
@@ -268,7 +328,7 @@ async def main() -> None:
         "room_lobby",
     ):
       sync_canvas(False)
-    elif app_state.state in ("playing", "paused", "gameover"):
+    elif app_state.state in ("playing", "paused", "gameover", "replay"):
       sync_canvas(
           app_state.doubles_mode
           and app_state.online_client is None
@@ -336,6 +396,9 @@ async def main() -> None:
           )
         if app_state.match_elapsed < 0.4:
           remaining_start = 0
+    elif app_state.state == "replay":
+      from smash_demo.client.app.replay import advance
+      advance(app_state, frame_time_ms / 1000.0)
     elif app_state.online_client is not None:
       step_online_session(
           app_state,
@@ -375,7 +438,7 @@ async def main() -> None:
           if app_state.tutorial is not None:
             recover_practice_health(app_state, dt)
 
-    if app_state.state != "paused" and (
+    if app_state.state not in ("paused", "replay") and (
         app_state.online_client is not None or app_state.state != "playing"
     ):
       app_state.ball.advance_damage_popups(dt)
@@ -383,11 +446,41 @@ async def main() -> None:
     updated = time.perf_counter()
     if app_state.ranking is not None:
       app_state.ranking.poll()
+    recorder = app_state.replay_recorder
+    if (recorder is not None and recorder.closed.is_set() and not recorder.thread.is_alive()
+        and not app_state.replay_cleanup_done and app_state.mastery_store is not None):
+      app_state.replay_cleanup_done = True
+      try:
+        if app_state.mastery_store.get_setting('auto_cleanup', False):
+          from smash_demo.client.app.replay_storage import cleanup
+          from smash_demo.client.app.replay import ROOT
+          root = getattr(app_state, 'replay_root', ROOT)
+          outcome = cleanup(app_state.mastery_store,
+                            app_state.mastery_store.get_setting('replay_limit', 1024 * 1024 * 1024), root)
+          if outcome['over_limit']:
+            app_state.rating_error = '保存容量上限超過: 保護対象または未管理のリプレイは自動削除できません'
+      except (OSError, ValueError, sqlite3.Error) as exc:
+        app_state.rating_error = f'リプレイ整理に失敗しました: {exc}'
     if app_state.state != "ranking":
       draw_field(pygame_mod, screen, active_geom, app_state, assets)
+    if app_state.state == 'replay' and app_state.replay_playback['show_trajectory']:
+      playback = app_state.replay_playback
+      frames = playback['frames'][max(playback['start'], playback['index'] - 120):playback['index'] + 1]
+      for before, after in zip(frames, frames[1:]):
+        a, b = before['ball'], after['ball']
+        if (b['x'] - a['x']) ** 2 + (b['y'] - a['y']) ** 2 < 100 ** 2:
+          pygame_mod.draw.line(screen, (255, 205, 90), (a['x'], a['y']), (b['x'], b['y']), 2)
     field_done = time.perf_counter()
-    if app_state.state != "ranking":
+    if app_state.state != "ranking" and not (app_state.state == 'replay' and not app_state.replay_playback['show_hud']):
       draw_hud(pygame_mod, screen, active_geom, app_state, assets, controllers)
+    if app_state.thumbnail_pending and app_state.state == 'gameover':
+      match_id = app_state.thumbnail_pending
+      app_state.thumbnail_pending = None
+      try:
+        from smash_demo.client.app.replay_storage import save_thumbnail
+        save_thumbnail(pygame_mod, screen, app_state.mastery_store.path.parent, match_id)
+      except (OSError, ValueError, pygame_mod.error) as exc:
+        app_state.rating_error = f'サムネイルを保存できません: {exc}'
     draw_overlay(pygame_mod, screen, active_geom, app_state, assets, controllers)
     if app_state.state in ("playing", "paused", "gameover"):
       draw_damage_popups(
@@ -412,6 +505,11 @@ async def main() -> None:
 
   if app_state.ranking is not None:
     app_state.ranking.close()
+  recorder = app_state.replay_recorder
+  if recorder is not None and recorder.closed.is_set():
+    recorder.thread.join(timeout=2)
+  if app_state.mastery_store is not None:
+    app_state.mastery_store.close()
   leave_online_session(app_state)
   pygame_mod.quit()
   if sys.platform != "emscripten":

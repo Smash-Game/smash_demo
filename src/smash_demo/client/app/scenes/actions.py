@@ -1,5 +1,6 @@
 """画面遷移およびメニュー・ポーズ・結果操作。"""
 import random
+import sqlite3
 
 from smash_demo.client.app.online_session import (
     leave_online_session,
@@ -24,6 +25,16 @@ def confirm_username(app_state, use_jp):
   name = app_state.player_name if app_state.player_name.strip() else "Player"
   validated_name, app_state.player_name_error = validate_username(name, use_jp, 24)
   if not app_state.player_name_error:
+    store = getattr(app_state, "mastery_store", None)
+    if store is not None:
+      try:
+        if store.profile() is None:
+          store.create_profile(validated_name)
+        else:
+          store.rename(validated_name)
+      except (OSError, ValueError, sqlite3.Error) as exc:
+        app_state.player_name_error = f"Profile save failed: {exc}"
+        return
     app_state.player_name = validated_name
     app_state.state = "title"
 
@@ -111,12 +122,18 @@ def setup_back(app_state, player):
 
 
 def back_to_title(app_state) -> None:
+  if getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import finish
+    completed = app_state.state == "gameover"
+    if not finish(app_state, completed and app_state.winner == "1P WIN!", abandoned=not completed):
+      return
   from smash_demo.client.app.tutorial import end_tutorial
   end_tutorial(app_state)
   leave_online_session(app_state)
   app_state.picker = ""
   app_state.state = "title"
   app_state.menu_stage, app_state.menu_cursor = "mode", 0
+  app_state.rating_mode = False
 
 def proceed_to_setup(app_state, assets, pygame_mod) -> None:
   if app_state.doubles_mode:
@@ -190,6 +207,10 @@ def start_after_setup(app, pg, assets):
   if app.custom_match:
     app.p2_is_cpu = app.levels[len(app.levels)//2] > 0
   create_match_entities(pg, app, assets)
+  if getattr(app, "rating_mode", False):
+    from smash_demo.client.app.rated_match import start
+    if not start(app):
+      return
   app.winner = None
   app.show_help_in_game = False
   app.state = "playing"
@@ -199,6 +220,37 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   stage = app_state.menu_stage
   cursor = app_state.menu_cursor
   if stage == "mode":
+    if cursor == 6:
+      if app_state.mastery_store is not None:
+        from smash_demo.client.app.mypage import snapshot
+        app_state.mypage_cache = snapshot(app_state.mastery_store, getattr(app_state, 'replay_root', None))
+        app_state.mypage_tab = 0
+        app_state.mypage_selection = 0
+        app_state.mypage_detail = None
+        app_state.mypage_search = ''
+        app_state.mypage_searching = False
+        app_state.mypage_sort = 0
+        app_state.selected_replays.clear()
+        app_state.history_sort = 0
+        app_state.history_filter = 0
+        app_state.history_offset = 0
+        app_state.mypage_statistics = None
+        app_state.state = "mypage"
+      else:
+        app_state.rating_error = "プロフィール保存先を利用できません"
+      return
+    if cursor == 5:
+      from smash_demo.client.app.rated_match import recover
+      if not recover(app_state):
+        return
+      app_state.rating_mode = True
+      app_state.fixed_mode = True
+      app_state.doubles_mode = False
+      app_state.online_mode = False
+      app_state.p2_is_cpu = True
+      app_state.menu_stage, app_state.menu_cursor = "level", 0
+      return
+    app_state.rating_mode = False
     if cursor == 4:
       from smash_demo.client.app.ranking import RankingSession
       if app_state.ranking is None:
@@ -251,6 +303,10 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   app_state.menu_cursor = 0
 
 def menu_back(app_state) -> None:
+  if getattr(app_state, "rating_mode", False) and app_state.menu_stage == "level":
+    app_state.rating_mode = False
+    app_state.menu_stage, app_state.menu_cursor = "mode", 0
+    return
   if app_state.menu_stage == "local" and app_state.picker:
     if app_state.picker == "level":
       app_state.picker, app_state.menu_cursor = "role", 2
@@ -268,6 +324,14 @@ def menu_back(app_state) -> None:
 
 def back_one_step(app_state, assets, pygame_mod) -> None:
   st = app_state.state
+  if st == "gameover" and getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import finish
+    if not finish(app_state, app_state.winner == "1P WIN!"):
+      return
+  if st == "paused" and getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import finish
+    if not finish(app_state, False, abandoned=True):
+      return
   if st in ("paused", "gameover") and getattr(app_state, "tutorial", None):
     from smash_demo.client.app.tutorial import show_stage_select
     show_stage_select(app_state)
@@ -344,6 +408,10 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
     app_state.online_message = "Waiting for the player who paused to choose."
     return
   sel = app_state.pause_selection
+  if sel in (1, 3, 4) and getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import finish
+    if not finish(app_state, False, abandoned=True):
+      return
   if sel == 0:
     if client is not None:
       _toggle_online_pause(app_state)
@@ -378,8 +446,11 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
       from smash_demo.client.app.tutorial import setup_lesson
       setup_lesson(app_state, assets, pygame_mod)
       return
-    create_match_entities(pygame_mod, app_state, assets)
-    app_state.winner, app_state.state = None, "playing"
+    if getattr(app_state, "rating_mode", False):
+      start_after_setup(app_state, pygame_mod, assets)
+    else:
+      create_match_entities(pygame_mod, app_state, assets)
+      app_state.winner, app_state.state = None, "playing"
   elif sel == 2:
     app_state.pairing_return, app_state.state = "paused", "pairing"
     controllers.begin_assignment()
@@ -390,9 +461,49 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
 
 def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
   sel = app_state.gameover_selection
+  if getattr(app_state, 'rating_mode', False):
+    from smash_demo.client.app.rated_match import skip_animation
+    if skip_animation(app_state):
+      return
+  if getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import finish
+    if not finish(app_state, app_state.winner == "1P WIN!"):
+      return
+  if getattr(app_state, 'rating_mode', False) and app_state.rating_result:
+    if sel == 0:
+      start_after_setup(app_state, pygame_mod, assets)
+    elif sel == 1:
+      back_one_step(app_state, assets, pygame_mod)
+    elif sel == 2:
+      from smash_demo.client.app.mypage import snapshot
+      app_state.mypage_cache = snapshot(app_state.mastery_store, getattr(app_state, 'replay_root', None))
+      app_state.mypage_tab, app_state.mypage_selection = 0, 0
+      app_state.history_offset = 0
+      app_state.selected_replays.clear()
+      app_state.mypage_detail = None
+      app_state.state = 'mypage'
+    elif sel in (3, 5):
+      from smash_demo.client.app.replay import start_playback
+      try:
+        start_playback(app_state, app_state.rating_result['match_id'], pygame_mod, assets)
+        app_state.rating_error = 'C: 開始位置と終了位置を指定' if sel == 5 else ''
+      except (OSError, ValueError, KeyError, TypeError) as exc:
+        app_state.rating_error = f'リプレイを再生できません: {exc}'
+    elif sel == 4:
+      try:
+        match_id = app_state.rating_result['match_id']
+        metadata = app_state.mastery_store.replay_metadata(match_id)
+        app_state.mastery_store.update_replay_metadata(match_id, favorite=not metadata['favorite'])
+        app_state.rating_error = 'お気に入りを更新しました'
+      except (sqlite3.Error, ValueError, OSError) as exc:
+        app_state.rating_error = f'お気に入りを更新できません: {exc}'
+    return
   if sel == 0:
-    create_match_entities(pygame_mod, app_state, assets)
-    app_state.winner, app_state.state = None, "playing"
+    if getattr(app_state, "rating_mode", False):
+      start_after_setup(app_state, pygame_mod, assets)
+    else:
+      create_match_entities(pygame_mod, app_state, assets)
+      app_state.winner, app_state.state = None, "playing"
   elif sel == 1 and app_state.custom_match:
     back_one_step(app_state, assets, pygame_mod)
     if app_state.local_mode != "card":

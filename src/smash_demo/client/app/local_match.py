@@ -10,6 +10,12 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   """ローカル対戦のPlayer、Ball、勝敗状態を1フレーム進める。"""
   app_state.match_elapsed += dt
   keys = pygame_mod.key.get_pressed()
+  if getattr(app_state, "rating_match_id", None):
+    from smash_demo.client.app.rated_match import tick_activity
+    active = (any(keys[key] for key in app_state.p1.key_map.values())
+              or any(abs(value) > 0.15 for value in sticks[0])
+              or mouse_canvas_pos is not None)
+    tick_activity(app_state, dt, active)
   def selected_move(player, control):
     if controllers is None or controllers.auto_assign:
       return None
@@ -79,8 +85,22 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   if getattr(app_state, "tutorial", None) is not None:
     return
 
+  if getattr(app_state, 'rating_match_id', None):
+    app_state.rating_had_damage |= app_state.p1.hp < app_state.rating_last_hp
+    app_state.rating_last_hp = app_state.p1.hp
+    if app_state.p2.is_broken and not app_state.rating_last_broken:
+      app_state.rating_breaks += 1
+    app_state.rating_last_broken = app_state.p2.is_broken
+
+  recorder = getattr(app_state, "replay_recorder", None)
+  if getattr(app_state, "rating_match_id", None) and recorder:
+    recorder.capture(app_state)
+
   winner_pid = determine_winner(app_state.p1, app_state.p2)
   if winner_pid is not None:
+    if getattr(app_state, "rating_match_id", None):
+      from smash_demo.client.app.rated_match import finish
+      finish(app_state, winner_pid == 1)
     if app_state.doubles_mode:
       app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
     elif app_state.custom_match:

@@ -1413,7 +1413,7 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
         performance_text.get_rect(center=(geom.center_x, status_panel.y + 32)),
     )
 
-  if app_state.state in ("playing", "paused", "gameover"):
+  if app_state.state in ("playing", "paused", "gameover", "replay"):
     elapsed_seconds = int(app_state.match_elapsed)
     ball_speed = math.hypot(app_state.ball.vx, app_state.ball.vy)
     speed_txt = assets.font_s.render(

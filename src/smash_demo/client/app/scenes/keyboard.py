@@ -39,6 +39,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
   _ensure_key_config(app_state, pygame_mod)
   st = app_state.state
   key = event.key
+  if st == "playing" and getattr(app_state, "rating_match_id", None):
+    if key in app_state.p1.skill_keys or key in app_state.p1.key_map.values():
+      app_state.rating_input_edge = True
   if st == "ranking":
     ranking=app_state.ranking
     # Search owns typing (including the normal WASD shortcuts and spaces).
@@ -69,6 +72,108 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       ranking.page_by(-1 if key in (pygame_mod.K_UP,pygame_mod.K_w) else 1)
     elif key in (pygame_mod.K_RETURN,pygame_mod.K_KP_ENTER,pygame_mod.K_SPACE):
       ranking.confirm(app_state)
+    return
+  if st == "mypage":
+    from smash_demo.client.app.mypage import handle_mypage
+    if app_state.clip_edit_field:
+      if key == pygame_mod.K_BACKSPACE:
+        app_state.clip_edit_text = app_state.clip_edit_text[:-1]
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
+        handle_mypage(app_state, 'edit_confirm')
+      elif key == pygame_mod.K_ESCAPE:
+        handle_mypage(app_state, 'edit_cancel')
+      return
+    if app_state.mypage_searching:
+      if key == pygame_mod.K_BACKSPACE:
+        app_state.mypage_search = app_state.mypage_search[:-1]
+        app_state.mypage_selection = 0
+        if app_state.mypage_tab == 2:
+          from smash_demo.client.app.mypage import refresh_history
+          app_state.history_offset = 0
+          refresh_history(app_state)
+      elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_ESCAPE):
+        app_state.mypage_searching = False
+      return
+    if key in (pygame_mod.K_ESCAPE, pygame_mod.K_BACKSPACE):
+      handle_mypage(app_state, "back")
+    elif key in (pygame_mod.K_LEFT, pygame_mod.K_a):
+      handle_mypage(app_state, "left")
+    elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d):
+      handle_mypage(app_state, "right")
+    elif key in (pygame_mod.K_UP, pygame_mod.K_w):
+      handle_mypage(app_state, "up")
+    elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
+      handle_mypage(app_state, "down")
+    elif key in (pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER, pygame_mod.K_SPACE):
+      handle_mypage(app_state, "confirm", pygame_mod, assets)
+    elif key == pygame_mod.K_DELETE:
+      handle_mypage(app_state, "delete")
+    elif key == pygame_mod.K_f:
+      handle_mypage(app_state, "favorite")
+    elif key == pygame_mod.K_e:
+      handle_mypage(app_state, "export")
+    elif key == pygame_mod.K_i:
+      handle_mypage(app_state, "import")
+    elif key == pygame_mod.K_SLASH:
+      handle_mypage(app_state, "search")
+    elif key == pygame_mod.K_r:
+      handle_mypage(app_state, "edit_title" if app_state.mypage_tab == 3 else "sort")
+    elif key == pygame_mod.K_g:
+      handle_mypage(app_state, "filter")
+    elif key == pygame_mod.K_x:
+      handle_mypage(app_state, 'select')
+    elif key == pygame_mod.K_PAGEUP:
+      handle_mypage(app_state, "previous_page")
+    elif key == pygame_mod.K_PAGEDOWN:
+      handle_mypage(app_state, "next_page")
+    elif key == pygame_mod.K_m:
+      handle_mypage(app_state, 'edit_note')
+    elif key == pygame_mod.K_n:
+      handle_mypage(app_state, 'edit_title')
+    elif key == pygame_mod.K_v:
+      handle_mypage(app_state, 'edit_range', pygame_mod, assets)
+    return
+  if st == "replay":
+    from smash_demo.client.app.replay import control
+    if key == pygame_mod.K_ESCAPE:
+      control(app_state, 'back')
+    elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN):
+      control(app_state, 'pause')
+    elif key == pygame_mod.K_LEFT:
+      control(app_state, 'left')
+    elif key == pygame_mod.K_RIGHT:
+      control(app_state, 'right')
+    elif key == pygame_mod.K_PERIOD:
+      control(app_state, 'step')
+    elif key == pygame_mod.K_COMMA:
+      control(app_state, 'backstep')
+    elif key == pygame_mod.K_v:
+      control(app_state, 'speed')
+    elif key == pygame_mod.K_c:
+      control(app_state, 'clip')
+    elif key == pygame_mod.K_q:
+      control(app_state, 'back10')
+    elif key == pygame_mod.K_e:
+      control(app_state, 'forward10')
+    elif key == pygame_mod.K_HOME:
+      control(app_state, 'first')
+    elif key == pygame_mod.K_h:
+      control(app_state, 'hud')
+    elif key == pygame_mod.K_i:
+      control(app_state, 'inputs')
+    elif key == pygame_mod.K_t:
+      control(app_state, 'trajectory')
+    elif key == pygame_mod.K_d:
+      control(app_state, 'details')
+    elif key == pygame_mod.K_m:
+      control(app_state, 'filter')
+    elif key == pygame_mod.K_p:
+      control(app_state, 'preview')
+    elif key == pygame_mod.K_f:
+      try:
+        pygame_mod.display.toggle_fullscreen()
+      except pygame_mod.error:
+        app_state.rating_error = '全画面表示を切り替えられません'
     return
   keyboard_is_1p = controllers.auto_assign or controllers.assignments[0] in (
       KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
@@ -402,6 +507,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
                 comparison_use_skill(app_state, player, idx)
               else:
                 player.use_skill(idx, app_state.ball)
+                if getattr(app_state, 'rating_match_id', None) and player is app_state.p1:
+                  app_state.replay_edges[0].append(idx)
   elif st == "paused":
     if (app_state.online_client is not None
         and not app_state.online_client.is_pause_owner):
@@ -456,8 +563,11 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.gameover_selection = max(0, app_state.gameover_selection - 1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
-      app_state.gameover_selection = min(3, app_state.gameover_selection + 1)
+      app_state.gameover_selection = min(5 if getattr(app_state, 'rating_mode', False) else 3, app_state.gameover_selection + 1)
     elif key == pygame_mod.K_ESCAPE:
+      if getattr(app_state, 'rating_mode', False):
+        back_to_title(app_state)
+        return
       if not app_state.lobby_leave_confirm:
         app_state.lobby_leave_confirm = True
         app_state.lobby_leave_selection = 1
@@ -465,10 +575,18 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key == pygame_mod.K_RETURN:
       activate_gameover_choice(app_state, assets, pygame_mod)
     elif key == pygame_mod.K_r:
-      create_match_entities(pygame_mod, app_state, assets)
-      app_state.winner = None
-      app_state.state = "playing"
+      if getattr(app_state, "rating_mode", False):
+        app_state.gameover_selection = 0
+        activate_gameover_choice(app_state, assets, pygame_mod)
+      else:
+        create_match_entities(pygame_mod, app_state, assets)
+        app_state.winner = None
+        app_state.state = "playing"
     elif key in (pygame_mod.K_SPACE,):
+      if getattr(app_state, 'rating_mode', False):
+        from smash_demo.client.app.rated_match import skip_animation
+        if skip_animation(app_state):
+          return
       back_one_step(app_state, assets, pygame_mod)
 
 
