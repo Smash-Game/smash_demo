@@ -83,16 +83,13 @@ def _draw_local(pg, screen, geom, app, assets):
 
   label(assets.font_l, ("レーティングモード" if jp else "Rating mode") if app.rating_mode else
         ("ローカルカスタムマッチ" if jp else "Local custom match"), cx, 77)
-  modes = {"fixed": ("固定スキル", "Fixed skills"), "card": ("カード", "Cards"),
-           "doubles": ("ダブルス", "Doubles")}
-  mode = modes[app.local_mode][0 if jp else 1]
   humans = sum(v <= 0 for v in app.levels)
   if app.picker == "level" and app.levels[app.picker_seat] <= 0:
     humans -= 1
   status = (f"プレイヤー {humans}    CPU {len(app.levels)-humans}" if humans
             else "CPU同士の観戦") if jp else (
             f"Players {humans}    CPU {len(app.levels)-humans}" if humans else "CPU vs CPU")
-  label(assets.font_m, f"{mode}     /     {status}", cx, 125, CYAN)
+  label(assets.font_m, status, cx, 125, CYAN)
   per_side = len(app.levels) // 2
   active = app.picker_seat if app.picker else app.menu_cursor
   height = 49 if app.doubles_mode else 60
