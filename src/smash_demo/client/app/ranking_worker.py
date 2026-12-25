@@ -46,7 +46,7 @@ def run(folder: Path, *, workers=None, runner=simulate):
     raise ValueError("Invalid calculation multiplier")
   total=TOTALS[meta["mode"]]*repeats
   stop=folder/"stop"
-  workers=workers or max(1,min(12,(os.cpu_count() or 2)-1))
+  workers=workers or max(1,(os.cpu_count() or 2)-1)
   def status(state,phase="",error=""):
     write_json(status_path,{"state":state,"done":len(rows),"total":total,"phase":phase,
                      "elapsed":elapsed+time.monotonic()-start,"workers":workers,"error":error})
