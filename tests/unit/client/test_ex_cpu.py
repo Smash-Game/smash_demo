@@ -87,7 +87,7 @@ class ExTests(unittest.TestCase):
       cpu.update(1 / 60, None, self.state.ball)
 
   def test_beginner_profiles_and_stationary_target(self):
-    for level, motor, choice, hz in ((1,21,30,8),(2,16,21,12),(3,12,16,16)):
+    for level, motor, choice, hz in ((1,19,27,9),(2,14,19,13),(3,11,15,17)):
       with self.subTest(level=level):
         self.state.cpu_level = level
         cpu = self.spawn()
