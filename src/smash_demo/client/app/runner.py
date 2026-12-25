@@ -152,27 +152,30 @@ async def main() -> None:
   prepared_ball = None
   countdown = None
   last_positions = None
-  render_fps = render_limit(os.getenv("SMASH_FPS"))
+  render_fps = render_limit(os.getenv("SMASH_FPS")) if os.getenv("SMASH_FPS") else None
   frame = 0
   previous_frame_time = time.perf_counter()
   next_frame_time = previous_frame_time
   frame_interval = 1.0 / FPS
   while app_state.running:
     fast_draw = (
-        render_fps > FPS and app_state.state == "playing"
+        (render_fps is None or render_fps > FPS) and app_state.state == "playing"
         and app_state.online_client is None and app_state.tutorial is None
         and not app_state.show_help_in_game and app_state.match_elapsed > 0
     )
-    next_frame_time += 1 / render_fps if fast_draw else frame_interval
-    remaining = next_frame_time - time.perf_counter()
-    if remaining > 0:
-      if sys.platform == "emscripten":
-        await asyncio.sleep(remaining)
-      else:
-        time.sleep(remaining)
-    else:
-      # Do not render a burst of catch-up frames after a slow frame.
+    if fast_draw and render_fps is None:
       next_frame_time = time.perf_counter()
+    else:
+      next_frame_time += 1 / render_fps if fast_draw else frame_interval
+      remaining = next_frame_time - time.perf_counter()
+      if remaining > 0:
+        if sys.platform == "emscripten":
+          await asyncio.sleep(remaining)
+        else:
+          time.sleep(remaining)
+      else:
+        # Do not render a burst of catch-up frames after a slow frame.
+        next_frame_time = time.perf_counter()
     frame_started_at = time.perf_counter()
     frame += 1
     if previous is not None:
@@ -182,7 +185,7 @@ async def main() -> None:
     previous_frame_time = frame_started_at
     dt = min(frame_time_ms / 1000.0, 0.05)
 
-    if app_state.online_client is not None and app_state.state in (
+    if app_state.state in (
         "playing",
         "paused",
         "gameover",
@@ -399,7 +402,7 @@ async def main() -> None:
         if not app_state.match_elapsed:
           dt = clock.step
         for _ in range(clock.ticks(dt)):
-          if render_fps > FPS:
+          if fast_draw:
             last_positions = positions(app_state)
           step_local_match(app_state, pygame_mod, clock.step, sticks, mouse_canvas_pos, controllers)
           if app_state.state != "playing":

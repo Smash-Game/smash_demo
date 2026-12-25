@@ -1372,25 +1372,7 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
     )
 
   online_client = app_state.online_client
-  if online_client is not None and app_state.state in ("playing", "paused", "gameover"):
-    role_label = (
-        f"YOU: {online_client.pid}P"
-        if online_client.pid in (1, 2)
-        else "SPECTATING"
-    )
-    jitter_ms = max(
-        online_client.jitter_ms or 0.0, online_client.snapshot_jitter_ms
-    )
-    buffer_ms = (
-        online_client.interpolation_delay_ticks * 1000.0 / SNAPSHOT_TICK_RATE
-    )
-    rtt_label = (
-        "--" if online_client.rtt_ms is None else f"{online_client.rtt_ms:.0f}ms"
-    )
-    network_label = (
-        f"{role_label}  ·  RTT {rtt_label}  ·  JIT {jitter_ms:.0f}ms"
-        f"  ·  BUF {buffer_ms:.0f}ms"
-    )
+  if app_state.state in ("playing", "paused", "gameover"):
     if app_state.frame_metrics is None:
       performance_label = "FPS --  ·  FT --  ·  P95 --  ·  MAX --"
     else:
@@ -1399,19 +1381,47 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
           f"FPS {fm['fps']:.1f}  ·  FT {fm['average_ms']:.1f}ms  ·  "
           f"P95 {fm['p95_ms']:.1f}ms  ·  MAX {fm['max_ms']:.1f}ms"
       )
-    status_panel = pygame_mod.Rect(geom.center_x - 260, 61, 520, 43)
-    pygame_mod.draw.rect(screen, PANEL_BG, status_panel, border_radius=8)
-    pygame_mod.draw.rect(screen, (76, 105, 125), status_panel, 1, border_radius=8)
-    network_text = assets.font_s.render(network_label, True, CYAN)
-    screen.blit(
-        network_text,
-        network_text.get_rect(center=(geom.center_x, status_panel.y + 11)),
-    )
-    performance_text = assets.font_s.render(performance_label, True, GREEN)
-    screen.blit(
-        performance_text,
-        performance_text.get_rect(center=(geom.center_x, status_panel.y + 32)),
-    )
+    if online_client is not None:
+      role_label = (
+          f"YOU: {online_client.pid}P"
+          if online_client.pid in (1, 2)
+          else "SPECTATING"
+      )
+      jitter_ms = max(
+          online_client.jitter_ms or 0.0, online_client.snapshot_jitter_ms
+      )
+      buffer_ms = (
+          online_client.interpolation_delay_ticks * 1000.0 / SNAPSHOT_TICK_RATE
+      )
+      rtt_label = (
+          "--" if online_client.rtt_ms is None else f"{online_client.rtt_ms:.0f}ms"
+      )
+      network_label = (
+          f"{role_label}  ·  RTT {rtt_label}  ·  JIT {jitter_ms:.0f}ms"
+          f"  ·  BUF {buffer_ms:.0f}ms"
+      )
+      status_panel = pygame_mod.Rect(geom.center_x - 260, 61, 520, 43)
+      pygame_mod.draw.rect(screen, PANEL_BG, status_panel, border_radius=8)
+      pygame_mod.draw.rect(screen, (76, 105, 125), status_panel, 1, border_radius=8)
+      network_text = assets.font_s.render(network_label, True, CYAN)
+      screen.blit(
+          network_text,
+          network_text.get_rect(center=(geom.center_x, status_panel.y + 11)),
+      )
+      performance_text = assets.font_s.render(performance_label, True, GREEN)
+      screen.blit(
+          performance_text,
+          performance_text.get_rect(center=(geom.center_x, status_panel.y + 32)),
+      )
+    else:
+      status_panel = pygame_mod.Rect(geom.center_x - 220, geom.height - 28, 440, 24)
+      pygame_mod.draw.rect(screen, PANEL_BG, status_panel, border_radius=8)
+      pygame_mod.draw.rect(screen, (76, 105, 125), status_panel, 1, border_radius=8)
+      performance_text = assets.font_s.render(performance_label, True, GREEN)
+      screen.blit(
+          performance_text,
+          performance_text.get_rect(center=(geom.center_x, status_panel.y + 12)),
+      )
 
   if app_state.state in ("playing", "paused", "gameover", "replay"):
     elapsed_seconds = int(app_state.match_elapsed)
