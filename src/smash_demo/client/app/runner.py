@@ -238,10 +238,7 @@ async def main() -> None:
           scale = min(w / geom.width, h / geom.height)
           x = (event.pos[0] - (w - geom.width * scale) / 2) / scale
           y = (event.pos[1] - (h - geom.height * scale) / 2) / scale
-          if geom.width - 235 <= x <= geom.width - 25 and 20 <= y <= 62:
-            from smash_demo.client.app.replay import control
-            control(app_state, 'clip')
-          elif geom.height - 105 <= y <= geom.height - 75:
+          if geom.height - 105 <= y <= geom.height - 75:
             from smash_demo.client.app.replay import seek_timeline
             playback = app_state.replay_playback
             width = max(1, geom.width - 120)
