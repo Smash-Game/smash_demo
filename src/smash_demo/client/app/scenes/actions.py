@@ -243,7 +243,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   stage = app_state.menu_stage
   cursor = app_state.menu_cursor
   if stage == "mode":
-    if cursor == 6:
+    if cursor == 5:
       if app_state.mastery_store is not None:
         from smash_demo.client.app.mypage import snapshot
         app_state.mypage_cache = snapshot(app_state.mastery_store, getattr(app_state, 'replay_root', None))
@@ -276,7 +276,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       app_state.menu_stage, app_state.menu_cursor = "local", 1
       return
     app_state.rating_mode = False
-    if cursor == 5:
+    if cursor == 4:
       from smash_demo.client.app.ranking import RankingSession
       if app_state.ranking is None:
         app_state.ranking = RankingSession()
@@ -285,14 +285,20 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       app_state.online_mode = False
       app_state.state = "ranking"
       return
-    if cursor == 4:
+    if cursor == 3:
       from smash_demo.client.app.tutorial import start_tutorial
       start_tutorial(app_state, assets, pygame_mod)
       app_state.menu_cursor = 0
       return
-    app_state.fixed_mode = cursor == 1
-    app_state.doubles_mode = cursor == 3
-    app_state.menu_stage = "opponent"
+    app_state.fixed_mode = True
+    app_state.doubles_mode = False
+    app_state.online_mode = cursor == 2
+    if app_state.online_mode:
+      app_state.p2_is_cpu = False
+      app_state.room_menu_selection = 0
+      app_state.state = "room_menu"
+    else:
+      app_state.menu_stage = "local"
   elif stage == "opponent":
     app_state.online_mode = cursor == 1 and app_state.fixed_mode
     if app_state.online_mode:
@@ -347,7 +353,7 @@ def menu_back(app_state) -> None:
     return
   app_state.menu_stage = {
       "opponent": "mode",
-      "local": "opponent",
+      "local": "mode",
       "level": "opponent",
       "cpu_team": "level",
       "cpu_custom": "cpu_team",
@@ -381,7 +387,7 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
     app_state.state = "room_menu"
   elif st == "room_menu":
     app_state.state = "title"
-    app_state.menu_stage, app_state.menu_cursor = "opponent", 0
+    app_state.menu_stage, app_state.menu_cursor = "mode", 2
   elif st in ("connecting", "room_lobby") or (
       st == "setup" and app_state.online_client is not None
   ):

@@ -106,9 +106,9 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("レーティングモード", "固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング", "マイページ")
+        ("レーティングモード", "ローカルカスタムマッチ", "オンライン対戦", "チュートリアル", "ランキング", "マイページ")
         if use_jp
-        else ("Rating mode", "Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking", "My page")
+        else ("Rating mode", "Local custom match", "Online", "Tutorial", "Ranking", "My page")
     )
   if stage == "opponent":
     local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
