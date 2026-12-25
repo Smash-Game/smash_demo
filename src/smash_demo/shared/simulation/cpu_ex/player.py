@@ -5,7 +5,7 @@ from math import hypot
 from collections import defaultdict
 
 from ..player_sim import Player
-from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
+from smash_demo.shared.rules.player import MAX_SP, STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
 from .difficulty import PROFILES as DIFFICULTIES, basic_plan
@@ -78,6 +78,9 @@ class ExPlayer(Player):
     self.cpu_level = level
     self.difficulty = DIFFICULTIES.get(level)
     self.allow_spin = level == 5
+    self.beginner_flight = None
+    self.beginner_y_error = self.beginner_x_error = 0.0
+    self.beginner_smash_until = -1
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -255,7 +258,12 @@ class ExPlayer(Player):
       self.lag = self.motor
       dx, dy = basic_plan(self, e, b, profile)
       # Share the stable EX detour, but not its offensive sweep or reads.
-      recovery = recover(self, b)
+      # Beginners react to a missed ball instead of predicting the miss
+      # well in advance. Lv3 can start turning just as it reaches them.
+      gap = (b.x-self.x)*sign
+      recovery = (recover(self, b) if self.recovery_route or gap < 0
+                  or (self.cpu_level == 3 and gap <= self.radius+b.radius)
+                  else None)
       if recovery is not None:
         dx, dy = recovery
         self.burst_until = f-1
@@ -263,17 +271,26 @@ class ExPlayer(Player):
           aim = blink_direction(self, e, b, self.choice/60, recovery)
           if aim is not None:
             self.action, self.aim = "recover", aim
-      elif self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
+      elif self.cpu_level >= 2 and self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
         self.action = "save"
       target = self._steady_goal(b, dx, dy, recovery is not None)
       turn = self.perception.movement_delay(f, target[1]-self.y)
       self.queue.setdefault(f+self.motor+turn, []).append((f,target,[],None,None,None))
 
-    if f % profile.skill_interval == 0:
+    # A novice spends the stock on the next outward flight, not on a
+    # calculated open lane. Only one delayed smash can be pending.
+    queued_smash = (f % profile.decision == 0 and f > self.beginner_smash_until
+                    and self.sp >= MAX_SP and sign*b.vx > 0 and not b.is_smashed
+                    and not self.is_broken and self.booom_flinch_timer <= 0)
+    if queued_smash:
+      self.beginner_smash_until = f+self.choice
+      self.queue.setdefault(self.beginner_smash_until, []).append(
+          (f,None,[3],None,None,None))
+    if f % profile.skill_interval == 0 and not queued_smash:
       self.requests = []
-      timing.decide(self, e, b)
+      timing.decide(self, e, b, consider_smash=False)
       # One input per decision, without skill combos or offensive blink.
-      requests = [i for i in self.requests if
+      requests = [i for i in self.requests if i != 3 and
                   not (i < 2 and self.slots[i] == "Speed" and self.cpu_level < 3)]
       if requests:
         i = requests[0]
@@ -368,8 +385,12 @@ class ExPlayer(Player):
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue
-        if i == 3 and not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
-          continue
+        if i == 3:
+          if self.difficulty:
+            if sign*b.vx <= 0:
+              continue
+          elif not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
+            continue
         setattr(self, "pressed" + str(i), f)
         old = self.move_input
         if i < 3 and self.slots[i] == "Speed" and skill_aim:

@@ -1,6 +1,9 @@
 """Fixed singles EX selection, match lifecycle and delayed controls."""
 
+import random
 import unittest
+from math import cos,sin
+from unittest.mock import patch
 from types import SimpleNamespace
 
 import pygame
@@ -8,7 +11,10 @@ import pygame
 from smash_demo.client.app.match_factory import create_match_entities
 from smash_demo.client.app.scenes.actions import menu_confirm
 from smash_demo.client.app.state import ClientAppState, menu_choices
+from smash_demo.shared.simulation import Ball
+from smash_demo.shared.simulation.player_sim import Player
 from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
+from smash_demo.shared.simulation.cpu_ex.difficulty import basic_plan
 
 
 class ExTests(unittest.TestCase):
@@ -96,6 +102,86 @@ class ExTests(unittest.TestCase):
           positions.append(cpu.y)
         self.assertEqual(positions,sorted(positions))
         self.assertLessEqual(abs(cpu.y-cpu.target[1]),3*cpu.scale)
+
+  def test_beginner_position_errors_persist_for_a_flight(self):
+    errors = []
+    for level in (1,2,3):
+      self.state.cpu_level = level
+      cpu = self.spawn()
+      cpu.rng.seed(19)
+      b = cpu.perception.observe(self.state.ball,cpu.enemy)
+      b.hit_count = 1
+      b.x,b.y,b.vx,b.vy = 650,350,500,200
+      goal = basic_plan(cpu,cpu.enemy,b,cpu.difficulty)
+      error = (cpu.beginner_x_error,cpu.beginner_y_error)
+      errors.append(tuple(abs(v) for v in error))
+      self.assertEqual(goal,basic_plan(cpu,cpu.enemy,b,cpu.difficulty))
+      self.assertEqual(error,(cpu.beginner_x_error,cpu.beginner_y_error))
+      b.hit_count = 2
+      basic_plan(cpu,cpu.enemy,b,cpu.difficulty)
+      self.assertNotEqual(error,(cpu.beginner_x_error,cpu.beginner_y_error))
+    for axis in (0,1):
+      self.assertGreater(errors[0][axis],errors[1][axis])
+      self.assertGreater(errors[1][axis],errors[2][axis])
+
+  def test_beginner_return_accuracy_increases_by_level(self):
+    returns = []
+    for level in (1,2,3):
+      hits = 0
+      for seed in range(72):
+        rng = random.Random(seed+1000)
+        team = ["Giant","Speed","Power"]
+        enemy = Player(1,200,350,None,{},[],None,False,team)
+        cpu = ExPlayer(2,1000,350,None,{},[],None,True,team,
+                       enemy=enemy,seed=seed,level=level)
+        ball = Ball(None)
+        ball.x,ball.y = rng.uniform(490,720),rng.uniform(172,528)
+        ball.elapsed = rng.choice([0,30,60,100])
+        angle = rng.uniform(-.48,.48)
+        ball.vx,ball.vy = cos(angle)*ball.normal_speed,sin(angle)*ball.normal_speed
+        ball.last_touch_pid = enemy.pid
+        for _ in range(240):
+          cpu.update(1/60,None,ball)
+          ball.update(1/60,enemy,cpu)
+          if ball.hit_count:
+            hits += 1
+            break
+          if cpu.hp < cpu.max_hp:
+            break
+      returns.append(hits)
+    self.assertTrue(0 < returns[0] < returns[1] < returns[2] < 72,returns)
+
+  def test_beginner_smash_spends_stock_even_on_blocked_lane(self):
+    for level in (1,2,3):
+      with self.subTest(level=level):
+        self.state.cpu_level=level
+        cpu=self.spawn()
+        ball=self.state.ball
+        cpu.sp=50
+        ball.x,ball.y,ball.vx,ball.vy=450,350,-500,0
+        cpu.observation=cpu.perception.observe(ball,cpu.enemy)
+        cpu.observation.vx=-500
+        with patch("smash_demo.shared.simulation.cpu_ex.timing.smash_lane", return_value=False):
+          for _ in range(cpu.choice):
+            cpu._think(1/60,ball)
+          self.assertFalse(ball.is_smashed)
+          cpu._think(1/60,ball)
+        self.assertTrue(ball.is_smashed)
+        self.assertEqual(cpu.sp,0)
+
+  def test_beginner_does_not_smash_toward_own_castle(self):
+    for level in (1,2,3):
+      self.state.cpu_level=level
+      cpu=self.spawn()
+      ball=self.state.ball
+      cpu.sp=50
+      ball.x,ball.vx=450,500
+      cpu.observation=cpu.perception.observe(ball,cpu.enemy)
+      cpu.observation.vx=500
+      for _ in range(cpu.choice+1):
+        cpu._think(1/60,ball)
+      self.assertFalse(ball.is_smashed)
+      self.assertEqual(cpu.sp,50)
 
   def test_beginner_contact_tangent_is_limited(self):
     for level, limit in ((1,.25),(2,.40),(3,.60),(5,1)):
