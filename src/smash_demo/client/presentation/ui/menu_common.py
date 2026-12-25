@@ -1,10 +1,11 @@
 """共通メニュー描画ヘルパーと遊び方パネル。"""
-from smash_demo.client.presentation.theme import CYAN, PANEL_BG, RED, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GREEN, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.shared.rules import CENTER_X, POWER_ATK_BONUS
 
 
 def draw_howto_panel(
-    screen, font_s, font_m, use_jp, pygame_mod=None, center_x: int = CENTER_X
+    screen, font_s, font_m, use_jp, pygame_mod=None, center_x: int = CENTER_X,
+    key_config=None,
 ) -> None:
   if pygame_mod is None:
     import pygame as pygame_mod
@@ -13,6 +14,13 @@ def draw_howto_panel(
   py = 255
   pygame_mod.draw.rect(screen, PANEL_BG, (px, py, panel_w, panel_h), border_radius=12)
   pygame_mod.draw.rect(screen, CYAN, (px, py, panel_w, panel_h), 2, border_radius=12)
+  if key_config is not None:
+    move_keys = "/".join(pygame_mod.key.name(key).upper() for key in key_config.keyboard_move_keys)
+    skill_keys = "/".join(pygame_mod.key.name(key).upper() for key in key_config.keyboard_skill_keys)
+    smash_key = pygame_mod.key.name(key_config.keyboard_skill_keys[3]).upper()
+  else:
+    move_keys, skill_keys = "W/S/A/D", "1/2/3/4"
+    smash_key = "4"
 
   if use_jp:
     header = font_m.render("【 遊び方・ルールガイド 】", True, YELLOW)
@@ -22,7 +30,8 @@ def draw_howto_panel(
         ("  先に相手のHP（120）を0にしたら勝利！", WHITE),
         ("", WHITE),
         ("■ 操作方法", YELLOW),
-        ("  1P：WASD または左クリック長押しで移動 ／ 1〜4でスキル", WHITE),
+        (f"  1P：{move_keys} または左クリック長押しで移動", WHITE),
+        (f"  スキル：{skill_keys}", WHITE),
         ("      カーソルが離れるほど速く移動", WHITE),
         ("  2P：IJKL で移動 ／ 7, 8, 9, 0 でスキル発動", WHITE),
         ("", WHITE),
@@ -42,7 +51,7 @@ def draw_howto_panel(
         ("", WHITE),
         ("■ SP と スマッシュボール（4枠目）", YELLOW),
         ("  ボール接触で削れたスタミナ分だけSPが溜まる！", WHITE),
-        ("  SPが50（100%）溜まると [4] / [0] で発動可能！", YELLOW),
+        (f"  SPが50（100%）溜まると [{smash_key}] / [0] で発動可能！", YELLOW),
         ("  次にヒットするまで ボール速度2倍 ＆ スマッシュダメージ！", RED),
     ]
   else:
@@ -53,7 +62,8 @@ def draw_howto_panel(
         ("  Reduce the opponent's HP (120) to 0 to win!", WHITE),
         ("", WHITE),
         ("CONTROLS", YELLOW),
-        ("  1P: WASD or Hold Left Click to move / 1-4 Skills", WHITE),
+        (f"  1P: {move_keys} or Hold Left Click to move", WHITE),
+        (f"  Skills: {skill_keys}", WHITE),
         ("      Move faster the further the cursor is", WHITE),
         ("  2P: IJKL to move / 7, 8, 9, 0 Skills", WHITE),
         ("", WHITE),
@@ -72,7 +82,7 @@ def draw_howto_panel(
         ("", WHITE),
         ("SP & SMASH BALL (Slot 4)", YELLOW),
         ("  Gain SP equal to Stamina spent on ball hits!", WHITE),
-        ("  At 50 SP (100%), press [4] or [0] to activate!", YELLOW),
+        (f"  At 50 SP (100%), press [{smash_key}] or [0] to activate!", YELLOW),
         ("  2x Ball Speed & boosted smash damage until next hit!", RED),
     ]
 

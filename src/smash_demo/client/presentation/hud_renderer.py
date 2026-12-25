@@ -1460,11 +1460,12 @@ def draw_hud(pygame_mod, screen, geom, app_state, assets, controllers=None) -> N
             else "SPECTATING / [ESC] Leave room"
         )
     else:
-      hint_str = (
-          "[SPACE] ポーズ・遊び方 / [ESC] タイトル"
-          if assets.use_jp
-          else "[SPACE] Pause / [ESC] Title"
-      )
+      if online_client is None:
+        help_key = pygame_mod.key.name(app_state.key_config.keyboard_help_key).upper()
+        hint_str = (f"[{help_key}] 遊び方 / [TAB] Options" if assets.use_jp
+                    else f"[{help_key}] Help / [TAB] Options")
+      else:
+        hint_str = "[TAB] ポーズ" if assets.use_jp else "[TAB] Pause"
     hint = assets.font_s.render(hint_str, True, (165, 180, 170))
     hint_y = geom.height - hint.get_height() if online_client is not None else 66
     screen.blit(hint, (geom.center_x - hint.get_width() // 2, hint_y))

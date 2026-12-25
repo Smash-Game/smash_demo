@@ -10,6 +10,11 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
   """ローカル対戦のPlayer、Ball、勝敗状態を1フレーム進める。"""
   app_state.match_elapsed += dt
   keys = pygame_mod.key.get_pressed()
+  move_keys = getattr(getattr(app_state, "key_config", None), "keyboard_move_keys", None)
+  if move_keys is not None:
+    for player in (app_state.p1, app_state.p2, *app_state.extra_players):
+      if (getattr(player, "control_id", None) or getattr(player, "pid", None)) == 1:
+        player.key_map = dict(zip(("up", "down", "left", "right"), move_keys))
   if getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import tick_activity
     active = (any(keys[key] for key in app_state.p1.key_map.values())
@@ -23,8 +28,10 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
     if device == KEY_MOUSE_DEVICE and mouse_canvas_pos is not None:
       return mouse_move_input((player.x, player.y), mouse_canvas_pos)
     if device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
-      return (float(keys[pygame_mod.K_d] - keys[pygame_mod.K_a]),
-              float(keys[pygame_mod.K_s] - keys[pygame_mod.K_w]))
+      move = (move_keys if control == 1 and move_keys is not None else
+              (pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d))
+      return (float(keys[move[3]] - keys[move[2]]),
+              float(keys[move[1]] - keys[move[0]]))
     return sticks[control - 1]
   if app_state.doubles_mode:
     app_state.p1.update_shields(dt)

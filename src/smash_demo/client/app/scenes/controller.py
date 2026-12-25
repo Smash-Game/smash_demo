@@ -238,9 +238,11 @@ def handle_controller_inputs(
           app_state.menu_owner = device_id
         _toggle_online_pause(app_state)
       elif app_state.state == "playing":
-        app_state.show_help_in_game = False
-        app_state.menu_owner = device_id
-        app_state.pause_selection, app_state.state = 0, "paused"
+        if app_state.show_help_in_game:
+          app_state.show_help_in_game = False
+        else:
+          app_state.menu_owner = device_id
+          app_state.pause_selection, app_state.state = 0, "paused"
       elif app_state.state == "paused":
         if app_state.online_client is not None:
           _toggle_online_pause(app_state)

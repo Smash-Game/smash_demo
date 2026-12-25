@@ -9,12 +9,13 @@ from smash_demo.client.presentation.theme import CYAN, GRAY, PANEL_BG, RED, WHIT
 from smash_demo.client.presentation.ui.menu_common import _make_overlay, draw_howto_panel
 
 
-def _draw_help_overlay(pygame_mod, screen, geom, _app_state, assets, _controllers) -> None:
+def _draw_help_overlay(pygame_mod, screen, geom, app_state, assets, _controllers) -> None:
   screen.blit(_make_overlay(pygame_mod, geom, 195), (0, 0))
+  key_name = pygame_mod.key.name(app_state.key_config.keyboard_help_key).upper()
   pause_str = (
-      "PAUSE - [SPACE] キーで試合に戻る"
+      f"PAUSE - [{key_name}] または Options ボタンで戻る"
       if assets.use_jp
-      else "PAUSED - Press [SPACE] to Resume"
+      else f"PAUSED - Press [{key_name}] or Options to resume"
   )
   p_txt = assets.font_l.render(pause_str, True, YELLOW)
   screen.blit(p_txt, (geom.center_x - p_txt.get_width() // 2, 130))
@@ -25,6 +26,7 @@ def _draw_help_overlay(pygame_mod, screen, geom, _app_state, assets, _controller
       assets.use_jp,
       pygame_mod=pygame_mod,
       center_x=geom.center_x,
+      key_config=app_state.key_config,
   )
 
 

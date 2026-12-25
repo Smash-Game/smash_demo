@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from smash_demo.client.app.local_match import step_local_match
+from smash_demo.client.app.online_session import step_online_session
 from smash_demo.client.app.state import ClientAppState
 from smash_demo.client.app.scenes.keyboard import handle_keydown
 from smash_demo.client.app.scenes.controller import handle_controller_inputs
@@ -132,6 +133,44 @@ class DeviceAssignmentTests(unittest.TestCase):
         else:
           self.assertEqual(move[0], 0.0)
           self.assertGreater(move[1], 0.0)
+
+  def test_first_player_uses_configured_movement_keys(self):
+    controllers = ControllerManager()
+    controllers.begin_assignment()
+    controllers.assign(KEYBOARD_DEVICE)
+    keys = {10: False, 11: False, 12: False, 13: True}
+    pygame = SimpleNamespace(key=SimpleNamespace(get_pressed=lambda: keys))
+    p1 = SimpleNamespace(pid=1, x=100, y=100, update=Mock())
+    p2 = SimpleNamespace(pid=2, x=200, y=100, update=Mock())
+    state = ClientAppState(p1=p1, p2=p2, ball=SimpleNamespace(update=Mock()),
+                           key_config=SimpleNamespace(keyboard_move_keys=[10, 11, 12, 13]))
+    with patch("smash_demo.client.app.local_match.determine_winner", return_value=None):
+      step_local_match(state, pygame, 0.01, [(0, 0), (0, 0)], None, controllers)
+    self.assertEqual(p1.update.call_args.kwargs["move_override"], (1.0, 0.0))
+    self.assertEqual(p1.key_map["right"], 13)
+
+  def test_online_player_uses_configured_movement_keys(self):
+    import time
+    keys = {10: False, 11: False, 12: True, 13: False,
+            20: False, 21: False, 22: False, 23: False}
+    pygame = SimpleNamespace(K_w=119, K_s=115, K_a=97, K_d=100,
+                             key=SimpleNamespace(get_pressed=lambda: keys))
+    controllers = ControllerManager()
+    config = SimpleNamespace(keyboard_move_keys=[10, 11, 12, 13],
+                             keyboard_skill_keys=[20, 21, 22, 23])
+    for pid in (1, 2):
+      client = SimpleNamespace(poll=Mock(return_value=None), phase="playing",
+          last_received=time.monotonic(), role="player", pid=pid, send_input=Mock(),
+          update_interpolation_delay=Mock(), pending_inputs=[], snapshot_history=[],
+          interpolation_delay_ticks=0)
+      player = SimpleNamespace(dash_timer=1)
+      state = ClientAppState(state="playing", online_client=client, key_config=config,
+                             p1=player, p2=player,
+                             ball=SimpleNamespace(spin_elapsed=0, curve_rate=0))
+      with patch("smash_demo.client.app.online_session._handle_online_packet"), \
+           patch("smash_demo.client.app.online_session.interpolate_online_state"):
+        step_online_session(state, pygame, 0.01, [(0, 0), (0, 0)], {}, controllers, None, False)
+      client.send_input.assert_called_once_with((-1.0, 0.0), [], 0.01)
 
 
 if __name__ == "__main__":

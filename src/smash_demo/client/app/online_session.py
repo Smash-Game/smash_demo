@@ -290,7 +290,7 @@ def step_online_session(
       client = app_state.online_client
       if client.phase == "paused" and client.pause_key_config_active:
         if app_state.state == "paused":
-          app_state.key_config.enter()
+          app_state.key_config.enter(shared_online=True)
           app_state.key_config_return = "paused"
           app_state.state = "keybinds"
           display = app_state.key_config.online_display_bindings(
@@ -332,9 +332,11 @@ def step_online_session(
           from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
           device = controllers.assignments[0]
           keyboard_enabled = controllers.auto_assign or device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
+          move_keys = getattr(app_state.key_config, "keyboard_move_keys",
+                              (pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d))
           move = (
-              (float(keys[pygame_mod.K_d] - keys[pygame_mod.K_a]) if keyboard_enabled else 0.0) + sticks[0][0],
-              (float(keys[pygame_mod.K_s] - keys[pygame_mod.K_w]) if keyboard_enabled else 0.0) + sticks[0][1],
+              (float(keys[move_keys[3]] - keys[move_keys[2]]) if keyboard_enabled else 0.0) + sticks[0][0],
+              (float(keys[move_keys[1]] - keys[move_keys[0]]) if keyboard_enabled else 0.0) + sticks[0][1],
           )
           local_player = app_state.p1 if client.pid == 1 else app_state.p2
           if mouse_canvas_pos is not None and (controllers.auto_assign or device == KEY_MOUSE_DEVICE):

@@ -16,21 +16,29 @@ class KeyConfig:
                              "D-pad Right")
   ACTION_NAMES_JP = ("基礎スキル1", "基礎スキル2", "特殊スキル", "スマッシュ")
   ACTION_NAMES_EN = ("Basic skill 1", "Basic skill 2", "Special skill", "Smash")
+  KEYBOARD_NAMES_JP = ACTION_NAMES_JP + ("上移動", "下移動", "左移動", "右移動", "遊び方ガイド")
+  KEYBOARD_NAMES_EN = ACTION_NAMES_EN + ("Move up", "Move down", "Move left", "Move right", "Help guide")
 
   DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[4] / ".local" / "key_bindings.json"
 
   def __init__(self, pygame, settings_path=None):
     self.pygame = pygame
     self.keyboard_skill_keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4]
+    self.keyboard_move_keys = [getattr(pygame, name, default) for name, default in
+                               (("K_w", 119), ("K_s", 115), ("K_a", 97), ("K_d", 100))]
+    self.keyboard_help_key = getattr(pygame, "K_g", 103)
     self.controller_skill_bindings = {}
     self.settings_path = Path(settings_path) if settings_path is not None else None
     self._saved_keyboard = self.keyboard_skill_keys.copy()
+    self._saved_move = self.keyboard_move_keys.copy()
+    self._saved_help = self.keyboard_help_key
     self._saved_controller = list(self.DEFAULT_CONTROLLER_BINDINGS)
     self._load_settings()
     self.keyboard_selection = 0
     self.keyboard_waiting = False
     self.controller_selections = [0, 0]
     self.controller_waiting = [False, False]
+    self.keyboard_shared = False
 
   @staticmethod
   def _valid_bindings(value, upper_bound):
@@ -47,11 +55,36 @@ class KeyConfig:
         raise ValueError("settings must be an object")
       keyboard = data.get("keyboard")
       controller = data.get("controller")
-      if self._valid_bindings(keyboard, 2 ** 31):
+      if (self._valid_bindings(keyboard, 2 ** 31) and not any(
+          key in (getattr(self.pygame, "K_TAB", 9), self.pygame.K_ESCAPE) for key in keyboard)):
+        bindings = self.keyboard_skill_keys + self.keyboard_move_keys + [self.keyboard_help_key]
+        for index, key in enumerate(keyboard):
+          if key in bindings:
+            other = bindings.index(key)
+            bindings[other], bindings[index] = bindings[index], bindings[other]
+          else:
+            bindings[index] = key
         self._saved_keyboard = keyboard.copy()
         self.keyboard_skill_keys = keyboard.copy()
+        self.keyboard_move_keys = bindings[4:8]
+        self.keyboard_help_key = bindings[8]
+        self._saved_move = self.keyboard_move_keys.copy()
+        self._saved_help = self.keyboard_help_key
       elif keyboard is not None:
         logger.warning("Invalid saved keyboard bindings; using defaults")
+      move = data.get("keyboard_move", self.keyboard_move_keys)
+      help_key = data.get("keyboard_help", self.keyboard_help_key)
+      if (self._valid_bindings(move, 2 ** 31) and type(help_key) is int
+          and 0 <= help_key < 2 ** 31
+          and len(set(self.keyboard_skill_keys + move + [help_key])) == 9
+          and not any(key in (getattr(self.pygame, "K_TAB", 9), self.pygame.K_ESCAPE)
+                      for key in self.keyboard_skill_keys + move + [help_key])):
+        self.keyboard_move_keys = move.copy()
+        self.keyboard_help_key = help_key
+        self._saved_move = move.copy()
+        self._saved_help = help_key
+      elif "keyboard_move" in data or "keyboard_help" in data:
+        logger.warning("Invalid saved movement or help bindings; using defaults")
       if self._valid_bindings(controller, len(self.CONTROLLER_BUTTON_NAMES)):
         self._saved_controller = controller.copy()
       elif controller is not None:
@@ -69,6 +102,8 @@ class KeyConfig:
       temporary = self.settings_path.with_suffix(".tmp")
       temporary.write_text(json.dumps({
           "keyboard": self._saved_keyboard,
+          "keyboard_move": self._saved_move,
+          "keyboard_help": self._saved_help,
           "controller": self._saved_controller,
       }, indent=2), encoding="utf-8")
       temporary.replace(self.settings_path)
@@ -79,10 +114,13 @@ class KeyConfig:
     """Restore the saved 1P profile when an input device is assigned."""
     if device_id in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
       self.keyboard_skill_keys = self._saved_keyboard.copy()
+      self.keyboard_move_keys = self._saved_move.copy()
+      self.keyboard_help_key = self._saved_help
     if device_id is not None and device_id not in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE):
       self.controller_skill_bindings[device_id] = self._saved_controller.copy()
 
-  def enter(self):
+  def enter(self, shared_online=False):
+    self.keyboard_shared = shared_online
     self.keyboard_selection = 0
     self.keyboard_waiting = False
     self.controller_selections = [0, 0]
@@ -93,24 +131,31 @@ class KeyConfig:
     if self.keyboard_waiting:
       if key == pygame.K_ESCAPE:
         self.keyboard_waiting = False
-      else:
-        old_key = self.keyboard_skill_keys[self.keyboard_selection]
-        if key in self.keyboard_skill_keys:
-          other = self.keyboard_skill_keys.index(key)
-          self.keyboard_skill_keys[other] = old_key
-        self.keyboard_skill_keys[self.keyboard_selection] = key
+      elif key != getattr(pygame, "K_TAB", 9):
+        bindings = self.keyboard_skill_keys + self.keyboard_move_keys + [self.keyboard_help_key]
+        old_key = bindings[self.keyboard_selection]
+        if key in bindings:
+          bindings[bindings.index(key)] = old_key
+        bindings[self.keyboard_selection] = key
+        self.keyboard_skill_keys = bindings[:4]
+        self.keyboard_move_keys = bindings[4:8]
+        self.keyboard_help_key = bindings[8]
         self.keyboard_waiting = False
         if player_index == 0:
           self._saved_keyboard = self.keyboard_skill_keys.copy()
+          self._saved_move = self.keyboard_move_keys.copy()
+          self._saved_help = self.keyboard_help_key
           self._save_settings()
     elif key in (pygame.K_UP, pygame.K_w):
       self.keyboard_selection = max(0, self.keyboard_selection - 1)
-      self.controller_selections[player_index] = self.keyboard_selection
+      if self.keyboard_selection <= 4:
+        self.controller_selections[player_index] = self.keyboard_selection
     elif key in (pygame.K_DOWN, pygame.K_s):
-      self.keyboard_selection = min(4, self.keyboard_selection + 1)
-      self.controller_selections[player_index] = self.keyboard_selection
+      self.keyboard_selection = min(4 if self.keyboard_shared else 9, self.keyboard_selection + 1)
+      if self.keyboard_selection <= 4:
+        self.controller_selections[player_index] = self.keyboard_selection
     elif key in (pygame.K_RETURN, pygame.K_SPACE):
-      if self.keyboard_selection == 4:
+      if self.keyboard_selection == (4 if self.keyboard_shared else 9):
         return "back"
       self.keyboard_waiting = True
     elif key == pygame.K_ESCAPE:
@@ -293,19 +338,24 @@ class KeyConfig:
                   height // 2 - 250)))
       bindings = self.controller_skill_bindings.get(
           device_id, self.DEFAULT_CONTROLLER_BINDINGS)
-      for action_index in range(5):
-        is_done = action_index == 4
-        label = ("決定" if use_jp else "Done") if is_done else action_names[action_index]
+      keyboard_names = self.KEYBOARD_NAMES_JP if use_jp else self.KEYBOARD_NAMES_EN
+      count = 10 if keyboard_column else 5
+      row_height = 49 if keyboard_column else 94
+      bindings_for_keyboard = self.keyboard_skill_keys + self.keyboard_move_keys + [self.keyboard_help_key]
+      for action_index in range(count):
+        is_done = action_index == count - 1
+        names = keyboard_names if keyboard_column else action_names
+        label = ("決定" if use_jp else "Done") if is_done else names[action_index]
         button_width = column_width // 4 if is_done else column_width
         button_x = column_x[controller_index] + (column_width - button_width) // 2
-        rect = pygame.Rect(button_x, card_top + action_index * 94,
-                           button_width, 82)
-        selected = action_index == self.controller_selections[controller_index]
+        rect = pygame.Rect(button_x, card_top + action_index * row_height,
+                           button_width, row_height - 6)
+        selected = action_index == (self.keyboard_selection if keyboard_column else self.controller_selections[controller_index])
         pygame.draw.rect(screen, (65, 88, 112) if selected else panel_bg,
                          rect, border_radius=8)
         pygame.draw.rect(screen, cyan if selected else gray, rect, 2,
                          border_radius=8)
-        button_name = "" if is_done or not controller_column else self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
+        button_name = "" if is_done or keyboard_column or not controller_column else self.CONTROLLER_BUTTON_NAMES[bindings[action_index]]
         waiting = self.controller_waiting[controller_index] or (
             keyboard_column and self.keyboard_waiting
             and action_index == self.keyboard_selection)
@@ -316,17 +366,17 @@ class KeyConfig:
           screen.blit(action_text, action_text.get_rect(center=rect.center))
         else:
           screen.blit(action_text, action_text.get_rect(
-              midleft=(rect.x + 16, rect.y + 26)))
+              midleft=(rect.x + 16, rect.y + (13 if keyboard_column else 26))))
         if is_done or not keyboard_column:
           continue
-        key_name = pygame.key.name(self.keyboard_skill_keys[action_index]).upper()
+        key_name = pygame.key.name(bindings_for_keyboard[action_index]).upper()
         key_label = "キーボード" if use_jp else "Keyboard"
         keyboard_text = font_s.render(f"{key_label}: {key_name}", True, yellow)
         screen.blit(keyboard_text, keyboard_text.get_rect(
-            midleft=(rect.x + 16, rect.y + 60)))
+            midleft=(rect.x + 16, rect.y + 33)))
 
-    hint = ("各コントローラーの上下入力で個別選択 / 決定: 割り当て / RT+LT: 戻る"
+    hint = ("上下: 選択 / Enter: 割り当て / Esc: 取消 / Tabは変更不可"
             if use_jp else
-            "Each controller moves its own cursor / Confirm: Bind / RT+LT: Back")
+            "Up/Down: Select / Enter: Bind / Esc: Cancel / Tab is reserved")
     hint_text = font_s.render(hint, True, white)
     screen.blit(hint_text, hint_text.get_rect(center=(center_x, height - 38)))

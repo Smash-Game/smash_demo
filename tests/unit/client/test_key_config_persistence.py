@@ -61,6 +61,32 @@ class KeyConfigPersistenceTests(unittest.TestCase):
       config = KeyConfig(self.pygame, self.path)
     self.assertEqual(config.keyboard_skill_keys, [1, 2, 3, 4])
 
+  def test_movement_help_swap_persists_and_reserved_tab_is_rejected(self):
+    config = KeyConfig(self.pygame, self.path)
+    config.keyboard_selection = 4
+    config.keyboard_waiting = True
+    config.handle_keydown(1)
+    self.assertEqual(config.keyboard_move_keys[0], 1)
+    self.assertEqual(config.keyboard_skill_keys[0], 119)
+    config.keyboard_selection = 8
+    config.keyboard_waiting = True
+    config.handle_keydown(32)
+    config.keyboard_selection = 5
+    config.keyboard_waiting = True
+    config.handle_keydown(9)
+    self.assertTrue(config.keyboard_waiting)
+    restored = KeyConfig(self.pygame, self.path)
+    self.assertEqual(restored.keyboard_move_keys[0], 1)
+    self.assertEqual(restored.keyboard_skill_keys[0], 119)
+    self.assertEqual(restored.keyboard_help_key, 32)
+
+  def test_old_skill_binding_to_g_moves_default_help_key(self):
+    self.path.parent.mkdir(parents=True)
+    self.path.write_text(json.dumps({"keyboard": [103, 2, 3, 4]}), encoding="utf-8")
+    config = KeyConfig(self.pygame, self.path)
+    self.assertEqual(config.keyboard_skill_keys[0], 103)
+    self.assertEqual(config.keyboard_help_key, 1)
+
 
 if __name__ == "__main__":
   unittest.main()

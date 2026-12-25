@@ -454,6 +454,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
         controllers.begin_assignment()
       elif app_state.options_selection == 1:
         app_state.key_config.enter()
+        app_state.key_config_return = "options"
         app_state.state = "keybinds"
       elif app_state.options_selection == 2:
         back_one_step(app_state, assets, pygame_mod)
@@ -483,7 +484,8 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       elif key in (pygame_mod.K_RETURN, pygame_mod.K_SPACE, pygame_mod.K_KP_ENTER):
         from smash_demo.client.app.tutorial import tutorial_confirm
         tutorial_confirm(app_state, assets, pygame_mod)
-    elif key == pygame_mod.K_SPACE and keyboard_is_1p and app_state.online_client is None and not getattr(app_state, "tutorial", None):
+    elif (key == getattr(app_state.key_config, "keyboard_help_key", getattr(pygame_mod, "K_g", 103))
+          and keyboard_is_1p and app_state.online_client is None and not tutorial):
       app_state.show_help_in_game = not app_state.show_help_in_game
     elif (key != pygame_mod.K_ESCAPE and not app_state.show_help_in_game
           and app_state.online_client is None and (tutorial or app_state.match_elapsed > 0)):
