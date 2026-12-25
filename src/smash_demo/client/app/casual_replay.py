@@ -12,13 +12,14 @@ logger = logging.getLogger(__name__)
 
 
 def start(app):
+  app.casual_replay_result_id = None
   if (not app.fixed_mode or app.doubles_mode or app.online_mode or
       app.mastery_store is None or getattr(app, 'tutorial', None) is not None):
     return
   match_id = str(uuid.uuid4())
   header = {'version': 1, 'match_id': match_id,
             'team': list(app.p1.fixed_team), 'opponent': list(app.p2.fixed_team),
-            'cpu_level': max(1, min(5, app.cpu_level)), 'tick_rate': 60,
+            'cpu_level': max(1, min(5, app.levels[1] if app.custom_match and app.p2.is_cpu else app.cpu_level)), 'tick_rate': 60,
             'game_version': game_version(), 'rule_version': RULE_VERSION,
             'mode': 'local_fixed', 'opponent_cpu': bool(app.p2.is_cpu)}
   try:
@@ -56,6 +57,7 @@ def finish(app, winner=None):
       app.mastery_store._backup()
       if winner is not None:
         app.thumbnail_pending = header['match_id']
+        app.casual_replay_result_id = header['match_id']
   except (sqlite3.Error, OSError, ValueError, OverflowError) as exc:
     logger.exception('Replay history could not be saved')
     app.rating_error = f'リプレイ履歴を保存できません: {exc}'

@@ -14,6 +14,59 @@ from smash_demo.client.input import KeyConfig
 
 
 class ReplayTests(unittest.TestCase):
+  def test_local_custom_result_menu_offers_replay_and_clip_actions(self):
+    from smash_demo.client.app.casual_replay import finish
+    from smash_demo.client.app.scenes.actions import activate_gameover_choice, start_after_setup
+    from smash_demo.client.app.scenes.keyboard import handle_keydown
+    from smash_demo.client.presentation.ui.system_overlays import _draw_gameover
+
+    class FontCapture:
+      def __init__(self, font):
+        self.font, self.labels = font, []
+
+      def render(self, value, *args):
+        self.labels.append(value)
+        return self.font.render(value, *args)
+
+    with tempfile.TemporaryDirectory() as folder:
+      store = MasteryStore(Path(folder) / 'profile.sqlite3')
+      store.create_profile('Player')
+      pygame.font.init()
+      font = FontCapture(pygame.font.Font(None, 24))
+      assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None,
+                               font_l=font, font_m=font, font_s=font, use_jp=False)
+      app = ClientAppState(fixed_mode=True, mastery_store=store, menu_stage='local')
+      app.local_levels['fixed'] = [0, 4]
+      app.replay_root = Path(folder) / 'replays'
+      start_after_setup(app, pygame, assets)
+      recorder = app.replay_recorder
+      for tick in range(3):
+        app.match_elapsed = tick / 60
+        recorder.capture(app)
+      finish(app, 1)
+      recorder.thread.join(5)
+      app.state, app.winner = 'gameover', '1P WIN!'
+      self.assertEqual(load_replay(app.replay_root / (recorder.match_id + '.smr'))[0]['cpu_level'], 4)
+      screen = pygame.Surface((app.geometry.width, app.geometry.height))
+      _draw_gameover(pygame, screen, app.geometry, app, assets, None)
+      self.assertTrue({'Rematch', 'Change team', 'My page', 'Play replay', 'Toggle favorite', 'Create clip'} <= set(font.labels))
+      for _ in range(5):
+        handle_keydown(app, SimpleNamespace(key=pygame.K_DOWN), pygame, assets, SimpleNamespace(auto_assign=True, assignments=[None, None]), False)
+      self.assertEqual(app.gameover_selection, 5)
+      app.gameover_selection = 4
+      activate_gameover_choice(app, assets, pygame)
+      self.assertEqual(store.replay_metadata(recorder.match_id)['favorite'], 1)
+      app.gameover_selection = 5
+      activate_gameover_choice(app, assets, pygame)
+      self.assertEqual(app.state, 'replay')
+      self.assertEqual(app.replay_playback['match_id'], recorder.match_id)
+      control(app, 'clip')
+      seek(app, 1)
+      control(app, 'clip')
+      control(app, 'clip')
+      self.assertEqual(store.clips()[0]['match_id'], recorder.match_id)
+      store.close()
+
   def test_local_fixed_interruption_is_registered_and_playable(self):
     from smash_demo.client.app.scenes.actions import back_to_title, start_after_setup
     from smash_demo.client.app.mypage import snapshot

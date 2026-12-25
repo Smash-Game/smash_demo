@@ -136,6 +136,7 @@ def back_to_title(app_state) -> None:
   app_state.state = "title"
   app_state.menu_stage, app_state.menu_cursor = "mode", 0
   app_state.rating_mode = False
+  app_state.casual_replay_result_id = None
 
 def proceed_to_setup(app_state, assets, pygame_mod) -> None:
   if app_state.doubles_mode:
@@ -506,11 +507,14 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, app_state.rating_won is True):
       return
-  if getattr(app_state, 'rating_mode', False) and app_state.rating_result:
+  casual_id = None if getattr(app_state, 'rating_mode', False) else getattr(app_state, 'casual_replay_result_id', None)
+  rating_result = app_state.rating_result if getattr(app_state, 'rating_mode', False) else None
+  match_id = rating_result['match_id'] if rating_result else casual_id
+  if match_id:
     if sel == 0:
       start_after_setup(app_state, pygame_mod, assets)
     elif sel == 1:
-      app_state.pending_teams = [team.copy() for team in app_state.rating_teams]
+      app_state.pending_teams = [team.copy() for team in (app_state.rating_teams if rating_result else app_state.custom_teams)]
       open_panels(app_state, 0)
     elif sel == 2:
       from smash_demo.client.app.mypage import snapshot
@@ -521,15 +525,21 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
       app_state.mypage_detail = None
       app_state.state = 'mypage'
     elif sel in (3, 5):
+      recorder = app_state.replay_recorder
+      if casual_id and recorder and recorder.thread.is_alive():
+        app_state.rating_error = 'リプレイ保存中です。少し待ってから選択してください'
+        return
+      if casual_id and recorder and recorder.failed:
+        app_state.rating_error = f'リプレイを保存できません: {recorder.failed}'
+        return
       from smash_demo.client.app.replay import start_playback
       try:
-        start_playback(app_state, app_state.rating_result['match_id'], pygame_mod, assets)
+        start_playback(app_state, match_id, pygame_mod, assets)
         app_state.rating_error = 'C: 開始位置と終了位置を指定' if sel == 5 else ''
       except (OSError, ValueError, KeyError, TypeError) as exc:
         app_state.rating_error = f'リプレイを再生できません: {exc}'
     elif sel == 4:
       try:
-        match_id = app_state.rating_result['match_id']
         metadata = app_state.mastery_store.replay_metadata(match_id)
         app_state.mastery_store.update_replay_metadata(match_id, favorite=not metadata['favorite'])
         app_state.rating_error = 'お気に入りを更新しました'

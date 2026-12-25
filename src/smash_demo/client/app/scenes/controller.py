@@ -334,7 +334,7 @@ def handle_controller_inputs(
         else:
           if direction:
             app_state.gameover_selection = move_menu_cursor(
-                app_state.gameover_selection, 6 if getattr(app_state, 'rating_mode', False) else 4, direction, repeated
+                app_state.gameover_selection, 6 if getattr(app_state, 'rating_mode', False) or getattr(app_state, 'casual_replay_result_id', None) else 4, direction, repeated
             )
           if data["confirm_edge"]:
             activate_gameover_choice(app_state, assets, pygame_mod)

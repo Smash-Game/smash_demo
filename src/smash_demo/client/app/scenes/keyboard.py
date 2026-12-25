@@ -568,9 +568,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key in (pygame_mod.K_UP, pygame_mod.K_w):
       app_state.gameover_selection = max(0, app_state.gameover_selection - 1)
     elif key in (pygame_mod.K_DOWN, pygame_mod.K_s):
-      app_state.gameover_selection = min(5 if getattr(app_state, 'rating_mode', False) else 3, app_state.gameover_selection + 1)
+      app_state.gameover_selection = min(5 if getattr(app_state, 'rating_mode', False) or getattr(app_state, 'casual_replay_result_id', None) else 3, app_state.gameover_selection + 1)
     elif key == pygame_mod.K_ESCAPE:
-      if getattr(app_state, 'rating_mode', False):
+      if getattr(app_state, 'rating_mode', False) or getattr(app_state, 'casual_replay_result_id', None):
         back_to_title(app_state)
         return
       if not app_state.lobby_leave_confirm:
