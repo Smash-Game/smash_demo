@@ -50,39 +50,27 @@ def clamp_goal(p, b, tx, ty):
 
 
 def chase_goal(p,b,profile):
-  """Commit to a run through the intended contact, not a perfect stop."""
+  """Follow the current nearby ball, not an old fixed contact point."""
   d = 1 if p.side == 1 else -1
   gap = (b.x-p.x)*d
   reach = p.radius+b.radius
   if gap < -reach*.5 or p.is_broken:
-    p.beginner_swing_goal = None
     return None
-  if p.beginner_swing_goal is not None and p.frame <= p.beginner_swing_until:
-    return p.beginner_swing_goal
-  p.beginner_swing_goal = None
-  # A nearby ball is a visible cue even before a new velocity sample.
-  # Lv1-2 also chase their own return briefly if it is still reachable.
   if hypot(b.x-p.x,b.y-p.y) > reach+profile.chase_range*p.scale:
     return None
   front = b.geometry.left_move_limit if d == 1 else b.geometry.right_move_limit
   if (b.x-front)*d > reach:
     return None
-  outgoing = b.vx*d > 0
-  if outgoing and p.cpu_level == 3:
+  if b.vx*d > 0 and p.cpu_level == 3:
     return None
   update_flight_error(p,b,profile)
-  lead = (0.,.07,.12)[p.cpu_level-1]
+  # Slightly imperfect aim, but always tied to the visible ball. The
+  # run-through mistake comes from delayed braking/turning, not the aim
+  # being fixed dozens of pixels ahead of an obsolete ball position.
+  lead = (0.,.035,.06)[p.cpu_level-1]
   ty = b.y+b.vy*lead+p.beginner_y_error
-  # Overshoot vertically in the direction of the current approach.
-  # Once committed, hold the aim for several ticks instead of re-rolling
-  # direction and generating the old zigzag movement.
-  vertical = ty-p.y
-  if abs(vertical) > 8*p.scale:
-    ty += (1 if vertical>0 else -1)*profile.overrun*.55*p.scale
-  tx = b.x + d*profile.overrun*p.scale
-  p.beginner_swing_goal = clamp_goal(p,b,tx,ty)
-  p.beginner_swing_until = p.frame+profile.follow_ticks
-  return p.beginner_swing_goal
+  tx = b.x+d*profile.overrun*.20*p.scale
+  return clamp_goal(p,b,tx,ty)
 
 
 def basic_plan(p, e, b, profile):
@@ -140,6 +128,8 @@ def basic_plan(p, e, b, profile):
       offset = (4 if p.cpu_level == 2 else 9)*p.scale
       ty += offset if e.y >= g.center_y else -offset
     ty += p.beginner_y_error
+    if (tx-b.x)*d > -(p.radius+b.radius):
+      tx = b.x-d*(p.radius+b.radius)
   # Clamp commands so a persistent misread cannot push indefinitely
   # into a wall.
   tx,ty = clamp_goal(p,b,tx,ty)

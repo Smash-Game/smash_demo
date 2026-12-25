@@ -1,7 +1,7 @@
 """V11 CPU for local fixed-team singles. Each match owns its history."""
 
 import random
-from math import hypot
+from math import exp, hypot
 from collections import defaultdict
 
 from ..player_sim import Player
@@ -83,7 +83,10 @@ class ExPlayer(Player):
     self.beginner_smash_until = -1
     self.beginner_outgoing_goal = self.beginner_incoming_x = None
     self.beginner_swing_goal = None
-    self.beginner_swing_until = -1
+    self.beginner_chase_active = False
+    self.beginner_motion = None
+    self.beginner_track_goal = None
+    self.beginner_track_until = -1
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -123,6 +126,14 @@ class ExPlayer(Player):
              and hypot(self.observation.x-self.x,self.observation.y-self.y)
                  < self.radius+self.observation.radius+36*self.scale))):
       return self.burst_target[0]-self.x, self.burst_target[1]-self.y
+    if self.difficulty and self.beginner_chase_active:
+      goal = chase_goal(self,self.observation,self.difficulty)
+      if goal is None:
+        self.beginner_track_goal = None
+      elif self.beginner_track_goal is None or self.frame >= self.beginner_track_until:
+        self.beginner_track_goal = goal
+        self.beginner_track_until = self.frame+self.difficulty.decision
+      self.target = self.beginner_track_goal or (self.x,self.y)
     dx,dy = self.target[0]-self.x,self.target[1]-self.y
     if not self.recovery_route and hypot(dx,dy) < 3*self.scale:
       return 0.0,0.0
@@ -279,6 +290,7 @@ class ExPlayer(Player):
       else:
         was_chasing = self.beginner_swing_goal is not None
         chase = chase_goal(self,b,profile)
+        self.beginner_swing_goal = chase
         if chase is not None:
           dx,dy = chase[0]-self.x,chase[1]-self.y
         elif was_chasing and sign*b.vx > 0:
@@ -291,7 +303,8 @@ class ExPlayer(Player):
       target = self._steady_goal(b, dx, dy, recovery is not None or chase is not None)
       turn = self.perception.movement_delay(f, target[1]-self.y)
       motor = profile.chase_motor if chase is not None else self.motor
-      self.queue.setdefault(f+motor+turn, []).append((f,target,[],None,None,None))
+      self.queue.setdefault(f+motor+turn, []).append(
+        (f,target,[],None,"beginner_chase" if chase is not None else None,None))
 
     # Lv1-2 spend freely. Lv3 recognizes a plainly blocked shot, but
     # does not run the full EX tactical search.
@@ -316,6 +329,26 @@ class ExPlayer(Player):
           (f,None,[i],self.aim,self.action,bomb))
       self.requests = None
     self._execute_queue(ball, b, e, f, sign)
+
+  def steer_beginner_input(self, dx, dy, dt):
+    """Steer toward the visible ball, with sluggish braking/reversal."""
+    if not self.difficulty or (not self.beginner_chase_active and self.beginner_motion is None):
+      return dx,dy
+    length = max(1,hypot(dx,dy))
+    dx,dy = dx/length,dy/length
+    vx,vy = self.beginner_motion or (0.,0.)
+    speed,desired = hypot(vx,vy),hypot(dx,dy)
+    # Starting movement is responsive. A running beginner has trouble
+    # releasing a key or reversing in time; don't teleport the aim.
+    braking = desired < speed-.08 or vx*dx+vy*dy < .65*speed*desired
+    tau = self.difficulty.follow_ticks/60*(.70 if braking else .45)
+    alpha = 1-exp(-dt/tau)
+    vx,vy = vx+alpha*(dx-vx),vy+alpha*(dy-vy)
+    if not self.beginner_chase_active and hypot(dx-vx,dy-vy)<.035:
+      self.beginner_motion = None
+      return dx,dy
+    self.beginner_motion = vx,vy
+    return vx,vy
 
   def limit_contact_input(self, dx, dy):
     """Allow natural spin, but avoid fast lateral rubbing at beginner levels."""
@@ -348,6 +381,11 @@ class ExPlayer(Player):
       if target is not None:
         if when > self.last_input:
           self.target, self.last_input = (target, when)
+          if self.difficulty:
+            active = action == "beginner_chase"
+            if active != self.beginner_chase_active:
+              self.beginner_track_goal = None
+            self.beginner_chase_active = active
         continue
       if when <= self.last_skill:
         continue

@@ -124,7 +124,7 @@ class ExTests(unittest.TestCase):
       self.assertGreater(errors[0][axis],errors[1][axis])
       self.assertGreater(errors[1][axis],errors[2][axis])
 
-  def test_beginner_near_ball_runs_through_the_contact(self):
+  def test_beginner_near_ball_tracks_latest_position(self):
     for level in (1,2,3):
       with self.subTest(level=level):
         self.state.cpu_level=level
@@ -135,18 +135,41 @@ class ExTests(unittest.TestCase):
         cpu.rng.seed(9)
         view=cpu.perception.observe(ball,cpu.enemy)
         self.assertEqual(view.vx,0)
-        # Even before velocity is measured, use the nearby ball as a cue.
         goal=chase_goal(cpu,view,cpu.difficulty)
-        self.assertAlmostEqual(goal[0],ball.x-cpu.difficulty.overrun*cpu.scale)
-        cpu.frame+=cpu.difficulty.follow_ticks-1
-        view.x-=12
-        view.y+=10
-        self.assertEqual(chase_goal(cpu,view,cpu.difficulty),goal)
+        self.assertAlmostEqual(goal[0],ball.x-cpu.difficulty.overrun*.20*cpu.scale)
         cpu.observation=view
-        cpu._think(1/60,ball)
-        # The commitment is a position beyond the ball, not random
-        # per-frame input that could reverse around a stationary target.
-        self.assertEqual(cpu.beginner_swing_goal,goal)
+        cpu.beginner_chase_active=True
+        cpu._cpu_get_move(ball)
+        # A changed ball position changes the next steering target, even
+        # within the old follow-through duration. No fixed point to chase.
+        cpu.frame+=cpu.difficulty.decision
+        view.x+=12
+        view.y+=10
+        cpu._cpu_get_move(ball)
+        self.assertAlmostEqual(cpu.target[0],goal[0]+12)
+        self.assertAlmostEqual(cpu.target[1],goal[1]+10)
+        # If the ball passes behind, stop commanding the old chase.
+        view.x=cpu.x+100
+        self.assertEqual(cpu._cpu_get_move(ball),(0.,0.))
+        self.assertEqual(cpu.target,(cpu.x,cpu.y))
+
+  def test_beginner_steering_brakes_and_reverses_gradually(self):
+    for level in (1,2,3):
+      self.state.cpu_level=level
+      cpu=self.spawn()
+      cpu.beginner_chase_active=True
+      cpu.beginner_motion=(-1.,0.)
+      first,_=cpu.steer_beginner_input(1.,0.,1/60)
+      self.assertLess(first,0.)
+      for _ in range(2*cpu.difficulty.follow_ticks):
+        final,_=cpu.steer_beginner_input(1.,0.,1/60)
+      self.assertGreater(final,0.5)
+      cpu.beginner_motion=(-1.,0.)
+      first,_=cpu.steer_beginner_input(0.,0.,1/60)
+      self.assertLess(first,0.)
+      for _ in range(4*cpu.difficulty.follow_ticks):
+        final,_=cpu.steer_beginner_input(0.,0.,1/60)
+      self.assertLess(abs(final),.03)
 
   def test_beginner_moves_toward_stationary_near_ball_before_normal_delay(self):
     for level in (1,2,3):

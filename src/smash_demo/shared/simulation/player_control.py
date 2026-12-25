@@ -12,7 +12,8 @@ def resolve_move_input(player, dt, keys, ball, stick, move_override):
       stride = player.current_speed * dt
       if stride <= 0:
         return 0.0, 0.0
-      return player.limit_contact_input(dx / stride, dy / stride)
+      dx, dy = player.steer_beginner_input(dx / stride, dy / stride, dt)
+      return player.limit_contact_input(dx, dy)
     player.cpu_move_timer -= dt
     if player.cpu_move_timer <= 0:
       player.cpu_move_timer = (0.30, 0.20, 0.10, 0.0)[player.cpu_level - 1]
