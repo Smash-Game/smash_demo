@@ -14,7 +14,7 @@ from smash_demo.client.app.state import ClientAppState, menu_choices
 from smash_demo.shared.simulation import Ball
 from smash_demo.shared.simulation.player_sim import Player
 from smash_demo.shared.simulation.cpu_ex.player import ExPlayer
-from smash_demo.shared.simulation.cpu_ex.difficulty import basic_plan
+from smash_demo.shared.simulation.cpu_ex.difficulty import basic_plan, chase_goal
 
 
 class ExTests(unittest.TestCase):
@@ -123,6 +123,45 @@ class ExTests(unittest.TestCase):
     for axis in (0,1):
       self.assertGreater(errors[0][axis],errors[1][axis])
       self.assertGreater(errors[1][axis],errors[2][axis])
+
+  def test_beginner_near_ball_runs_through_the_contact(self):
+    for level in (1,2,3):
+      with self.subTest(level=level):
+        self.state.cpu_level=level
+        cpu=self.spawn()
+        cpu.x,cpu.y=870,350
+        ball=self.state.ball
+        ball.x,ball.y=810,350
+        cpu.rng.seed(9)
+        view=cpu.perception.observe(ball,cpu.enemy)
+        self.assertEqual(view.vx,0)
+        # Even before velocity is measured, use the nearby ball as a cue.
+        goal=chase_goal(cpu,view,cpu.difficulty)
+        self.assertAlmostEqual(goal[0],ball.x-cpu.difficulty.overrun*cpu.scale)
+        cpu.frame+=cpu.difficulty.follow_ticks-1
+        view.x-=12
+        view.y+=10
+        self.assertEqual(chase_goal(cpu,view,cpu.difficulty),goal)
+        cpu.observation=view
+        cpu._think(1/60,ball)
+        # The commitment is a position beyond the ball, not random
+        # per-frame input that could reverse around a stationary target.
+        self.assertEqual(cpu.beginner_swing_goal,goal)
+
+  def test_beginner_moves_toward_stationary_near_ball_before_normal_delay(self):
+    for level in (1,2,3):
+      self.state.cpu_level=level
+      cpu=self.spawn()
+      cpu.x,cpu.y=870,350
+      cpu.target=(cpu.x,cpu.y)
+      cpu.rng.seed(9)
+      ball=self.state.ball
+      ball.x,ball.y=810,350
+      initial=cpu.x
+      for _ in range(cpu.difficulty.chase_motor+1):
+        cpu.update(1/60,None,ball)
+      self.assertLess(cpu.x,initial)
+      self.assertLess(cpu.target[0],ball.x)
 
   def test_beginner_return_accuracy_increases_by_level(self):
     returns = []

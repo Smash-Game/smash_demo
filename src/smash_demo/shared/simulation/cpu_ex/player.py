@@ -8,7 +8,7 @@ from ..player_sim import Player
 from smash_demo.shared.rules.player import MAX_SP, STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
-from .difficulty import PROFILES as DIFFICULTIES, basic_plan, wants_smash
+from .difficulty import PROFILES as DIFFICULTIES, basic_plan, chase_goal, wants_smash
 from .corrosion import escape_smash
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
@@ -82,6 +82,8 @@ class ExPlayer(Player):
     self.beginner_y_error = self.beginner_x_error = 0.0
     self.beginner_smash_until = -1
     self.beginner_outgoing_goal = self.beginner_incoming_x = None
+    self.beginner_swing_goal = None
+    self.beginner_swing_until = -1
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -265,18 +267,31 @@ class ExPlayer(Player):
       recovery = (recover(self, b) if self.recovery_route or gap < 0
                   or (self.cpu_level == 3 and gap <= self.radius+b.radius)
                   else None)
+      chase = None
       if recovery is not None:
+        self.beginner_swing_goal = None
         dx, dy = recovery
         self.burst_until = f-1
         if self.cpu_level == 3:
           aim = blink_direction(self, e, b, self.choice/60, recovery)
           if aim is not None:
             self.action, self.aim = "recover", aim
-      elif self.cpu_level >= 2 and self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
-        self.action = "save"
-      target = self._steady_goal(b, dx, dy, recovery is not None)
+      else:
+        was_chasing = self.beginner_swing_goal is not None
+        chase = chase_goal(self,b,profile)
+        if chase is not None:
+          dx,dy = chase[0]-self.x,chase[1]-self.y
+        elif was_chasing and sign*b.vx > 0:
+          # Watching the return starts from where the run actually ended,
+          # not the pre-contact anchor.
+          self.beginner_outgoing_goal = (self.x,self.y)
+          dx,dy = 0.,0.
+        if self.cpu_level >= 2 and self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
+          self.action = "save"
+      target = self._steady_goal(b, dx, dy, recovery is not None or chase is not None)
       turn = self.perception.movement_delay(f, target[1]-self.y)
-      self.queue.setdefault(f+self.motor+turn, []).append((f,target,[],None,None,None))
+      motor = profile.chase_motor if chase is not None else self.motor
+      self.queue.setdefault(f+motor+turn, []).append((f,target,[],None,None,None))
 
     # Lv1-2 spend freely. Lv3 recognizes a plainly blocked shot, but
     # does not run the full EX tactical search.
