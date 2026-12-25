@@ -513,6 +513,8 @@ async def main() -> None:
 
   if app_state.ranking is not None:
     app_state.ranking.close()
+  from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+  finish_casual_replay(app_state)
   recorder = app_state.replay_recorder
   if recorder is not None and recorder.closed.is_set():
     recorder.thread.join(timeout=2)

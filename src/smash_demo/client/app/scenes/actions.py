@@ -122,6 +122,8 @@ def setup_back(app_state, player):
 
 
 def back_to_title(app_state) -> None:
+  from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+  finish_casual_replay(app_state)
   if getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     completed = app_state.state == "gameover"
@@ -228,6 +230,9 @@ def start_after_setup(app, pg, assets):
         app.setup_ready = [False, False]
         app.setup_player = 0
       return
+  else:
+    from smash_demo.client.app.casual_replay import start as start_casual_replay
+    start_casual_replay(app)
   app.winner = None
   app.show_help_in_game = False
   app.state = "playing"
@@ -350,6 +355,9 @@ def menu_back(app_state) -> None:
 
 def back_one_step(app_state, assets, pygame_mod) -> None:
   st = app_state.state
+  if st == 'paused':
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state)
   if st == "gameover" and getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, app_state.rating_won is True):
@@ -434,6 +442,9 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
     app_state.online_message = "Waiting for the player who paused to choose."
     return
   sel = app_state.pause_selection
+  if sel in (1, 3, 4):
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state)
   if sel in (1, 3, 4) and getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, False, abandoned=True):
@@ -472,7 +483,7 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
       from smash_demo.client.app.tutorial import setup_lesson
       setup_lesson(app_state, assets, pygame_mod)
       return
-    if getattr(app_state, "rating_mode", False):
+    if getattr(app_state, "rating_mode", False) or (app_state.fixed_mode and not app_state.doubles_mode):
       start_after_setup(app_state, pygame_mod, assets)
     else:
       create_match_entities(pygame_mod, app_state, assets)
@@ -526,7 +537,7 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
         app_state.rating_error = f'お気に入りを更新できません: {exc}'
     return
   if sel == 0:
-    if getattr(app_state, "rating_mode", False):
+    if getattr(app_state, "rating_mode", False) or (app_state.fixed_mode and not app_state.doubles_mode):
       start_after_setup(app_state, pygame_mod, assets)
     else:
       create_match_entities(pygame_mod, app_state, assets)

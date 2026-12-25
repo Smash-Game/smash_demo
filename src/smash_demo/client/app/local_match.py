@@ -100,11 +100,14 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
     app_state.rating_last_broken = app_state.p2.is_broken
 
   recorder = getattr(app_state, "replay_recorder", None)
-  if getattr(app_state, "rating_match_id", None) and recorder:
+  if recorder and (getattr(app_state, "rating_match_id", None) or
+                   getattr(app_state, 'casual_replay_header', None)):
     recorder.capture(app_state)
 
   winner_pid = determine_winner(app_state.p1, app_state.p2)
   if winner_pid is not None:
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state, winner_pid)
     if getattr(app_state, "rating_match_id", None):
       from smash_demo.client.app.rated_match import finish
       app_state.rating_won = winner_pid == 1

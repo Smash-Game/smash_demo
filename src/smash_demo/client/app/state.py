@@ -198,6 +198,7 @@ class ClientAppState:
   rating_last_broken: bool = False
   rating_breaks: int = 0
   replay_recorder: Any = None
+  casual_replay_header: Any = None
   replay_playback: Any = None
   replay_edges: list = field(default_factory=lambda: [[], []])
   replay_cleanup_done: bool = False

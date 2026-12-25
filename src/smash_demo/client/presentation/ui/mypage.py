@@ -188,7 +188,12 @@ def draw_mypage(pg, screen, geom, app, assets, _controllers):
       list_row(175 + index * 39, start + index == app.mypage_selection)
       marker = ('[x]' if match['id'] in app.selected_replays else '[ ]') + ('*' if match['metadata']['favorite'] else '') + ('▶' if match['has_replay'] else '-')
       title = match['metadata']['title'] or character_name(match['character'])
-      line(f"{marker} {match['finished'][:10]}   {title}   CPU {match['cpu_level']}   {match['outcome'].upper()}   {result['delta']:+,} pt",
+      if match['outcome'].startswith('casual'):
+        opponent = f"CPU {match['cpu_level']}" if result.get('opponent_cpu') else '2P'
+        details = f"{opponent}   {'INTERRUPTED' if result.get('winner') is None else str(result['winner']) + 'P WIN'}   LOCAL FIXED"
+      else:
+        details = f"CPU {match['cpu_level']}   {match['outcome'].upper()}   {result['delta']:+,} pt"
+      line(f"{marker} {match['finished'][:10]}   {title}   {details}",
            175 + index * 39, CYAN if start + index == app.mypage_selection else WHITE, font=assets.font_s)
     if not matches:
       line("NO MATCHES", 240)

@@ -14,6 +14,67 @@ from smash_demo.client.input import KeyConfig
 
 
 class ReplayTests(unittest.TestCase):
+  def test_local_fixed_interruption_is_registered_and_playable(self):
+    from smash_demo.client.app.scenes.actions import back_to_title, start_after_setup
+    from smash_demo.client.app.mypage import snapshot
+
+    with tempfile.TemporaryDirectory() as folder:
+      store = MasteryStore(Path(folder) / 'profile.sqlite3')
+      store.create_profile('Player')
+      assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+      app = ClientAppState(fixed_mode=True, p2_is_cpu=True, mastery_store=store)
+      app.replay_root = Path(folder) / 'replays'
+      start_after_setup(app, pygame, assets)
+      recorder = app.replay_recorder
+      app.match_elapsed = 1 / 60
+      recorder.capture(app)
+      back_to_title(app)
+      recorder.thread.join(5)
+      row = snapshot(store, app.replay_root)['history'][0]
+      self.assertEqual(row['outcome'], 'casual_abandoned')
+      self.assertTrue(row['has_replay'])
+      start_playback(app, row['id'], pygame, assets)
+      self.assertFalse(app.replay_playback['complete'])
+      store.close()
+
+  def test_local_fixed_recordings_appear_in_history_and_support_clips(self):
+    from smash_demo.client.app.casual_replay import finish, start
+    from smash_demo.client.app.mastery_statistics import summarize
+    from smash_demo.client.app.mypage import snapshot
+    from smash_demo.client.app.profile_exchange import inspect_profile
+
+    for cpu in (True, False):
+      with self.subTest(cpu=cpu), tempfile.TemporaryDirectory() as folder:
+        store = MasteryStore(Path(folder) / 'profile.sqlite3')
+        store.create_profile('Player')
+        assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+        app = ClientAppState(fixed_mode=True, p2_is_cpu=cpu, mastery_store=store)
+        app.replay_root = Path(folder) / 'replays'
+        create_match_entities(pygame, app, assets)
+        start(app)
+        recorder = app.replay_recorder
+        match_id = recorder.match_id
+        for tick in range(3):
+          app.match_elapsed = tick / 60
+          recorder.capture(app)
+        finish(app, 1)
+        recorder.thread.join(5)
+        self.assertIsNone(recorder.failed)
+        page = snapshot(store, app.replay_root)
+        self.assertEqual(page['overall_matches'], 0)
+        self.assertEqual(summarize(store)['matches'], 0)
+        self.assertEqual(page['history'][0]['id'], match_id)
+        self.assertTrue(page['history'][0]['has_replay'])
+        self.assertEqual(page['history'][0]['result']['opponent_cpu'], cpu)
+        self.assertEqual(inspect_profile(store.path)['matches'], 1)
+        start_playback(app, match_id, pygame, assets)
+        control(app, 'clip')
+        seek(app, 1)
+        control(app, 'clip')
+        control(app, 'clip')
+        self.assertEqual(store.clips()[0]['match_id'], match_id)
+        store.close()
+
   def test_damage_popups_render_from_recorded_frames_in_replays_and_clips(self):
     from smash_demo.client.app.runner import _draw_match_damage_popups
 

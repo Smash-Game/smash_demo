@@ -511,8 +511,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
                 comparison_use_skill(app_state, player, idx)
               else:
                 player.use_skill(idx, app_state.ball)
-                if getattr(app_state, 'rating_match_id', None) and player is app_state.p1:
-                  app_state.replay_edges[0].append(idx)
+                if (getattr(app_state, 'rating_match_id', None) or
+                    getattr(app_state, 'casual_replay_header', None)):
+                  app_state.replay_edges[0 if player is app_state.p1 else 1].append(idx)
   elif st == "paused":
     if (app_state.online_client is not None
         and not app_state.online_client.is_pause_owner):
@@ -579,7 +580,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key == pygame_mod.K_RETURN:
       activate_gameover_choice(app_state, assets, pygame_mod)
     elif key == pygame_mod.K_r:
-      if getattr(app_state, "rating_mode", False):
+      if getattr(app_state, "rating_mode", False) or (app_state.fixed_mode and not app_state.doubles_mode):
         app_state.gameover_selection = 0
         activate_gameover_choice(app_state, assets, pygame_mod)
       else:

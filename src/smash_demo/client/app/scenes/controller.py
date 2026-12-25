@@ -497,8 +497,9 @@ def handle_controller_inputs(
               comparison_use_skill(app_state, player, idx)
             else:
               player.use_skill(idx, app_state.ball)
-              if getattr(app_state, 'rating_match_id', None) and player is app_state.p1:
-                app_state.replay_edges[0].append(idx)
+              if (getattr(app_state, 'rating_match_id', None) or
+                  getattr(app_state, 'casual_replay_header', None)):
+                app_state.replay_edges[0 if player is app_state.p1 else 1].append(idx)
     if app_state.state != original_state:
       break
   return sticks
