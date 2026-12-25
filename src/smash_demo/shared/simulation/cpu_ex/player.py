@@ -8,6 +8,7 @@ from ..player_sim import Player
 from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
+from .difficulty import PROFILES as DIFFICULTIES, basic_plan
 from .corrosion import escape_smash
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
@@ -69,11 +70,14 @@ class Habits:
 
 
 class ExPlayer(Player):
-  def __init__(self, *args, enemy: Player, seed: int | None = None, **kwargs):
+  uses_ex_control = True
+
+  def __init__(self, *args, enemy: Player, seed: int | None = None, level: int = 5, **kwargs):
     super().__init__(*args, **kwargs)
     self.enemy = enemy
-    self.cpu_level = 5
-    self.allow_spin = True
+    self.cpu_level = level
+    self.difficulty = DIFFICULTIES.get(level)
+    self.allow_spin = level == 5
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -96,11 +100,11 @@ class ExPlayer(Player):
       hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
     )
     self.rng = random.Random(seed)
-    self.perception = Perception()
+    self.perception = Perception(1 / self.difficulty.hz if self.difficulty else None)
     self.habits = Habits()
     self.last_input = -1
-    self.motor = 8
-    self.choice = 12
+    self.motor = self.difficulty.motor if self.difficulty else 8
+    self.choice = self.difficulty.choice if self.difficulty else 12
     self.last_skill = -999
     self.open_until = -1
     adaptation.setup(self)
@@ -162,6 +166,9 @@ class ExPlayer(Player):
     f = self.frame
     self.frame += 1
     e = self.enemy
+    if self.difficulty:
+      self._think_basic(ball, b, e, f)
+      return
     self.habits.observe(self, e, b)
     adaptation.observe(self, e, b)
     feint.observe(self, e, b)
@@ -238,6 +245,63 @@ class ExPlayer(Player):
         (f, None, self.requests, self.aim, intent, bomb)
       )
     self.requests = None
+    self._execute_queue(ball, b, e, f, sign)
+
+  def _think_basic(self, ball, b, e, f):
+    profile = self.difficulty
+    sign = 1 if self.side == 1 else -1
+    if f % profile.decision == 0:
+      self.action = self.aim = None
+      self.lag = self.motor
+      dx, dy = basic_plan(self, e, b, profile)
+      # Share the stable EX detour, but not its offensive sweep or reads.
+      recovery = recover(self, b)
+      if recovery is not None:
+        dx, dy = recovery
+        self.burst_until = f-1
+        if self.cpu_level == 3:
+          aim = blink_direction(self, e, b, self.choice/60, recovery)
+          if aim is not None:
+            self.action, self.aim = "recover", aim
+      elif self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
+        self.action = "save"
+      target = self._steady_goal(b, dx, dy, recovery is not None)
+      turn = self.perception.movement_delay(f, target[1]-self.y)
+      self.queue.setdefault(f+self.motor+turn, []).append((f,target,[],None,None,None))
+
+    if f % profile.skill_interval == 0:
+      self.requests = []
+      timing.decide(self, e, b)
+      # One input per decision, without skill combos or offensive blink.
+      requests = [i for i in self.requests if
+                  not (i < 2 and self.slots[i] == "Speed" and self.cpu_level < 3)]
+      if requests:
+        i = requests[0]
+        bomb = (b.booom_owner, b.hit_count) if i == 2 and self.slots[2] == "Booom" else None
+        self.queue.setdefault(f+self.choice, []).append(
+          (f,None,[i],self.aim,self.action,bomb))
+      self.requests = None
+    self._execute_queue(ball, b, e, f, sign)
+
+  def limit_contact_input(self, dx, dy):
+    """Allow natural spin, but avoid fast lateral rubbing at beginner levels."""
+    if not self.difficulty or not hasattr(self, "observation"):
+      return dx, dy
+    b = self.observation
+    rx, ry = b.x-self.x, b.y-self.y
+    distance = hypot(rx, ry)
+    if not 0 < distance <= self.radius+b.radius+8*self.scale:
+      return dx, dy
+    length = max(1, hypot(dx, dy))
+    dx, dy = dx/length, dy/length
+    nx, ny = rx/distance, ry/distance
+    radial = dx*nx+dy*ny
+    tangent = -dx*ny+dy*nx
+    limit = self.difficulty.contact_tangent
+    tangent = max(-limit, min(limit, tangent))
+    return radial*nx-tangent*ny, radial*ny+tangent*nx
+
+  def _execute_queue(self, ball, b, e, f, sign):
     if self.drink_follow and f >= self.drink_follow[0]:
       _, remaining, attack = self.drink_follow
       self.drink_follow = None
@@ -299,7 +363,7 @@ class ExPlayer(Player):
           if timing.drink_window(self, e, b, 0, smash):
             count = timing.drink_count(self, e, b, smash)
             if count:
-              self._drink(ball, b, f, count, sign * b.vx > 0)
+              self._drink(ball, b, f, min(count, 1) if self.difficulty else count, sign * b.vx > 0)
           continue
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
@@ -314,7 +378,7 @@ class ExPlayer(Player):
         rain = i < 2 and self.slots[i] == "Rainbless"
         if rain:
           uses = self.basic_uses[i]
-          pairing = uses >= 2 and timing.two_cast_window(
+          pairing = not self.difficulty and uses >= 2 and timing.two_cast_window(
               self.hp, self.max_hp, max(timing.threats(self, e, b, timing.FIXED_COOLDOWNS[i])))
         self.use_skill(i, ball)
         if rain and self.basic_uses[i] < uses:

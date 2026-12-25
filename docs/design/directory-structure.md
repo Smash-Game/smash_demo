@@ -130,7 +130,7 @@
 │        │  ├─ haste.py
 │        │  └─ booom.py
 │        ├─ damage.py
-│        ├─ cpu_ex/                  # 固定シングルスLv5の予測・入力判断
+│        ├─ cpu_ex/                  # 固定シングルスLv1〜3・5の予測・入力判断
 │        └─ cpu_ai.py
 ├─ tests/
 │  ├─ unit/

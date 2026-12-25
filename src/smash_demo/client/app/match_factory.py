@@ -143,7 +143,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
         team = None
     if team is not None and not app_state.online_mode:
       team = resolve_team(team)
-    use_ex = (level == 5 and app_state.fixed_mode and not app_state.online_mode
+    use_ex = (level in (1, 2, 3, 5) and app_state.fixed_mode and not app_state.online_mode
               and not app_state.doubles_mode and app_state.tutorial is None)
     cls = ExPlayer if use_ex else Player
     first = (control or pid) == 1
@@ -157,7 +157,7 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
         assets.p1_img if seat == 0 else assets.p2_img,
         is_cpu=bool(level), fixed_team=team, geometry=geom,
         control_id=control if custom else None,
-        **({"enemy": None} if use_ex else {}),
+        **({"enemy": None, "level": level} if use_ex else {}),
     )
     if not use_ex:
       player.cpu_level = min(level or app_state.cpu_level, 4)
