@@ -152,7 +152,7 @@ class ExTests(unittest.TestCase):
     self.assertTrue(0 < returns[0] < returns[1] < returns[2] < 72,returns)
 
   def test_beginner_smash_spends_stock_even_on_blocked_lane(self):
-    for level in (1,2,3):
+    for level in (1,2):
       with self.subTest(level=level):
         self.state.cpu_level=level
         cpu=self.spawn()
@@ -168,6 +168,40 @@ class ExTests(unittest.TestCase):
           cpu._think(1/60,ball)
         self.assertTrue(ball.is_smashed)
         self.assertEqual(cpu.sp,0)
+
+  def test_level_three_holds_an_obviously_blocked_smash(self):
+    self.state.cpu_level=3
+    cpu=self.spawn()
+    ball=self.state.ball
+    cpu.sp=50
+    ball.x,ball.y,ball.vx,ball.vy=450,350,-500,0
+    cpu.observation=cpu.perception.observe(ball,cpu.enemy)
+    cpu.observation.vx=-500
+    for _ in range(cpu.choice+cpu.difficulty.decision):
+      cpu._think(1/60,ball)
+    self.assertEqual(cpu.sp,50)
+    self.assertFalse(ball.is_smashed)
+    ball.y=cpu.observation.y=220
+    for _ in range(cpu.choice+cpu.difficulty.decision+1):
+      cpu._think(1/60,ball)
+    self.assertTrue(ball.is_smashed)
+    self.assertEqual(cpu.sp,0)
+
+  def test_beginner_does_not_recenter_after_return(self):
+    for level in (1,2,3):
+      self.state.cpu_level=level
+      cpu=self.spawn()
+      cpu.x,cpu.y=1060,500
+      b=cpu.perception.observe(self.state.ball,cpu.enemy)
+      b.x,b.y,b.vx,b.hit_count=600,200,-500,1
+      dx,dy=basic_plan(cpu,cpu.enemy,b,cpu.difficulty)
+      self.assertEqual(dx,0)
+      self.assertEqual(dy,0 if level<3 else -35)
+      goal=(cpu.x+dx,cpu.y+dy)
+      # The ball moving to the opponent does not induce repeated recentering.
+      cpu.x,cpu.y=goal
+      b.x,b.y=400,300
+      self.assertEqual(basic_plan(cpu,cpu.enemy,b,cpu.difficulty),(0,0))
 
   def test_beginner_does_not_smash_toward_own_castle(self):
     for level in (1,2,3):

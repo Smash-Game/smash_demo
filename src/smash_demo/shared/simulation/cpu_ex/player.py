@@ -8,7 +8,7 @@ from ..player_sim import Player
 from smash_demo.shared.rules.player import MAX_SP, STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
-from .difficulty import PROFILES as DIFFICULTIES, basic_plan
+from .difficulty import PROFILES as DIFFICULTIES, basic_plan, wants_smash
 from .corrosion import escape_smash
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
@@ -81,6 +81,7 @@ class ExPlayer(Player):
     self.beginner_flight = None
     self.beginner_y_error = self.beginner_x_error = 0.0
     self.beginner_smash_until = -1
+    self.beginner_outgoing_goal = self.beginner_incoming_x = None
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -277,11 +278,12 @@ class ExPlayer(Player):
       turn = self.perception.movement_delay(f, target[1]-self.y)
       self.queue.setdefault(f+self.motor+turn, []).append((f,target,[],None,None,None))
 
-    # A novice spends the stock on the next outward flight, not on a
-    # calculated open lane. Only one delayed smash can be pending.
+    # Lv1-2 spend freely. Lv3 recognizes a plainly blocked shot, but
+    # does not run the full EX tactical search.
     queued_smash = (f % profile.decision == 0 and f > self.beginner_smash_until
                     and self.sp >= MAX_SP and sign*b.vx > 0 and not b.is_smashed
-                    and not self.is_broken and self.booom_flinch_timer <= 0)
+                    and not self.is_broken and self.booom_flinch_timer <= 0
+                    and wants_smash(self,e,b))
     if queued_smash:
       self.beginner_smash_until = f+self.choice
       self.queue.setdefault(self.beginner_smash_until, []).append(
@@ -387,7 +389,7 @@ class ExPlayer(Player):
             continue
         if i == 3:
           if self.difficulty:
-            if sign*b.vx <= 0:
+            if sign*b.vx <= 0 or not wants_smash(self,e,b):
               continue
           elif not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
             continue
