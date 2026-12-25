@@ -4,7 +4,7 @@ import random
 
 def resolve_move_input(player, dt, keys, ball, stick, move_override):
   if player.is_cpu:
-    if player.cpu_level == 5:
+    if getattr(player, "uses_ex_control", False):
       # EX schedules its own delayed inputs on the simulation clock.
       # EX returns a displacement in pixels. Convert it to a fraction of
       # this tick's travel so a nearby target cannot be overshot.
@@ -12,7 +12,7 @@ def resolve_move_input(player, dt, keys, ball, stick, move_override):
       stride = player.current_speed * dt
       if stride <= 0:
         return 0.0, 0.0
-      return dx / stride, dy / stride
+      return player.limit_contact_input(dx / stride, dy / stride)
     player.cpu_move_timer -= dt
     if player.cpu_move_timer <= 0:
       player.cpu_move_timer = (0.30, 0.20, 0.10, 0.0)[player.cpu_level - 1]
