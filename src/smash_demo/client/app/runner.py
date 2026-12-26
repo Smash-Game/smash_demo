@@ -54,6 +54,11 @@ logger = logging.getLogger(__name__)
 def _draw_match_damage_popups(pygame_mod, screen, geom, app_state, assets):
   if app_state.state not in ("playing", "paused", "gameover", "replay"):
     return
+  tutorial = getattr(app_state,"tutorial",None)
+  if tutorial and getattr(tutorial, "course", False) and tutorial.mode in ("intro", "review"):
+    # The comparison overlay already contains its isolated damage popups.
+    # A paused live-match popup must not be drawn over the lesson.
+    return
   draw_damage_popups(
       screen, app_state.ball, assets.font_l, geom, pygame_mod=pygame_mod,
       wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
