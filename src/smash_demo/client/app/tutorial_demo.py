@@ -32,6 +32,7 @@ class Frame:
   scene: object
   metrics: tuple
   arrow: tuple | None = None
+  before_impact: object | None = None
 
 
 @dataclass
@@ -107,9 +108,11 @@ def _impact(scene, target):
   b.y = g.field_top + 95
   b.last_touch_pid = attacker.pid
   b.vx, b.vy = (-1 if target is p else 1) * abs(b.vx or b.normal_speed), 0.0
-  old = target.hp
+  old_popups = len(b.damage_popups)
   resolve_horizontal_boundary(b,(p,q),p,q)
-  return old - target.hp
+  # The displayed damage can exceed the remaining HP on a finishing hit.
+  # Report the actual damage popup, not a value clamped to the remaining HP.
+  return sum(popup[2] for popup in b.damage_popups[old_popups:])
 
 
 def _move(scene, seconds=.35, direction=(1,0)):
@@ -328,6 +331,15 @@ def _example(scene, kind, character, variant, right):
   return Frame(scene,tuple(metrics),arrow)
 
 
+def _rainbless_before_impact(app, assets, pg, right):
+  """Retain a real pre-hit scene so the shield is visible before absorption."""
+  scene = _scene(app, assets, pg)
+  scene.p1.hp = scene.p1.max_hp - 50
+  if right:
+    scene.p1.use_skill(0, scene.ball)
+  return scene
+
+
 def build_demo(app, assets, pg):
   from smash_demo.client.app.tutorial import LESSONS
   kind, character = LESSONS[app.tutorial.index]
@@ -355,7 +367,11 @@ def build_demo(app, assets, pg):
     frames=[]
     for right in (False,True):
       random.seed(1821)
-      frames.append(_example(_scene(app,assets,pg),kind,character,variant,right))
+      frame = _example(_scene(app,assets,pg),kind,character,variant,right)
+      if character == "Rainbless" and kind == "sub":
+        random.seed(1821)
+        frame.before_impact = _rainbless_before_impact(app,assets,pg,right)
+      frames.append(frame)
     return Demo(labels,tuple(frames),caption)
   finally:
     random.setstate(state)
