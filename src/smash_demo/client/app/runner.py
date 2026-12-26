@@ -343,7 +343,11 @@ async def main() -> None:
     ):
       sync_canvas(False)
     elif app_state.state in ("playing", "paused", "gameover", "replay"):
-      sync_canvas(False)
+      sync_canvas(
+          app_state.doubles_mode
+          and app_state.online_client is None
+          and len(app_state.extra_players) == 2
+      )
 
     active_geom = app_state.geometry
     mouse_canvas_pos = None
@@ -435,9 +439,13 @@ async def main() -> None:
       elif client and countdown and 0 < app_state.match_elapsed < 0.4:
         remaining_start = 0
     elif app_state.state == "playing" and not app_state.show_help_in_game:
-      if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+      if app_state.tutorial is not None and app_state.tutorial.course and app_state.tutorial.mode == "success":
+        advance_tutorial(app_state, assets, pygame_mod, dt)
+      elif app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
         observe_tutorial(app_state)
-        if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+        if app_state.tutorial is not None and app_state.tutorial.course and app_state.tutorial.mode == "success":
+          advance_tutorial(app_state, assets, pygame_mod, dt)
+        elif app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
           if app_state.tutorial is not None:
             app_state.ball.zone_hold_time = [0.0, 0.0]
             prepare_tutorial_tick(app_state)

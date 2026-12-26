@@ -255,3 +255,5 @@ tests/
 - `client/app/ranking_worker.py`: 並列計測、チェックポイント、完了結果の永続化。
 - `client/presentation/ui/ranking.py`: ランキング、役割別分析、相性表、詳細分析、絞り込み・並べ替え、試合・計測履歴の描画。
 - `.local/rankings/`: Git管理外のローカル計測データ。サーバーには送信しない。
+
+- チュートリアルの独立した比較試合生成: `client/app/tutorial_demo.py`。比較用ゲーム画面と指標の描画: `client/presentation/ui/tutorial_demo.py`。
