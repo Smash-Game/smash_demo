@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 def start(app):
   app.casual_replay_result_id = None
-  if (not app.fixed_mode or app.doubles_mode or app.online_mode or
+  if (not app.fixed_mode or app.online_mode or
       app.mastery_store is None or getattr(app, 'tutorial', None) is not None):
     return
   match_id = str(uuid.uuid4())

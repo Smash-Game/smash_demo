@@ -58,8 +58,6 @@ class ExTests(unittest.TestCase):
   def test_ex_is_local_fixed_singles_only(self):
     s = self.state
     for field, value in [
-      ("fixed_mode", False),
-      ("doubles_mode", True),
       ("online_mode", True),
       ("p2_is_cpu", False),
       ("tutorial", object()),
@@ -67,8 +65,6 @@ class ExTests(unittest.TestCase):
       with self.subTest(field=field):
         previous = getattr(s, field)
         setattr(s, field, value)
-        if field in ("fixed_mode", "doubles_mode"):
-          self.assertEqual(len(menu_choices(s, True)), 4)
         self.assertNotIsInstance(self.spawn(), ExPlayer)
         for player in [s.p1, s.p2, *s.extra_players]:
           self.assertLessEqual(player.cpu_level, 4)
@@ -288,10 +284,10 @@ class ExTests(unittest.TestCase):
       self.assertAlmostEqual(dx,0)
       self.assertAlmostEqual(dy,limit)
 
-  def test_lower_levels_keep_original_card_and_doubles_cpu(self):
+  def test_lower_levels_keep_original_cpu(self):
     for level in (1,2,3):
       self.state.cpu_level=level
-      for field,value in (("fixed_mode",False),("doubles_mode",True),("tutorial",object())):
+      for field,value in (("tutorial",object()),):
         previous=getattr(self.state,field)
         setattr(self.state,field,value)
         self.assertNotIsInstance(self.spawn(),ExPlayer)

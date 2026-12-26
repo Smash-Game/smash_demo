@@ -139,9 +139,7 @@ def back_to_title(app_state) -> None:
   app_state.casual_replay_result_id = None
 
 def proceed_to_setup(app_state, assets, pygame_mod) -> None:
-  if app_state.doubles_mode:
-    app_state.doubles_cpu_teams = [list(app_state.cpu_team) for _ in range(4)]
-  if app_state.fixed_mode or app_state.doubles_mode:
+  if app_state.fixed_mode:
     app_state.setup_player = 0
     app_state.setup_slot = 0
     app_state.setup_slots = [0, 0]
@@ -205,9 +203,6 @@ def confirm_panel(app, panel, pg, assets):
     return
   for i in range(2):
     app.pending_teams[app.panel_seat(i)] = app.teams[i].copy()
-  if app.doubles_mode and app.setup_page == 0:
-    open_panels(app, 1)
-    return
   if app.rating_mode:
     app.rating_teams = [team.copy() for team in app.pending_teams]
   else:
@@ -266,7 +261,6 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
         return
       app_state.rating_mode = True
       app_state.fixed_mode = True
-      app_state.doubles_mode = False
       app_state.online_mode = False
       app_state.p2_is_cpu = True
       app_state.rating_levels = [0, max(1, min(5, app_state.rating_levels[1]))]
@@ -289,7 +283,6 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       app_state.menu_cursor = 0
       return
     app_state.fixed_mode = True
-    app_state.doubles_mode = False
     app_state.online_mode = cursor == 2
     if app_state.online_mode:
       app_state.p2_is_cpu = False
@@ -310,7 +303,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
     return
   elif stage == "level":
     app_state.cpu_level = cursor + 1
-    if app_state.fixed_mode or app_state.doubles_mode:
+    if app_state.fixed_mode:
       app_state.menu_stage = "cpu_team"
     else:
       proceed_to_setup(app_state, assets, pygame_mod)
@@ -409,18 +402,12 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
     elif app_state.custom_match:
       app_state.state = "title"
       app_state.menu_cursor = 0
-    elif app_state.fixed_mode or app_state.doubles_mode:
+    elif app_state.fixed_mode:
       proceed_to_setup(app_state, assets, pygame_mod)
     else:
       app_state.state = "title"
       app_state.menu_stage = "level" if app_state.p2_is_cpu else "opponent"
       app_state.menu_cursor = 0
-  elif st == "doubles_setup":
-    app_state.state, app_state.menu_stage, app_state.menu_cursor = (
-        "title",
-        "opponent",
-        0,
-    )
 
 def _pause_key_config_display(app_state, device_id):
   return app_state.key_config.online_display_bindings(device_id)

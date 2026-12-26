@@ -343,11 +343,7 @@ async def main() -> None:
     ):
       sync_canvas(False)
     elif app_state.state in ("playing", "paused", "gameover", "replay"):
-      sync_canvas(
-          app_state.doubles_mode
-          and app_state.online_client is None
-          and len(app_state.extra_players) == 2
-      )
+      sync_canvas(False)
 
     active_geom = app_state.geometry
     mouse_canvas_pos = None

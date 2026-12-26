@@ -55,16 +55,6 @@ class LocalCustomTests(unittest.TestCase):
     self.ready()
     self.assertEqual(s.p2.control_id, 1)
 
-  def test_doubles(self):
-    s = self.s
-    s.fixed_mode, s.doubles_mode = False, True
-    self.confirm(4)
-    self.ready()
-    self.assertEqual(s.setup_page, 1)
-    self.ready()
-    self.assertEqual([p.control_id for p in (s.p1, s.p2)], [1, 2])
-    self.assertEqual([p.cpu_level for p in s.extra_players], [3, 3])
-
   def test_pad_vertical_and_solo(self):
     s = self.s
     pads = ControllerManager()

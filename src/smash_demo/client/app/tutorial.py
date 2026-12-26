@@ -73,8 +73,8 @@ def tutorial_selection_back(app):
 
 def start_tutorial(app, assets, pygame_mod):
   app.tutorial = Tutorial([list(team) for team in app.teams],
-                          (app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode))
-  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = True, False, False, False
+                          (app.fixed_mode, app.p2_is_cpu, app.online_mode))
+  app.fixed_mode, app.p2_is_cpu, app.online_mode = True, False, False
   setup_lesson(app, assets, pygame_mod)
   show_stage_select(app)
 
@@ -109,7 +109,7 @@ def end_tutorial(app):
   if tutorial is None:
     return
   app.teams = tutorial.saved_teams
-  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = tutorial.saved_modes
+  app.fixed_mode, app.p2_is_cpu, app.online_mode = tutorial.saved_modes
   app.tutorial = None
 
 

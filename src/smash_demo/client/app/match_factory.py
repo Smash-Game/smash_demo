@@ -19,7 +19,7 @@ from smash_demo.shared.simulation.abilities.grim_reaper import bind_match
 def create_match_entities(pygame_mod, app_state, assets) -> None:
   if app_state.key_config is None:
     app_state.key_config = KeyConfig(pygame_mod)
-  is_local_doubles = app_state.doubles_mode and not app_state.online_mode
+  is_local_doubles = False
   geom = MatchGeometry.for_mode(is_local_doubles)
   app_state.geometry = geom
   app_state.match_elapsed = 0.0
@@ -139,12 +139,10 @@ def create_match_entities(pygame_mod, app_state, assets) -> None:
       level = app_state.cpu_level if cpu else 0
       control = None if cpu else pid
       team = app_state.cpu_team if cpu else app_state.teams[seat]
-      if not (app_state.fixed_mode or app_state.online_mode):
-        team = None
     if team is not None and not app_state.online_mode:
       team = resolve_team(team)
     use_ex = (level in (1, 2, 3, 5) and app_state.fixed_mode and not app_state.online_mode
-              and not app_state.doubles_mode and app_state.tutorial is None)
+              and app_state.tutorial is None)
     cls = ExPlayer if use_ex else Player
     first = (control or pid) == 1
     keys = ((pygame_mod.K_w, pygame_mod.K_s, pygame_mod.K_a, pygame_mod.K_d)

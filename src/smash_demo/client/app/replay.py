@@ -343,11 +343,11 @@ def start_playback(app, match_id, pg, assets):
   root = getattr(app, 'replay_root', ROOT)
   header, frames, complete = load_replay(Path(root) / (match_id + '.smr'))
   validate_replay(header, frames, match_id)
-  previous = {'fixed_mode': app.fixed_mode, 'doubles_mode': app.doubles_mode,
+  previous = {'fixed_mode': app.fixed_mode,
               'online_mode': app.online_mode, 'p2_is_cpu': app.p2_is_cpu,
               'menu_stage': app.menu_stage, 'teams': [list(team) for team in app.teams],
               'cpu_team': list(app.cpu_team), 'cpu_level': app.cpu_level}
-  app.fixed_mode, app.doubles_mode, app.online_mode = True, False, False
+  app.fixed_mode, app.online_mode = True, False
   app.p2_is_cpu = True
   app.menu_stage = 'mode'
   app.teams[0] = list(header['team'])
