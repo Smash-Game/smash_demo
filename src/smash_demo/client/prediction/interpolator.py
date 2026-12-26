@@ -6,7 +6,7 @@ from smash_demo.shared.model import (
     ONLINE_BALL_STATE_FIELDS,
     ONLINE_PLAYER_STATE_FIELDS,
 )
-from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
+from smash_demo.shared.rules.characters import CHARACTER_STATS
 
 
 def apply_online_snapshot(players, ball, state) -> None:
@@ -18,7 +18,7 @@ def apply_online_snapshot(players, ball, state) -> None:
     if not isinstance(data, dict):
       continue
     team = data.get("fixed_team", player.fixed_team)
-    player.initial_max_hp = CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp
+    player.initial_max_hp = CHARACTER_STATS[team[2]].max_hp if team else 120
     for field in ONLINE_PLAYER_STATE_FIELDS:
       if field in data:
         if field == 'max_hp':

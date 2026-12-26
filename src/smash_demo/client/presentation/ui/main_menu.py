@@ -103,8 +103,7 @@ def _draw_local(pg, screen, geom, app, assets):
     pg.draw.rect(screen, accent if selected else (60, 78, 98), box, 2 if selected else 1, border_radius=9)
     if last:
       label(assets.font_m, choices[-1] if not app.picker else
-            (("次へ" if jp else "Next") if app.local_mode != "card" else
-             ("開始" if jp else "Start")), cx, box.centery, GREEN)
+            ("次へ" if jp else "Next"), cx, box.centery, GREEN)
       break
     side = "LEFT" if seat < per_side else "RIGHT"
     if per_side == 2:

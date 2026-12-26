@@ -22,7 +22,7 @@ from smash_demo.shared.simulation.cpu_ai import (
     update_doubles_cpu_skills,
     update_doubles_formation,
 )
-from smash_demo.shared.simulation.skills import draw_card, execute_skill
+from smash_demo.shared.simulation.skills import execute_skill
 from smash_demo.shared.simulation.player_movement import apply_player_movement
 from smash_demo.shared.simulation.player_timers import advance_player_timers
 from smash_demo.shared.simulation.player_stamina import (

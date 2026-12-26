@@ -1,25 +1,22 @@
-"""固定スキルおよびカードスキルの発動・山札ドロー処理。"""
-import random
+"""固定スキルおよびスマッシュボールの発動処理。"""
 
-from smash_demo.shared.simulation.abilities import (
-    apply_card_skill,
-    apply_fixed_skill,
-    request_remote_skill,
-)
+from smash_demo.shared.rules.player import MAX_SP
 from smash_demo.shared.rules.skills import (
     FIXED_COOLDOWNS,
     GRIM_SMASH_BLOOD_POINTS,
-    SKILL_COOLDOWN,
+    SMASH_COOLDOWN,
 )
-from smash_demo.shared.simulation.abilities.grim_reaper import award_action_points, award_sub_skill_points, record_smash
+from smash_demo.shared.simulation.abilities import (
+    apply_fixed_skill,
+    request_remote_skill,
+)
+from smash_demo.shared.simulation.abilities.grim_reaper import (
+    award_action_points,
+    award_sub_skill_points,
+    record_smash,
+)
+from smash_demo.shared.simulation.abilities.haste import haste_blocks_smash
 
-
-
-def draw_card(player) -> str:
-  if player.deck:
-    idx = random.randrange(len(player.deck))
-    return player.deck.pop(idx)
-  return "heal"
 
 
 def _execute_fixed_skill(player, slot_idx: int, skill: str, ball) -> None:
@@ -43,7 +40,7 @@ def _execute_fixed_skill(player, slot_idx: int, skill: str, ball) -> None:
 
 
 def execute_skill(player, slot_idx: int, ball) -> None:
-  """Execute either a fixed-character skill or a card skill for slot_idx."""
+  """Execute either a fixed-character skill or Smash Ball for slot_idx."""
   if player.booom_flinch_timer > 0 or slot_idx < 0 or slot_idx >= 4:
     return
 
@@ -57,19 +54,15 @@ def execute_skill(player, slot_idx: int, ball) -> None:
     _execute_fixed_skill(player, slot_idx, skill, ball)
     return
 
-  if skill != "Smash Ball" and player.skill_cooldown > 0:
+  if skill != "Smash Ball":
     return
 
-  if player.is_broken and skill != "speed":
+  if player.sp < MAX_SP or ball.is_smashed or haste_blocks_smash(player, ball):
     return
 
-  activated, cd, draw_next = apply_card_skill(player, skill, ball)
-  if not activated:
-    return
-
-  if skill == "Smash Ball":
-    award_action_points(player, GRIM_SMASH_BLOOD_POINTS)
-    record_smash(player)
-  if draw_next:
-    player.slots[slot_idx] = draw_card(player)
-  player.skill_cooldown = max(player.skill_cooldown, cd)
+  ball.activate_smash(player.pid, player.current_mag)
+  player.sp -= MAX_SP
+  player.sp_flash_timer = 0.0
+  award_action_points(player, GRIM_SMASH_BLOOD_POINTS)
+  record_smash(player)
+  player.skill_cooldown = max(player.skill_cooldown, SMASH_COOLDOWN)

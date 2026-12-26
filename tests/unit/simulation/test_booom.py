@@ -234,13 +234,6 @@ class BooomTests(unittest.TestCase):
     p.use_skill(0, self.ball)
     self.assertGreater(p.basic_power_timer, 0)
 
-  def test_flinch_also_blocks_card_mode_skills(self):
-    p = game.Player(1, 200, 350, (0, 0, 0), {}, [], None)
-    p.booom_flinch_timer = game.BOOOM_FLINCH_DURATION
-    p.use_skill(1, self.ball)
-    self.assertEqual(p.power_timer, 0)
-    self.assertEqual(p.skill_cooldown, 0)
-
 
   def test_automatic_blast_observes_reflection_and_recorded_hit(self):
     from unittest.mock import patch

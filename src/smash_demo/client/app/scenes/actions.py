@@ -193,8 +193,6 @@ def local_confirm(app, assets, pg):
     app.picker_seat = cursor
     app.picker = "role"
     app.menu_cursor = 2 if app.levels[cursor] > 0 else -app.levels[cursor]
-  elif app.local_mode == "card":
-    start_after_setup(app, pg, assets)
   else:
     app.pending_teams = [t.copy() for t in app.custom_teams]
     open_panels(app, 0)
@@ -560,9 +558,8 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
       app_state.winner, app_state.state = None, "playing"
   elif sel == 1 and app_state.custom_match:
     back_one_step(app_state, assets, pygame_mod)
-    if app_state.local_mode != "card":
-      app_state.menu_cursor = len(app_state.levels)
-      local_confirm(app_state, assets, pygame_mod)
+    app_state.menu_cursor = len(app_state.levels)
+    local_confirm(app_state, assets, pygame_mod)
   elif sel in (1, 2):
     back_one_step(app_state, assets, pygame_mod)
   else:

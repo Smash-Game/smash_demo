@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 
 from smash_demo.shared.rules.player import BASE_ATK, BASE_DEF, BASE_MAG
-from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
+from smash_demo.shared.rules.skills import FIXED_COOLDOWNS
 
 
 CHARACTERS = ("Power", "Rainbless", "Speed", "Giant", "Haste", "Booom", "Drinker", "Shrine Maiden", "Grim Reaper", "Poisoner")
@@ -19,7 +19,7 @@ class CharacterStats:
   upr: int = 100  # ボール接触による実消費STからUPへの変換効率（%）
 
 
-# メインキャラクターごとに独立して調整する。カードモードは共通値を使う。
+# メインキャラクターごとに独立して調整する。
 BASE_CHARACTER_STATS = {
     "Power": CharacterStats(atk=22, defense=9, mag=9, max_hp=120, max_stamina=51, speed=370, upr=96),
     "Rainbless": CharacterStats(atk=20, defense=6, mag=10, max_hp=140, max_stamina=50, speed=370),
@@ -46,7 +46,6 @@ def _main_stats(name, base):
 
 
 CHARACTER_STATS = {name: _main_stats(name, stats) for name, stats in BASE_CHARACTER_STATS.items()}
-CARD_MODE_STATS = CharacterStats(atk=BASE_ATK, defense=BASE_DEF, mag=BASE_MAG)
 
 
 def team_is_valid(team) -> bool:
@@ -54,5 +53,5 @@ def team_is_valid(team) -> bool:
   return len(team) == 3 and len(set(team)) == 3 and all(name in CHARACTERS for name in team)
 
 
-__all__ = ["CARD_SKILLS", "CHARACTERS", "BASE_CHARACTER_STATS", "CHARACTER_STATS", "CARD_MODE_STATS",
+__all__ = ["CHARACTERS", "BASE_CHARACTER_STATS", "CHARACTER_STATS",
            "CharacterStats", "FIXED_COOLDOWNS", "team_is_valid"]

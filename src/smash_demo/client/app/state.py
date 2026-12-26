@@ -121,11 +121,7 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
     if app_state.picker == "level":
       return tuple(cpu_level_label(i, use_jp) for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
     seats = tuple(app_state.seat_label(i, use_jp) for i in range(len(app_state.levels)))
-    if app_state.local_mode != "card":
-      return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
-    if min(app_state.levels) > 0:
-      return seats + (("観戦開始" if use_jp else "Watch match"),)
-    return seats + (("試合開始" if use_jp else "Start match"),)
+    return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
   if stage == "level":
     return tuple(cpu_level_label(i, use_jp, gap="  ")
                  for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
@@ -246,7 +242,7 @@ class ClientAppState:
   ranking: Any = None
   # 0 = 1P, -1 = 2P. Positive values are the independent CPU levels.
   local_levels: dict = field(default_factory=lambda: {
-      "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, -1, 3],
+      "fixed": [0, 3], "doubles": [0, 3, -1, 3],
   })
   local_teams: dict = field(default_factory=lambda: {
       "fixed": [["Power", "Rainbless", "Speed"], random.sample(CHARACTERS, 3)],
@@ -290,7 +286,7 @@ class ClientAppState:
 
   @property
   def local_mode(self):
-    return "doubles" if self.doubles_mode else "fixed" if self.fixed_mode else "card"
+    return "doubles" if self.doubles_mode else "fixed"
 
   @property
   def levels(self):
