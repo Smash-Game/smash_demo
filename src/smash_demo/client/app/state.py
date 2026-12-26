@@ -280,6 +280,11 @@ class ClientAppState:
     return "fixed"
 
   @property
+  def doubles_mode(self):
+    # ダブルス廃止後も残る描画・入力分岐の参照用。分岐の撤去時に削除する。
+    return False
+
+  @property
   def levels(self):
     return self.rating_levels if self.rating_mode else self.local_levels[self.local_mode]
 

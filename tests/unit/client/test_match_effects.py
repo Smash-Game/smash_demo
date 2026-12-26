@@ -260,6 +260,16 @@ class SmashEffectTests(unittest.TestCase):
     player.is_broken = True
     self.assertEqual(ball_reflection_sources([ball_light], [player], [(40, 60)], {}), [])
 
+  def test_castles_draw_with_actual_client_state(self):
+    from smash_demo.client.app.state import ClientAppState
+    state = ClientAppState()
+    state.p1 = SimpleNamespace(fixed_team=("Power", "Rainbless", "Speed"))
+    state.p2 = SimpleNamespace(fixed_team=("Power", "Rainbless", "Giant"))
+    geom = SimpleNamespace(field_left=20, field_right=820, field_top=30, field_height=101)
+    pygame = MagicMock()
+    _draw_castles(pygame, MagicMock(), geom, state)
+    self.assertEqual(pygame.draw.rect.call_count, 6)
+
   def test_castles_use_main_skill_colors_and_doubles_seats(self):
     from smash_demo.client.presentation.theme import SKILL_COLORS
     pygame, screen = MagicMock(), MagicMock()

@@ -133,14 +133,14 @@ def handle_controller_inputs(
       continue
     if app_state.state == "tutorial_select":
       if player_index == 0:
-        from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
+        from smash_demo.client.app.tutorial import move_stage_selection, start_course, select_tutorial_category, tutorial_selection_back
         if data["skill_edges"][2]:
           tutorial_selection_back(app_state)
         elif data["confirm_edge"]:
           if tutorial.category is None:
             select_tutorial_category(app_state, ("basic", "character")[tutorial.category_cursor])
           else:
-            setup_lesson(app_state, assets, pygame_mod)
+            start_course(app_state, assets, pygame_mod)
         else:
           move_stage_selection(app_state, horizontal=horizontal, vertical=direction)
       continue
@@ -151,6 +151,11 @@ def handle_controller_inputs(
       elif player_index == 0 and data["confirm_edge"]:
         from smash_demo.client.app.tutorial import tutorial_confirm
         tutorial_confirm(app_state, assets, pygame_mod)
+      elif player_index == 0 and tutorial.course and tutorial.mode == "intro" and tutorial.variant == 0 and data["skill_edges"][0]:
+        from smash_demo.client.app.tutorial import LESSONS
+        if LESSONS[tutorial.index][1] is not None:
+          from smash_demo.client.app.tutorial_comparison import begin_comparison
+          begin_comparison(app_state, assets, pygame_mod)
       elif player_index == 0 and data["skill_edges"][2] and tutorial.mode != "complete":
         if tutorial.mode == "comparison_result":
           from smash_demo.client.app.tutorial_comparison import begin_comparison
@@ -496,6 +501,9 @@ def handle_controller_inputs(
               from smash_demo.client.app.tutorial_comparison import comparison_use_skill
               comparison_use_skill(app_state, player, idx)
             else:
+              from smash_demo.client.app.tutorial import course_allows_skill
+              if not course_allows_skill(tutorial, idx):
+                continue
               player.use_skill(idx, app_state.ball)
               if (getattr(app_state, 'rating_match_id', None) or
                   getattr(app_state, 'casual_replay_header', None)):

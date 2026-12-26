@@ -4,6 +4,7 @@ import math
 
 from smash_demo.shared.rules import CHARACTERS, MAX_SP
 from smash_demo.shared.simulation import determine_winner
+from smash_demo.client.app.tutorial_guides import exercise_count
 
 @dataclass
 class Tutorial:
@@ -42,6 +43,13 @@ class Tutorial:
   show_opponent_hp: bool = False
   comparison: object = None
   comparison_no_ball: bool = False
+  course: bool = False
+  variant: int = 0
+  initial_blood: float = 0.0
+  initial_enemy_st: float = 0.0
+  poison_due: float = 0.0
+  retry_count: int = 0
+  serve_delay: float = 0.0
 
 
 # Basic actions precede a main and a sub lesson for every character.
@@ -55,6 +63,24 @@ LESSONS = (("move", None), ("hit", None), ("defend", None), ("lose", None), ("go
 def category_indices(category):
   return [i for i, (_, character) in enumerate(LESSONS)
           if (character is None) == (category == "basic")]
+
+
+def selection_indices(category):
+  """One card per character; basic chapters remain directly selectable."""
+  return [i for i in category_indices(category) if category == "basic" or LESSONS[i][0] == "main"]
+
+
+def course_indices(tutorial):
+  kind, character = LESSONS[tutorial.index]
+  if character is None:
+    return category_indices("basic")
+  return [i for i, (_, name) in enumerate(LESSONS) if name == character]
+
+
+def start_course(app, assets, pygame_mod):
+  app.tutorial.course = True
+  app.tutorial.variant = 0
+  setup_lesson(app, assets, pygame_mod)
 
 
 def select_tutorial_category(app, category):
@@ -80,6 +106,10 @@ def start_tutorial(app, assets, pygame_mod):
 
 
 def show_stage_select(app):
+  t = app.tutorial
+  if t.category == "character" and LESSONS[t.index][1] is not None:
+    t.index = LESSONS.index(("main", LESSONS[t.index][1]))
+  t.course, t.variant = False, 0
   app.tutorial.mode = "select"
   app.tutorial.complete = False
   app.state = "tutorial_select"
@@ -91,7 +121,7 @@ def move_stage_selection(app, horizontal=0, vertical=0):
     if horizontal or vertical:
       t.category_cursor = (t.category_cursor + (horizontal or vertical)) % 2
     return
-  indices = category_indices(t.category)
+  indices = selection_indices(t.category)
   if t.index not in indices:
     t.index = indices[0]
   position = indices.index(t.index)
@@ -114,6 +144,7 @@ def end_tutorial(app):
 
 
 def setup_lesson(app, assets, pygame_mod):
+  app.tutorial.retry_count = 0
   app.tutorial.successes = 0
   app.tutorial.attempts = 0
   app.tutorial.comparison = None
@@ -129,9 +160,15 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   others = [name for name in CHARACTERS if name != character]
   app.teams[0] = ([character, others[0], others[1]] if kind == "sub"
                   else [others[0], others[1], character])
+  if tutorial.course:
+    # Keep practice independent from the user's saved opponent composition.
+    app.teams[1] = ["Rainbless", "Speed", "Power"]
+    tutorial.comparison_no_ball = False
   create_match_entities(pygame_mod, app, assets)
   app.state, app.winner, app.show_help_in_game = "playing", None, False
   tutorial.phase, tutorial.cleared_for = 0, 0.0
+  tutorial.serve_delay = 0.0
+  tutorial.poison_due = 0.0
   tutorial.mode = "intro" if intro else "active"
   tutorial.clear_selection = 0
   tutorial.attempts += 1
@@ -194,13 +231,128 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   tutorial.activation_hits = 0
   tutorial.target_hp = app.p2.hp
   tutorial.initial_sub_uses = app.p1.basic_uses[0]
+  tutorial.initial_blood = app.p1.blood_points
+  tutorial.initial_enemy_st = app.p2.stamina
+  if tutorial.course:
+    configure_course_attempt(app)
+
+
+def configure_course_attempt(app):
+  """Preset a repeatable practice situation; never alter the shared rules."""
+  t, p, enemy, ball = app.tutorial, app.p1, app.p2, app.ball
+  kind, character = LESSONS[t.index]
+  g = app.geometry
+  t.serve_delay = 0.8
+  # Most initial drills have a predictable straight serve, so a failed
+  # timing can be retried without a long rally or a random opponent.
+  def solo():
+    t.solo = True
+    enemy.is_cpu = False
+    enemy.x = g.width + 200
+    t.show_opponent_hp = True
+
+  def serve(y=None, toward_enemy=False):
+    ball.x = g.center_x
+    ball.y = p.y if y is None else y
+    ball.vx = ball.normal_speed * (1 if toward_enemy else -1)
+    ball.vy = 0
+
+  if kind in ("hit", "goal", "stamina", "break", "sp", "smash"):
+    serve()
+    if kind == "hit":
+      ball.y = p.y + (55 if t.successes % 2 == 0 else -75) if t.successes else p.y
+  if kind == "match":
+    # A real short match rather than counting damage events through auto-heal.
+    enemy.hp = min(30, enemy.max_hp)
+    enemy.cpu_level = 1
+    p.hp = p.max_hp
+    t.show_opponent_hp = True
+    serve()
+  if character is None:
+    return
+  t.show_opponent_hp = True
+  if character == "Haste" and kind == "main":
+    solo()
+    # First return to the rift, then a second controlled slash exercise.
+    t.comparison_no_ball = True
+    serve()
+  elif character == "Speed" and kind == "main":
+    solo()
+    serve(p.y + 115)
+  elif character == "Giant" and kind == "main":
+    solo()
+    serve(p.y + (70 if t.variant else 0))
+  elif character == "Power":
+    # Shorter flight leaves beginners time to activate and see the effect.
+    p.x += 100
+    t.serve_delay = 0.5
+    if t.variant or kind == "sub":
+      solo()
+      serve()
+    else:
+      # Hit a stationary opponent so the ST-cost bonus is visible.
+      enemy.is_cpu = False
+      serve()
+  elif character == "Booom" and kind == "main":
+    from smash_demo.shared.rules.skills import BOOOM_MAX_STACKS
+    p.booom_stacks = BOOOM_MAX_STACKS if t.variant else 1
+    if t.variant:
+      solo()
+      serve(toward_enemy=True)
+    else:
+      enemy.is_cpu = False
+      serve(toward_enemy=True)
+  elif character == "Booom" and kind == "sub":
+    enemy.is_cpu = False
+    serve(toward_enemy=True)
+  elif character in ("Rainbless", "Drinker") and (kind == "sub" or character == "Rainbless" or t.variant):
+    solo()
+    if character == "Rainbless" and kind == "sub":
+      serve(g.field_top + 60)
+      ball.x = g.field_left + 190
+    else:
+      t.comparison_no_ball = True
+    if character == "Drinker" and t.variant:
+      from smash_demo.shared.rules.skills import DRINKER_ALCOHOL_MAX
+      p.alcohol = DRINKER_ALCOHOL_MAX
+  elif character == "Giant" and kind == "sub":
+    solo()
+    t.comparison_no_ball = True
+  elif character == "Shrine Maiden":
+    solo()
+    if kind == "main":
+      p.miko_next = t.variant
+      if t.variant == 1:
+        serve(g.field_top + 60)
+      else:
+        t.comparison_no_ball = True
+    else:
+      t.comparison_no_ball = True
+  elif character == "Grim Reaper":
+    solo()
+    serve()
+    if kind == "main" and not t.variant:
+      from smash_demo.shared.rules.skills import GRIM_BLOOD_THRESHOLD
+      p.blood_points = GRIM_BLOOD_THRESHOLD
+      t.comparison_no_ball = True
+      t.initial_blood = p.blood_points
+  elif character == "Poisoner":
+    solo()
+    serve()
+  elif character == "Haste" and kind == "sub":
+    solo()
+    serve()
+  if kind == "sub" and character == "Speed":
+    solo()
+    serve(p.y + 120)
+
 
 
 def tutorial_confirm(app, assets, pygame_mod):
   """Start an explanation, or advance only after the player confirms a clear."""
   t = app.tutorial
   if t.mode == "intro":
-    if LESSONS[t.index][1] is not None:
+    if LESSONS[t.index][1] is not None and not t.course:
       from smash_demo.client.app.tutorial_comparison import begin_comparison
       begin_comparison(app, assets, pygame_mod)
     else:
@@ -219,7 +371,10 @@ def tutorial_confirm(app, assets, pygame_mod):
     t.comparison_no_ball = False
     setup_attempt(app, assets, pygame_mod, intro=False)
   elif t.mode == "success" and t.success_ready:
-    t.mode = "cleared"
+    if t.course:
+      next_course_step(app, assets, pygame_mod)
+    else:
+      t.mode = "cleared"
   elif t.mode == "cleared":
     if t.clear_selection == 2:
       show_stage_select(app)
@@ -228,7 +383,7 @@ def tutorial_confirm(app, assets, pygame_mod):
       setup_lesson(app, assets, pygame_mod)
       return
     category = t.category or ("basic" if LESSONS[t.index][1] is None else "character")
-    indices = category_indices(category)
+    indices = course_indices(t)
     if t.index == indices[-1]:
       t.complete = True
       t.mode = "complete"
@@ -237,6 +392,27 @@ def tutorial_confirm(app, assets, pygame_mod):
       setup_lesson(app, assets, pygame_mod)
   elif t.mode == "complete":
     show_stage_select(app)
+
+
+def next_course_step(app, assets, pygame_mod):
+  t = app.tutorial
+  kind, character = LESSONS[t.index]
+  if t.variant + 1 < exercise_count(kind, character):
+    t.variant += 1
+    t.retry_count = 0
+    t.comparison_no_ball = False
+    setup_attempt(app, assets, pygame_mod, intro=True)
+    return
+  sequence = course_indices(t)
+  if t.index == sequence[-1]:
+    t.mode, t.complete = "complete", True
+    return
+  t.index = sequence[sequence.index(t.index) + 1]
+  t.variant = 0
+  setup_lesson(app, assets, pygame_mod)
+  # One reading pause per concept, no result/confirmation screens between drills.
+  if character is None:
+    t.mode = "active"
 
 
 def prepare_tutorial_tick(app):
@@ -271,6 +447,8 @@ def tutorial_locks_player_movement(tutorial, ball=None, player=None):
                 and comparison.kind == "main" and comparison.phase == 1))
   if tutorial.mode != "active":
     return False
+  if tutorial.course and character == "Shrine Maiden" and tutorial.variant == 1 and kind == "main":
+    return True
   return (kind in ("defend", "lose")
           or (kind == "subs" and tutorial.phase == 0)
           or (kind == "sub" and character == "Rainbless"))
@@ -282,6 +460,10 @@ def recover_practice_health(app, dt):
   if t is None or t.mode not in ("active", "success"):
     return
   kind, character = LESSONS[t.index]
+  if t.course and (kind == "match" or character is not None):
+    # Preserve cause/effect (healing, poison, lifesteal, blood and damage).
+    # Failed attempts are reset as a whole rather than silently healing HP.
+    return
   for player in (app.p1, app.p2):
     if (player is app.p2 and kind == "goal") or (player is app.p1 and kind == "lose"):
       continue
@@ -298,7 +480,73 @@ def observe_tutorial(app):
     return
   kind, character = LESSONS[t.index]
   p, ball = app.p1, app.ball
-  if kind == "move":
+  # Guided variants use measured in-game effects, not merely key presses.
+  if t.course and kind == "match":
+    done = determine_winner(p, app.p2) == 1
+  elif t.course and kind == "main" and character == "Haste" and t.variant == 0:
+    if t.phase == 0 and p.haste_rift is not None:
+      t.phase = 1
+    if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x-p.haste_rift[0], p.y-p.haste_rift[1]) >= 60:
+      t.phase = 2
+    done = t.phase == 2 and p.haste_warp_trail is not None
+  elif t.course and kind == "main" and character == "Haste":
+    if t.phase == 0 and p.haste_rift is not None:
+      t.phase = 1
+    if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x-p.haste_rift[0], p.y-p.haste_rift[1]) >= 60:
+      t.phase = 2
+    if t.phase == 2 and p.haste_rift is not None and p.slot_cooldowns[2] <= 0 and t.comparison_no_ball:
+      # Release a predictable ordinary ball after the rift is ready.
+      ball.x = min(app.geometry.center_x, p.haste_rift[0] + 165)
+      ball.y = p.haste_rift[1]
+      ball.vx, ball.vy = -ball.normal_speed, 0.0
+      t.comparison_no_ball = False
+    if t.phase == 2 and p.haste_rift is None and p.haste_slash is not None:
+      t.phase = 3
+    done = t.phase == 3 and ball.haste_boost > 0 and ball.last_touch_pid == p.pid
+  elif t.course and kind == "main" and character == "Drinker" and t.variant:
+    if p.is_broken:
+      t.phase = 1
+    done = t.phase == 1 and not p.is_broken and p.alcohol == 0
+  elif t.course and kind == "main" and character == "Shrine Maiden":
+    if t.variant == 0:
+      done = p.miko_timers[0] > 0
+    elif t.variant == 1:
+      if p.miko_timers[1] > 0:
+        t.phase = 1
+      done = t.phase == 1 and p.hp < t.initial_hp
+    else:
+      done = p.miko_timers[2] > 0 and p.hp > t.initial_hp + 1
+  elif t.course and kind == "main" and character == "Grim Reaper":
+    done = p.blood_points > t.initial_blood if t.variant else p.grim_active
+  elif t.course and kind == "sub" and character == "Grim Reaper":
+    if p.grim_sub_timer > 0:
+      t.phase = 1
+    done = t.phase == 1 and p.hp > t.last_hp and app.p2.hp < t.target_hp
+  elif t.course and character == "Poisoner":
+    if ball.poison_pending[app.p2.side] and (kind != "main" or t.variant or p.poison_main_timer > 0):
+      if not t.phase:
+        t.target_hp = app.p2.hp
+        t.poison_due = min(ball.poison_pending[app.p2.side])
+      t.phase = 1
+    done = (t.phase == 1 and ball.elapsed >= t.poison_due
+            and t.poison_due not in ball.poison_pending[app.p2.side]
+            and app.p2.hp < t.target_hp and (not t.variant or p.poison_passive_cd > 0))
+  elif t.course and character == "Power":
+    if (p.power_timer if kind == "main" else p.basic_power_timer) > 0:
+      t.phase = 1
+    if kind == "main" and not t.variant:
+      done = t.phase == 1 and p.power_timer > 0 and app.p2.stamina < t.initial_enemy_st
+    else:
+      done = t.phase == 1 and (p.power_timer if kind == "main" else p.basic_power_timer) > 0 and app.p2.hp < t.target_hp
+  elif t.course and kind == "main" and character == "Booom" and t.variant:
+    if ball.booom_owner == p.pid:
+      t.phase = 1
+    done = t.phase == 1 and ball.booom_blast is not None and app.p2.hp < t.target_hp
+  elif t.course and kind == "sub" and character == "Booom":
+    if app.p2.booom_debuff_timer > 0:
+      t.phase = 1
+    done = t.phase == 1 and app.p2.stamina < t.initial_enemy_st
+  elif kind == "move":
     dx = p.x - t.start_position[0]
     dy = p.y - t.start_position[1]
     if t.phase == 0 and dy <= -70:
@@ -427,7 +675,7 @@ def observe_tutorial(app):
       t.start_position = (p.x, p.y)
       t.phase = 1
       t.activation_hits = ball.hit_count
-    if t.phase == 1 and p.speed_timer > 0 and math.hypot(p.x - t.start_position[0], p.y - t.start_position[1]) >= 100:
+    if t.phase == 1 and p.speed_timer > 0 and math.hypot(p.x - t.start_position[0], p.y - t.start_position[1]) >= (80 if t.course else 100):
       t.phase = 2
     done = t.phase == 2 and p.speed_timer > 0 and ball.last_touch_pid == p.pid and ball.hit_count > t.activation_hits
   else:
@@ -461,9 +709,20 @@ def advance_tutorial(app, assets, pygame_mod, dt):
     t.cleared_for += dt
     if t.success_waits_for_ball and _ball_at_wall(app.ball, dt):
       t.success_wall_seen = True
+    if t.course:
+      # Short, readable success feedback. No mandatory wall wait or OK modal.
+      t.success_ready = t.cleared_for >= (1.5 if character_observation(t) else 0.95)
+      if t.success_ready:
+        kind, character = LESSONS[t.index]
+        if kind == "hit" and t.successes < 3:
+          setup_attempt(app, assets, pygame_mod)
+        else:
+          next_course_step(app, assets, pygame_mod)
+      return
     t.success_ready = (t.cleared_for >= 1.2 and
                        (not t.success_waits_for_ball or t.success_wall_seen or t.cleared_for >= 6.0))
     return
+  t.serve_delay = max(0.0, t.serve_delay - dt)
   t.attempt_elapsed += dt
   t.dash_window = max(0.0, t.dash_window - dt)
   observe_tutorial(app)
@@ -490,9 +749,43 @@ def advance_tutorial(app, assets, pygame_mod, dt):
              "Giant": app.p1.giant_timer}[character]
     if timer <= 0:
       retry = True
+  if t.course and (retry or t.attempt_elapsed >= (75.0 if kind == "match" else 16.0)
+                   or (kind != "lose" and app.p1.hp <= 0)
+                   or (kind not in ("goal", "match") and app.p2.hp <= 0)):
+    retry_course_step(app, assets, pygame_mod)
+    return
   if retry:
     t.phase = 0
     t.feedback, t.attempt_elapsed = "retry", 0.0
     if kind == "sub" and character == "Rainbless":
       app.p1.hp = min(app.p1.hp, app.p1.max_hp - 30)
   t.last_hp, t.last_stamina, t.last_shield = app.p1.hp, app.p1.stamina, app.p1.shield_amount
+
+
+def character_observation(tutorial):
+  kind, character = LESSONS[tutorial.index]
+  return kind in ("defend", "lose", "break") or character in ("Rainbless", "Drinker", "Shrine Maiden", "Grim Reaper", "Poisoner")
+
+
+def retry_course_step(app, assets, pygame_mod):
+  t = app.tutorial
+  t.retry_count += 1
+  t.comparison_no_ball = False
+  setup_attempt(app, assets, pygame_mod, feedback="retry")
+
+
+def course_allows_skill(tutorial, slot):
+  if tutorial is None or not tutorial.course or tutorial.mode != "active":
+    return True
+  kind, character = LESSONS[tutorial.index]
+  if kind == "match":
+    return True
+  if kind == "smash":
+    return slot == 3
+  if kind == "subs":
+    return slot == tutorial.phase
+  if character:
+    if kind == "main" and character in ("Grim Reaper", "Poisoner") and tutorial.variant:
+      return False
+    return slot == (2 if kind == "main" else 0) or (kind == "sub" and character == "Haste" and slot == 3)
+  return False

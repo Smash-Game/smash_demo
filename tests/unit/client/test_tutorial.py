@@ -139,6 +139,12 @@ class TutorialTests(unittest.TestCase):
         elif kind == "sub" and character == "Booom":
           ball.update(0.016, player, self.app.p2)
           observe_tutorial(self.app)
+        elif character == "Poisoner":
+          if kind == "main":
+            ball.update(0.016, player, self.app.p2)
+          else:
+            ball._damage_castle(self.app.p2, player)
+          observe_tutorial(self.app)
         elif kind == "main" and character == "Grim Reaper":
           ball._damage_castle(self.app.p2, player)
           observe_tutorial(self.app)
@@ -494,7 +500,8 @@ class TutorialTests(unittest.TestCase):
     self.app.tutorial.mode = "success"
     self.app.tutorial.success_ready = True
     handle_controller_inputs(self.app, {42: data}, [], controllers, self.assets, pygame, False)
-    self.assertEqual(self.app.tutorial.mode, "cleared")
+    self.assertEqual(self.app.tutorial.mode, "active")
+    self.assertEqual(LESSONS[self.app.tutorial.index], ("hit", None))
 
   def test_stage_selection_and_clear_navigation(self):
     controllers = ControllerManager()

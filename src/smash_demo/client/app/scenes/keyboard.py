@@ -259,7 +259,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif key in (pygame_mod.K_SPACE, pygame_mod.K_RETURN, pygame_mod.K_KP_ENTER):
       menu_confirm(app_state, assets, pygame_mod)
   elif st == "tutorial_select":
-    from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
+    from smash_demo.client.app.tutorial import move_stage_selection, start_course, select_tutorial_category, tutorial_selection_back
     if key in (pygame_mod.K_LEFT, pygame_mod.K_a):
       move_stage_selection(app_state, horizontal=-1)
     elif key in (pygame_mod.K_RIGHT, pygame_mod.K_d):
@@ -272,7 +272,7 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
       if app_state.tutorial.category is None:
         select_tutorial_category(app_state, ("basic", "character")[app_state.tutorial.category_cursor])
       else:
-        setup_lesson(app_state, assets, pygame_mod)
+        start_course(app_state, assets, pygame_mod)
     elif key == pygame_mod.K_ESCAPE:
       tutorial_selection_back(app_state)
   elif st == "doubles_setup":
@@ -474,6 +474,14 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     if tutorial and key == pygame_mod.K_ESCAPE:
       from smash_demo.client.app.tutorial import show_stage_select
       show_stage_select(app_state)
+    elif tutorial and tutorial.course and tutorial.mode == "active" and key == pygame_mod.K_BACKSPACE:
+      from smash_demo.client.app.tutorial import retry_course_step
+      retry_course_step(app_state, assets, pygame_mod)
+    elif tutorial and tutorial.course and tutorial.mode == "intro" and tutorial.variant == 0 and key == pygame_mod.K_c:
+      from smash_demo.client.app.tutorial import LESSONS
+      if LESSONS[tutorial.index][1] is not None:
+        from smash_demo.client.app.tutorial_comparison import begin_comparison
+        begin_comparison(app_state, assets, pygame_mod)
     elif tutorial and tutorial.mode == "comparison_result" and key == pygame_mod.K_BACKSPACE:
       from smash_demo.client.app.tutorial_comparison import begin_comparison
       begin_comparison(app_state, assets, pygame_mod)
@@ -510,6 +518,9 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
                 from smash_demo.client.app.tutorial_comparison import comparison_use_skill
                 comparison_use_skill(app_state, player, idx)
               else:
+                from smash_demo.client.app.tutorial import course_allows_skill
+                if not course_allows_skill(tutorial, idx):
+                  continue
                 player.use_skill(idx, app_state.ball)
                 if (getattr(app_state, 'rating_match_id', None) or
                     getattr(app_state, 'casual_replay_header', None)):
