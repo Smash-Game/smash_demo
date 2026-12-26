@@ -158,6 +158,9 @@ class ClientAppState:
 
   p2_is_cpu: bool = True
   fixed_mode: bool = True
+  # ダブルス廃止後も残る描画・入力分岐とチュートリアルの参照用。
+  # これらの分岐・状態保存を撤去する際に削除する。
+  doubles_mode: bool = False
   extra_players: list[Any] = field(default_factory=list)
 
   online_client: Any = None
@@ -278,11 +281,6 @@ class ClientAppState:
   @property
   def local_mode(self):
     return "fixed"
-
-  @property
-  def doubles_mode(self):
-    # ダブルス廃止後も残る描画・入力分岐の参照用。分岐の撤去時に削除する。
-    return False
 
   @property
   def levels(self):

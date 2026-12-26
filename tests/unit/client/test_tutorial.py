@@ -47,6 +47,17 @@ class TutorialTests(unittest.TestCase):
     else:
       tutorial_confirm(self.app, self.assets, pygame)
 
+  def test_start_and_end_restore_modes(self):
+    app = ClientAppState(p2_is_cpu=True, online_mode=True)
+    original_modes = (app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode)
+    start_tutorial(app, self.assets, pygame)
+    self.assertEqual(app.state, "tutorial_select")
+    self.assertEqual((app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode),
+                     (True, False, False, False))
+    end_tutorial(app)
+    self.assertEqual((app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode),
+                     original_modes)
+
   def test_basic_objectives_require_real_state_changes(self):
     t = self.app.tutorial
     self.assertEqual(t.mode, "intro")
