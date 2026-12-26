@@ -144,6 +144,16 @@ def handle_controller_inputs(
         else:
           move_stage_selection(app_state, horizontal=horizontal, vertical=direction)
       continue
+    if app_state.state == "playing" and tutorial and tutorial.course:
+      if player_index != 0:
+        continue
+      if data["options_edge"] and tutorial.mode in ("active","review"):
+        tutorial.mode = "review" if tutorial.mode == "active" else "active"
+        continue
+      if tutorial.mode == "review" and data["skill_edges"][0]:
+        from smash_demo.client.app.tutorial import retry_course_step
+        retry_course_step(app_state, assets, pygame_mod)
+        continue
     if (app_state.state == "playing" and tutorial
         and tutorial.mode not in ("active", "comparison_active") and not data["options_edge"]):
       if player_index == 0 and tutorial.mode == "cleared" and (horizontal or direction):
@@ -151,11 +161,6 @@ def handle_controller_inputs(
       elif player_index == 0 and data["confirm_edge"]:
         from smash_demo.client.app.tutorial import tutorial_confirm
         tutorial_confirm(app_state, assets, pygame_mod)
-      elif player_index == 0 and tutorial.course and tutorial.mode == "intro" and tutorial.variant == 0 and data["skill_edges"][0]:
-        from smash_demo.client.app.tutorial import LESSONS
-        if LESSONS[tutorial.index][1] is not None:
-          from smash_demo.client.app.tutorial_comparison import begin_comparison
-          begin_comparison(app_state, assets, pygame_mod)
       elif player_index == 0 and data["skill_edges"][2] and tutorial.mode != "complete":
         if tutorial.mode == "comparison_result":
           from smash_demo.client.app.tutorial_comparison import begin_comparison
@@ -482,6 +487,8 @@ def handle_controller_inputs(
         and (tutorial or app_state.match_elapsed > 0)
         and app_state.online_client is None
     ):
+      if tutorial and player_index != 0:
+        continue
       player = (
           next(
               (

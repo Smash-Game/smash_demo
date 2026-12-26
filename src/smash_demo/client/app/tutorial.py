@@ -50,6 +50,10 @@ class Tutorial:
   poison_due: float = 0.0
   retry_count: int = 0
   serve_delay: float = 0.0
+  demo: object = None
+  demo_render: object = None
+  retry_reason: str = ""
+  success_summary: tuple = ()
 
 
 # Basic actions precede a main and a sub lesson for every character.
@@ -99,8 +103,8 @@ def tutorial_selection_back(app):
 
 def start_tutorial(app, assets, pygame_mod):
   app.tutorial = Tutorial([list(team) for team in app.teams],
-                          (app.fixed_mode, app.p2_is_cpu, app.online_mode))
-  app.fixed_mode, app.p2_is_cpu, app.online_mode = True, False, False
+                          (app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode))
+  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = True, False, False, False
   setup_lesson(app, assets, pygame_mod)
   show_stage_select(app)
 
@@ -110,6 +114,7 @@ def show_stage_select(app):
   if t.category == "character" and LESSONS[t.index][1] is not None:
     t.index = LESSONS.index(("main", LESSONS[t.index][1]))
   t.course, t.variant = False, 0
+  t.demo = t.demo_render = None
   app.tutorial.mode = "select"
   app.tutorial.complete = False
   app.state = "tutorial_select"
@@ -139,7 +144,7 @@ def end_tutorial(app):
   if tutorial is None:
     return
   app.teams = tutorial.saved_teams
-  app.fixed_mode, app.p2_is_cpu, app.online_mode = tutorial.saved_modes
+  app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode = tutorial.saved_modes
   app.tutorial = None
 
 
@@ -177,6 +182,10 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   tutorial.tracked_phase = 0
   tutorial.phase_elapsed = 0.0
   tutorial.feedback = feedback
+  tutorial.demo = tutorial.demo_render = None
+  tutorial.success_summary = ()
+  if not feedback:
+    tutorial.retry_reason = ""
   tutorial.absorbed = 0.0
   tutorial.success_ready = False
   tutorial.success_wall_seen = False
@@ -235,6 +244,11 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   tutorial.initial_enemy_st = app.p2.stamina
   if tutorial.course:
     configure_course_attempt(app)
+    tutorial.start_position = (app.p1.x, app.p1.y)
+    tutorial.initial_hp, tutorial.initial_stamina = app.p1.hp, app.p1.stamina
+    tutorial.target_hp = app.p2.hp
+    tutorial.last_hp, tutorial.last_stamina = app.p1.hp, app.p1.stamina
+    tutorial.last_opponent_hp = app.p2.hp
 
 
 def configure_course_attempt(app):
@@ -260,7 +274,7 @@ def configure_course_attempt(app):
   if kind in ("hit", "goal", "stamina", "break", "sp", "smash"):
     serve()
     if kind == "hit":
-      ball.y = p.y + (55 if t.successes % 2 == 0 else -75) if t.successes else p.y
+      ball.y = p.y + (32 if t.retry_count and t.retry_count % 2 else 0)
   if kind == "match":
     # A real short match rather than counting damage events through auto-heal.
     enemy.hp = min(30, enemy.max_hp)
@@ -351,7 +365,9 @@ def configure_course_attempt(app):
 def tutorial_confirm(app, assets, pygame_mod):
   """Start an explanation, or advance only after the player confirms a clear."""
   t = app.tutorial
-  if t.mode == "intro":
+  if t.mode == "review":
+    t.mode = "active"
+  elif t.mode == "intro":
     if LESSONS[t.index][1] is not None and not t.course:
       from smash_demo.client.app.tutorial_comparison import begin_comparison
       begin_comparison(app, assets, pygame_mod)
@@ -410,9 +426,7 @@ def next_course_step(app, assets, pygame_mod):
   t.index = sequence[sequence.index(t.index) + 1]
   t.variant = 0
   setup_lesson(app, assets, pygame_mod)
-  # One reading pause per concept, no result/confirmation screens between drills.
-  if character is None:
-    t.mode = "active"
+  # Each new concept gets its own visual explanation, never two practice rounds.
 
 
 def prepare_tutorial_tick(app):
@@ -460,7 +474,7 @@ def recover_practice_health(app, dt):
   if t is None or t.mode not in ("active", "success"):
     return
   kind, character = LESSONS[t.index]
-  if t.course and (kind == "match" or character is not None):
+  if t.course:
     # Preserve cause/effect (healing, poison, lifesteal, blood and damage).
     # Failed attempts are reset as a whole rather than silently healing HP.
     return
@@ -690,6 +704,8 @@ def observe_tutorial(app):
     t.success_wall_seen = _ball_at_wall(ball) or kind in ("defend", "lose", "goal", "smash", "match")
     t.success_ready = False
     t.mode = "success"
+    if t.course:
+      t.success_summary = course_result(app)
 
 
 def _ball_at_wall(ball, dt=0.0):
@@ -711,13 +727,9 @@ def advance_tutorial(app, assets, pygame_mod, dt):
       t.success_wall_seen = True
     if t.course:
       # Short, readable success feedback. No mandatory wall wait or OK modal.
-      t.success_ready = t.cleared_for >= (1.5 if character_observation(t) else 0.95)
+      t.success_ready = t.cleared_for >= (2.0 if character_observation(t) else 1.5)
       if t.success_ready:
-        kind, character = LESSONS[t.index]
-        if kind == "hit" and t.successes < 3:
-          setup_attempt(app, assets, pygame_mod)
-        else:
-          next_course_step(app, assets, pygame_mod)
+        next_course_step(app, assets, pygame_mod)
       return
     t.success_ready = (t.cleared_for >= 1.2 and
                        (not t.success_waits_for_ball or t.success_wall_seen or t.cleared_for >= 6.0))
@@ -749,10 +761,13 @@ def advance_tutorial(app, assets, pygame_mod, dt):
              "Giant": app.p1.giant_timer}[character]
     if timer <= 0:
       retry = True
-  if t.course and (retry or t.attempt_elapsed >= (75.0 if kind == "match" else 16.0)
+  missed_serve = (t.course and kind in ("hit","goal","stamina","sp") and
+                  app.ball.castle_damage_cooldowns[app.p1.pid] > 0)
+  if t.course and (missed_serve or retry or t.attempt_elapsed >= (75.0 if kind == "match" else 16.0)
                    or (kind != "lose" and app.p1.hp <= 0)
                    or (kind not in ("goal", "match") and app.p2.hp <= 0)):
-    retry_course_step(app, assets, pygame_mod)
+    reason = "expired" if retry else "miss" if missed_serve or app.p1.hp <= 0 or app.p2.hp <= 0 else "timeout"
+    retry_course_step(app, assets, pygame_mod, reason)
     return
   if retry:
     t.phase = 0
@@ -767,11 +782,13 @@ def character_observation(tutorial):
   return kind in ("defend", "lose", "break") or character in ("Rainbless", "Drinker", "Shrine Maiden", "Grim Reaper", "Poisoner")
 
 
-def retry_course_step(app, assets, pygame_mod):
+def retry_course_step(app, assets, pygame_mod, reason="manual"):
   t = app.tutorial
   t.retry_count += 1
   t.comparison_no_ball = False
   setup_attempt(app, assets, pygame_mod, feedback="retry")
+  t.retry_reason = reason
+  t.serve_delay = max(t.serve_delay, 1.4)
 
 
 def course_allows_skill(tutorial, slot):
@@ -789,3 +806,34 @@ def course_allows_skill(tutorial, slot):
       return False
     return slot == (2 if kind == "main" else 0) or (kind == "sub" and character == "Haste" and slot == 3)
   return False
+
+
+
+def course_result(app):
+  t,p,q,b = app.tutorial,app.p1,app.p2,app.ball
+  kind,character=LESSONS[t.index]
+  if kind=="move":
+    return ("目印をすべて通過", "All markers reached")
+  if kind=="hit":
+    return ("返球できた！", "Ball returned!")
+  if kind=="break":
+    return (f"STが {p.stamina:.0f} まで回復", f"ST recovered to {p.stamina:.0f}")
+  if kind=="sp":
+    return (f"SP {p.sp:.0f}：スマッシュ準備完了", f"SP {p.sp:.0f}: smash ready")
+  if kind=="stamina":
+    return (f"ST {p.stamina:.0f} / SP {p.sp:.0f}", f"ST {p.stamina:.0f} / SP {p.sp:.0f}")
+  if kind=="subs":
+    return ("回復とダッシュを体験！", "Healing and dash practiced!")
+  if character=="Haste" and kind=="main":
+    return ("斬撃で球を返した！", "Slash returned the ball!") if t.variant else ("裂け目に戻れた！", "Returned to the rift!")
+  if character=="Speed":
+    return ("高速移動で球に追いついた！", "Reached the ball with boosted movement!")
+  if character=="Giant" and kind=="main":
+    return (f"拡大したオーラで返球・ST {p.stamina:.0f}", f"Expanded aura returned the ball; ST {p.stamina:.0f}")
+  if character=="Power" and kind=="main" and not t.variant or character=="Booom" and (kind=="sub" or not t.variant):
+    return (f"相手 ST {q.stamina:.0f}", f"Enemy ST {q.stamina:.0f}")
+  if character=="Giant" or character=="Drinker":
+    return (f"HP {p.hp:.0f} / ST {p.stamina:.0f}", f"HP {p.hp:.0f} / ST {p.stamina:.0f}")
+  if character=="Poisoner":
+    return (f"毒ダメージを確認！ 敵HP {q.hp:.0f}", f"Poison damage confirmed! Enemy HP {q.hp:.0f}")
+  return (f"自分 HP {p.hp:.0f} / 相手 HP {q.hp:.0f}", f"Your HP {p.hp:.0f} / Enemy HP {q.hp:.0f}")

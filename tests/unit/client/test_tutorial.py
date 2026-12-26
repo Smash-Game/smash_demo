@@ -31,6 +31,7 @@ class TutorialTests(unittest.TestCase):
     self.assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None,
                                   smash_ball_img=None)
     self.original_teams = [team.copy() for team in self.app.teams]
+    self.original_modes = (self.app.fixed_mode,self.app.doubles_mode,self.app.p2_is_cpu,self.app.online_mode)
     start_tutorial(self.app, self.assets, pygame)
     setup_lesson(self.app, self.assets, pygame)
     self.app.tutorial.category = "basic"
@@ -169,8 +170,8 @@ class TutorialTests(unittest.TestCase):
   def test_exit_restores_team_and_modes(self):
     end_tutorial(self.app)
     self.assertEqual(self.app.teams, self.original_teams)
-    self.assertTrue(self.app.fixed_mode)
-    self.assertTrue(self.app.p2_is_cpu)
+    # Restore the original settings, not a historical default value.
+    self.assertEqual((self.app.fixed_mode,self.app.doubles_mode,self.app.p2_is_cpu,self.app.online_mode), self.original_modes)
     self.assertIsNone(self.app.tutorial)
 
   def test_expired_skill_keeps_live_rally_and_can_be_retried(self):
@@ -500,8 +501,10 @@ class TutorialTests(unittest.TestCase):
     self.app.tutorial.mode = "success"
     self.app.tutorial.success_ready = True
     handle_controller_inputs(self.app, {42: data}, [], controllers, self.assets, pygame, False)
-    self.assertEqual(self.app.tutorial.mode, "active")
+    self.assertEqual(self.app.tutorial.mode, "intro")
     self.assertEqual(LESSONS[self.app.tutorial.index], ("hit", None))
+    handle_controller_inputs(self.app, {42: data}, [], controllers, self.assets, pygame, False)
+    self.assertEqual(self.app.tutorial.mode, "active")
 
   def test_stage_selection_and_clear_navigation(self):
     controllers = ControllerManager()

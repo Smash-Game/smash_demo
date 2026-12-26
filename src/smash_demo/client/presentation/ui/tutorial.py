@@ -679,13 +679,13 @@ def _course_instruction(app, jp, keys):
   def lang(a, b): return (a, b)[idx]
   slot = keys[2 if kind == "main" else 0]
   if t.mode == "success":
-    return lang("成功！ 次の練習へ", "Great! Next exercise"), lang("効果を見届けよう", "Observe the result")
+    return lang("成功！ 次の練習へ", "Great! Next exercise"), (t.success_summary[idx] if t.success_summary else lang("効果を見届けよう", "Observe the result"))
   if not character:
     if kind == "move":
       direction = (lang("上", "up"), lang("下", "down"), lang("右", "right"))[min(t.phase, 2)]
       action = lang(f"光る目印へ移動：{direction}", f"Move to the marker: {direction}")
     elif kind == "hit":
-      action = lang(f"球を弾こう  {t.successes + 1}/3", f"Return the ball  {t.successes + 1}/3")
+      action = lang("球を弾こう", "Return the ball")
     elif kind == "smash":
       action = lang(f"返球して [{keys[3]}] でスマッシュ", f"Return, then press [{keys[3]}] to smash") if t.phase < 2 else lang("城への着弾を見よう", "Watch the castle impact")
     elif kind == "subs":
@@ -814,34 +814,27 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
   targets = _course_targets(pg, geom, app, info)
   # Make the important HUD area visible even when the ordinary spotlight
   # dims the background; active play never hides the ball or opponent.
-  if t.mode == "intro" or t.complete:
-    rect = pg.Rect(0, 0, min(840, geom.width - 60), 400)
+  if t.mode in ("intro","review"):
+    from smash_demo.client.presentation.ui.tutorial_demo import draw_demo
+    concept = info.concept[lang] if info else (INTRO_JP[(kind,None)][0] if jp else note)
+    hint = info.hint[lang] if info else note
+    prompt = (("Enter：実践へ　Esc：選択へ" if jp else "Enter: Practice / Esc: Back") if keyboard
+              else ("下ボタン：実践へ　右ボタン：選択へ" if jp else "Bottom: Practice / Right: Back"))
+    if t.mode=="review" and not keyboard:
+      prompt += "　左ボタン：やり直し" if jp else " / Left: Retry"
+    draw_demo(pg,screen,geom,app,assets,controllers,title,action,concept,hint,prompt,
+              step,total,color,text_block=_text_block)
+    return
+  if t.complete:
+    rect = pg.Rect(0, 0, min(840, geom.width - 60), 300)
     rect.center = (geom.center_x, geom.center_y_int)
     pg.draw.rect(screen, (16, 26, 40), rect, border_radius=16)
     pg.draw.rect(screen, color, rect, 2, border_radius=16)
     x, w = rect.x+30, rect.width-60
-    headline = ("修了！" if jp else "Course complete!") if t.complete else title
-    y = _text_block(screen, assets.font_l, headline, x, rect.y+23, w, color, jp)
-    if t.complete:
-      summary = ("このキャラクターの基本性能を体験しました。別のキャラは選択画面から選んでください。" if jp else "You've practiced this character's core abilities. Choose another character from the menu.") if character else ("基本操作を学びました。次は対戦で遊んでみよう。" if jp else "You learned the basics. Try a match next.")
-      _text_block(screen, assets.font_m, summary, x, y+16, w, WHITE, jp)
-      prompt = ("決定：選択画面へ" if jp else "Confirm: return to selection")
-    else:
-      if character:
-        for i in range(5):
-          draw_difficulty_star(pg, screen, (x+10+i*23, y+14), 9, YELLOW if i<DIFFICULTY[character] else (75,85,100), i<DIFFICULTY[character])
-        y += 30
-      intro = info.concept[lang] if info else (INTRO_JP[(kind,None)][0] if jp else note)
-      y = _text_block(screen, assets.font_m, intro, x, y+8, w, WHITE, jp)
-      y = _text_block(screen, assets.font_m, action, x, y+12, w, YELLOW, jp)
-      if info:
-        _text_block(screen, assets.font_s, info.hint[lang], x, y+8, w, (181,204,220), jp)
-      prompt = ("Enter：開始　Esc：選択へ" if keyboard else "下ボタン：開始　右ボタン：選択へ") if jp else ("Enter: Start / Esc: Back" if keyboard else "Bottom: Start / Right: Back")
-      if character and not t.variant:
-        prompt += ("  /  C：任意の比較練習" if jp else "  /  C: optional comparison") if keyboard else ("  /  左ボタン：比較" if jp else "  /  Left: compare")
-    _text_block(screen, assets.font_s, prompt, x, rect.bottom-32, w, YELLOW, jp)
-    for target in targets:
-      pg.draw.rect(screen, color, target.inflate(6,6), 2, border_radius=5)
+    y = _text_block(screen, assets.font_l, "修了！" if jp else "Course complete!", x, rect.y+23, w, color, jp)
+    summary = ("このキャラクターの基本性能を体験しました。別のキャラは選択画面から選んでください。" if jp else "You've practiced this character's core abilities. Choose another character from the menu.") if character else ("基本操作を学びました。次は対戦で遊んでみよう。" if jp else "You learned the basics. Try a match next.")
+    _text_block(screen, assets.font_m, summary, x, y+16, w, WHITE, jp)
+    _text_block(screen, assets.font_s, "決定：選択画面へ" if jp else "Confirm: return to selection", x, rect.bottom-32, w, YELLOW, jp)
     return
 
   # The central top gap is reserved for the lesson HUD; do not cover play.
@@ -898,6 +891,19 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
     if character == "Giant" and kind == "main":
       pg.draw.circle(screen, color, (round(p.x),round(p.y)), max(1, round(p.radius)), 2)
   if t.mode == "active" and (t.serve_delay > 0 and not t.comparison_no_ball or t.retry_count and t.attempt_elapsed < 2.5):
-    value = ("同じ状況から再挑戦" if jp else "Retrying the same setup") if t.retry_count else ("まもなく球が動きます" if jp else "Ball starts shortly")
+    reasons = {"expired": ("効果が切れたね。タイミングを変えて再挑戦", "Effect expired. Try a different timing"),
+               "timeout": ("時間切れ。もう一度ゆっくり試そう", "Time ran out. Take another try"),
+               "miss": ("着弾に間に合わなかったね。球の矢印に注目", "Missed the shot. Follow the ball arrow"),
+               "manual": ("最初の状況に戻しました", "Reset to the starting position")}
+    value = reasons.get(t.retry_reason, ("同じ状況から再挑戦","Retrying the same setup"))[lang] if t.retry_count else ("まもなく球が動きます" if jp else "Ball starts shortly")
     text = assets.font_s.render(value, True, YELLOW)
     screen.blit(text, text.get_rect(midtop=(geom.center_x, geom.field_top+6)))
+  if t.mode == "active":
+    if keyboard:
+      controls = "F1：比較を見る　Backspace：やり直し" if jp else "F1: View comparison  /  Backspace: Retry"
+    else:
+      controls = "Options：比較・やり直し" if jp else "Options: Comparison / Retry"
+    rendered=assets.font_s.render(controls,True,(186,208,226))
+    box=rendered.get_rect(midbottom=(geom.center_x,geom.field_bottom-4))
+    pg.draw.rect(screen,(16,26,40),box.inflate(14,7),border_radius=5)
+    screen.blit(rendered,box)
