@@ -1,6 +1,7 @@
 import random
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pygame
 
@@ -13,6 +14,8 @@ from smash_demo.client.app.scenes.keyboard import handle_keydown
 from smash_demo.client.app.scenes.controller import handle_controller_inputs
 from smash_demo.client.presentation.theme import load_assets
 from smash_demo.client.presentation.ui.tutorial import draw_tutorial
+from smash_demo.client.presentation.ui import tutorial_demo as demo_ui
+from smash_demo.client.app import runner
 
 
 class TutorialDemoTests(unittest.TestCase):
@@ -86,6 +89,75 @@ class TutorialDemoTests(unittest.TestCase):
     tutorial_confirm(app,assets,pygame)
     self.assertEqual(app.p1.stamina,9)
     self.assertEqual(app.tutorial.mode,"active")
+
+  def test_all_crops_are_valid_with_real_hud_and_matching_scale(self):
+    for kind,character in LESSONS:
+      for variant in range(exercise_count(kind,character)):
+        with self.subTest(kind=kind,char=character,v=variant):
+          app,assets=self.app_for(kind,character,variant)
+          demo=build_demo(app,assets,pygame)
+          field=demo_ui._field_crops(demo,kind,character,variant)
+          details=demo_ui._detail_crops(app.geometry,kind,character,variant)
+          full=pygame.Rect(0,0,app.geometry.width,app.geometry.height)
+          raw=pygame.Surface(full.size)
+          for crop in field + details:
+            rect=pygame.Rect(crop.bounds)
+            self.assertGreater(rect.width*rect.height,0)
+            self.assertTrue(full.contains(rect))
+            if crop.before:
+              self.assertTrue(all(f.before_impact is not None for f in demo.frames))
+            resized,placed=demo_ui._fit(pygame,raw,crop,pygame.Rect(0,0,420,210))
+            self.assertLessEqual(abs(resized.get_width()-rect.width*resized.get_height()/rect.height),
+                                 1+rect.width/rect.height)
+            self.assertTrue(pygame.Rect(0,0,420,210).contains(placed))
+
+  def test_damage_popups_are_drawn_inside_closeups(self):
+    assets=load_assets(pygame,12,10)
+    controller=ControllerManager()
+    for kind,char,variant in [("main","Power",1),("main","Poisoner",1),("lose",None,0)]:
+      with self.subTest(kind=kind,char=char):
+        app,_=self.app_for(kind,char,variant)
+        demo=build_demo(app,assets,pygame)
+        right=demo.frames[1]
+        crops=demo_ui._field_crops(demo,kind,char,variant)
+        if char=="Poisoner":
+          self.assertEqual(len(crops),2)
+        else:
+          metric=next(m for m in right.metrics if m.name[1]=="Impact damage")
+          self.assertEqual(metric.value,sum(p[2] for p in right.scene.ball.damage_popups))
+        actual=demo_ui._raw_capture(pygame,right,assets,controller)
+        with patch.object(demo_ui,"draw_damage_popups"):
+          hidden=demo_ui._raw_capture(pygame,right,assets,controller)
+        for crop in crops:
+          self.assertNotEqual(pygame.image.tobytes(actual.subsurface(crop.bounds),"RGB"),
+                              pygame.image.tobytes(hidden.subsurface(crop.bounds),"RGB"))
+
+  def test_rainbless_shield_has_actual_before_and_after_states(self):
+    app,assets=self.app_for("sub","Rainbless",0)
+    left,right=build_demo(app,assets,pygame).frames
+    self.assertEqual(left.before_impact.p1.shield_amount,0)
+    self.assertGreater(right.before_impact.p1.shield_amount,right.scene.p1.shield_amount)
+    self.assertGreater(right.before_impact.p1.hp,right.scene.p1.hp)
+    self.assertIsNot(right.before_impact.ball,right.scene.ball)
+    before,after=demo_ui._detail_crops(app.geometry,"sub","Rainbless",0)
+    self.assertTrue(before.before)
+    self.assertFalse(after.before)
+    self.assertEqual(before.bounds,after.bounds)
+
+  def test_live_damage_popups_do_not_cover_comparison(self):
+    app,assets=self.app_for("main","Power",1)
+    assets=load_assets(pygame,12,10)
+    with patch.object(runner,"draw_damage_popups") as draw:
+      for mode in ("intro","review"):
+        app.tutorial.mode=mode
+        runner._draw_match_damage_popups(pygame,None,app.geometry,app,assets)
+      draw.assert_not_called()
+      app.tutorial.mode="active"
+      runner._draw_match_damage_popups(pygame,None,app.geometry,app,assets)
+      self.assertEqual(draw.call_count,1)
+      app.tutorial=None
+      runner._draw_match_damage_popups(pygame,None,app.geometry,app,assets)
+      self.assertEqual(draw.call_count,2)
 
   def test_basic_next_chapter_has_own_explanation(self):
     app,assets=self.app_for("move",None,0)
