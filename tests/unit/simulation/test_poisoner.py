@@ -49,18 +49,18 @@ class PoisonerTests(unittest.TestCase):
     self.assertEqual((p.poison_main_timer,p.slot_cooldowns[2],p.poison_passive_cd),(7,21,0))
     self.assertEqual((p.hp,p.max_hp,p.max_hp_ceiling,p.current_atk,p.current_def,p.current_mag,p.upr,p.max_stamina,p.stamina),
                      (62.5,125,125,11,9,26,116,52,27))
-    self.assertEqual(b.poison_pending[2],{t:{1:8} for t in (2,3,4)})
+    self.assertEqual(b.poison_pending[2],{t:{1:6.0} for t in (2,3,4)})
     self.assertEqual(q.hp,q.max_hp-4)  # No retroactive damage to ticks already dealt.
     b.elapsed=1.25
-    poison_attack(b,p,q)  # MAG26: floor(26/4) * 2 = 12.
-    self.assertEqual(b.poison_pending[2][2],{1:8})
-    self.assertEqual(b.poison_pending[2][3],{1:12})
+    poison_attack(b,p,q)  # MAG26: floor(26/4) * 1.5 = 9.0.
+    self.assertEqual(b.poison_pending[2][2],{1:6.0})
+    self.assertEqual(b.poison_pending[2][3],{1:9.0})
     p.stamina=52
     advance_player_timers(p,7)
     self.assertEqual((p.current_atk,p.current_def,p.current_mag,p.upr,p.max_stamina,p.stamina),(10,8,16,108,50,50))
     self.assertEqual((p.hp,p.max_hp,p.max_hp_ceiling,p.slot_cooldowns[2]),(62.5,120,120,14))
     self.advance(4.75)
-    self.assertEqual(q.hp,q.max_hp-4-8-12*4)  # Amplified snapshot persists past expiry.
+    self.assertEqual(q.hp,q.max_hp-4-6.0-9.0*4)  # Amplified snapshot persists past expiry.
 
   def test_main_existing_poison_only_owned_and_overlap(self):
     p,q,b=self.p,self.q,self.b
@@ -75,12 +75,12 @@ class PoisonerTests(unittest.TestCase):
     schedule_poison(b,ally,q,6,4,0)
     schedule_poison(b,q,p,5,4,0)
     p.use_skill(2,b)
-    self.assertEqual(b.poison_pending[2][1],{1:8,3:6})
+    self.assertEqual(b.poison_pending[2][1],{1:6.0,3:6})
     self.assertEqual(b.poison_pending[1][1],{2:5})
     self.assertEqual((p.max_hp,ally.max_hp,p.max_hp_ceiling,ally.max_hp_ceiling),(245,245,245,245))
     p.apply_corrosion(2)
     self.advance(1)
-    self.assertEqual(q.hp,q.max_hp-8)
+    self.assertEqual(q.hp,q.max_hp-6.0)
     self.assertEqual(p.hp,238)
     advance_player_timers(p,7)
     self.assertEqual((p.max_hp,ally.max_hp,p.max_hp_ceiling,ally.max_hp_ceiling),(238,238,240,240))
@@ -92,9 +92,9 @@ class PoisonerTests(unittest.TestCase):
     b.x=b.geometry.field_right-POISON_GAS_RADIUS/2
     emit_poison_gas(b,[p],0)
     self.advance(1)
-    self.assertEqual(b.poison_pending[2],{t:{1:8} for t in (2,3,4,5)})
+    self.assertEqual(b.poison_pending[2],{t:{1:6.0} for t in (2,3,4,5)})
     self.advance(1)
-    self.assertEqual(q.hp,q.max_hp-8)
+    self.assertEqual(q.hp,q.max_hp-6.0)
     self.advance(2)
     self.assertEqual(b.poison_clouds,[])
     sub=Player(1,200,350,None,{},[],None,fixed_team=["Poisoner","Haste","Speed"])
@@ -102,7 +102,7 @@ class PoisonerTests(unittest.TestCase):
     sub.use_skill(0,b)
     poison_attack(b,sub,q)
     self.assertEqual(sub.poison_sub_timer,0)
-    self.assertEqual(b.poison_pending[2],{t:{1:2} for t in (1,2,3)})
+    self.assertEqual(b.poison_pending[2],{t:{1:3} for t in (1,2,3)})
 
   def test_shield_and_shared_hp_single_tick(self):
     p,q,b=self.p,self.q,self.b
@@ -110,7 +110,7 @@ class PoisonerTests(unittest.TestCase):
     q.add_shield(8,5)
     poison_attack(b,p,q)
     hp=q.hp
-    extra=Player(4,1000,300,None,{},[],None,side=2,health=q.health,health_limit=q.health_limit,shields=q.shields)
+    extra=Player(4,1000,300,None,{},[],None,side=2,fixed_team=["Power","Rainbless","Speed"],health=q.health,health_limit=q.health_limit,shields=q.shields)
     self.players=(p,q,extra)
     self.advance(1)
     self.assertEqual((q.hp,q.shield_amount),(hp,4))

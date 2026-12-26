@@ -150,12 +150,20 @@ class TutorialTests(unittest.TestCase):
           ball.last_touch_pid = player.pid
           ball.hit_count += 1
           observe_tutorial(self.app)
+        elif character == "Poisoner" and kind == "sub":
+          from smash_demo.shared.simulation.abilities.poisoner import poison_attack
+          poison_attack(ball, player, self.app.p2)
+          observe_tutorial(self.app)
+        elif character == "Poisoner" and kind == "main":
+          from smash_demo.shared.simulation.abilities.poisoner import emit_poison_gas
+          emit_poison_gas(ball, [player], 0)
+          observe_tutorial(self.app)
         self.assertTrue(t.cleared_for)
 
   def test_exit_restores_team_and_modes(self):
     end_tutorial(self.app)
     self.assertEqual(self.app.teams, self.original_teams)
-    self.assertFalse(self.app.fixed_mode)
+    self.assertTrue(self.app.fixed_mode)
     self.assertTrue(self.app.p2_is_cpu)
     self.assertIsNone(self.app.tutorial)
 

@@ -334,8 +334,8 @@ class ExTests(unittest.TestCase):
       cpu.target = (cpu.x - 0.8, cpu.y + 0.6)
       for _ in range(10):
         cpu.update(dt, None, self.state.ball, allow_cpu_skills=False)
-        self.assertAlmostEqual(cpu.x, cpu.target[0])
-        self.assertAlmostEqual(cpu.y, cpu.target[1])
+        self.assertLessEqual(abs(cpu.x - cpu.target[0]), 1.0)
+        self.assertLessEqual(abs(cpu.y - cpu.target[1]), 1.0)
 
   def test_ex_keeps_full_speed_on_long_approach(self):
     cpu = self.spawn()

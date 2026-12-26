@@ -33,7 +33,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       return (float(keys[move[3]] - keys[move[2]]),
               float(keys[move[1]] - keys[move[0]]))
     return sticks[control - 1]
-  if app_state.doubles_mode:
+  if False:
     app_state.p1.update_shields(dt)
     app_state.p2.update_shields(dt)
     for player in (app_state.p1, app_state.p2, *app_state.extra_players):
@@ -112,9 +112,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       from smash_demo.client.app.rated_match import finish
       app_state.rating_won = winner_pid == 1
       finish(app_state, app_state.rating_won)
-    if app_state.doubles_mode:
-      app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
-    elif app_state.custom_match:
+    if app_state.custom_match:
       side = "LEFT" if winner_pid == 1 else "RIGHT"
       app_state.winner = f"{side}  {app_state.seat_label(winner_pid - 1)} WIN!"
     elif winner_pid == 2 and app_state.p2.is_cpu:
