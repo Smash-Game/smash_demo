@@ -63,7 +63,12 @@ def begin_comparison(app, assets, pygame_mod):
 def setup_comparison_round(app, assets, pygame_mod, round_index):
   from smash_demo.client.app.tutorial import setup_attempt
   c = app.tutorial.comparison
-  setup_attempt(app, assets, pygame_mod, intro=False)
+  guided = app.tutorial.course
+  app.tutorial.course = False
+  try:
+    setup_attempt(app, assets, pygame_mod, intro=False)
+  finally:
+    app.tutorial.course = guided
   t, p, opponent, ball = app.tutorial, app.p1, app.p2, app.ball
   c.round, c.used, c.returned = round_index, False, False
   c.elapsed = c.motion_elapsed = 0.0

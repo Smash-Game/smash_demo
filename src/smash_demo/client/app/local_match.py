@@ -84,7 +84,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       else:
         app_state.p2.update(dt, keys, app_state.ball, sticks[right_control - 1], move_override=assigned_p2)
   if not (getattr(app_state, "tutorial", None) is not None and
-          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)):
+          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball or app_state.tutorial.serve_delay > 0)):
     app_state.ball.update(
         dt, app_state.p1, app_state.p2, app_state.extra_players
     )
