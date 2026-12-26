@@ -1,0 +1,147 @@
+"""Exercise the selectable curriculum with real 60 Hz local simulation."""
+import random
+import unittest
+from types import SimpleNamespace
+
+import pygame
+
+from smash_demo.client.app.state import ClientAppState
+from smash_demo.client.app.local_match import step_local_match
+from smash_demo.client.app.tutorial import (
+    LESSONS, advance_tutorial, course_allows_skill, next_course_step,
+    prepare_tutorial_tick, retry_course_step, selection_indices, setup_attempt,
+    start_course, start_tutorial, tutorial_confirm,
+)
+from smash_demo.client.app.tutorial_guides import DIFFICULTY, exercise_count
+from smash_demo.shared.rules import CHARACTERS
+from smash_demo.client.input.controller import ControllerManager, KEYBOARD_DEVICE
+from smash_demo.client.presentation.theme import load_assets
+from smash_demo.client.presentation.ui.tutorial import draw_tutorial
+
+
+class GuidedTutorialTests(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    pygame.init()
+
+  def make_app(self, kind, character=None, variant=0):
+    app = ClientAppState()
+    assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None, smash_ball_img=None)
+    start_tutorial(app, assets, pygame)
+    t = app.tutorial
+    t.index = LESSONS.index((kind, character))
+    t.category = "character" if character else "basic"
+    start_course(app, assets, pygame)
+    t.variant = variant
+    setup_attempt(app, assets, pygame)
+    return app, assets
+
+  def test_all_characters_have_independent_complete_courses(self):
+    self.assertEqual(set(DIFFICULTY), set(CHARACTERS))
+    self.assertEqual([LESSONS[i] for i in selection_indices("character")],
+                     [("main", c) for c in CHARACTERS])
+    for character in CHARACTERS:
+      app, assets = self.make_app("main", character)
+      t = app.tutorial
+      count = sum(exercise_count(kind, character) for kind in ("main", "sub"))
+      for _ in range(count):
+        self.assertEqual(LESSONS[t.index][1], character)
+        next_course_step(app, assets, pygame)
+      self.assertTrue(t.complete)
+      tutorial_confirm(app, assets, pygame)
+      self.assertEqual(app.state, "tutorial_select")
+      self.assertEqual(LESSONS[t.index], ("main", character))
+
+  def test_retry_restores_same_exercise_and_disables_unrelated_slots(self):
+    app, assets = self.make_app("main", "Power", 1)
+    t = app.tutorial
+    self.assertTrue(course_allows_skill(t, 2))
+    self.assertFalse(course_allows_skill(t, 3))
+    app.p1.hp = 0
+    advance_tutorial(app, assets, pygame, 1/60)
+    self.assertEqual(t.retry_count, 1)
+    self.assertEqual(t.variant, 1)
+    self.assertGreater(app.p1.hp, 0)
+    self.assertEqual(t.mode, "active")
+    retry_course_step(app, assets, pygame)
+    self.assertEqual(t.retry_count, 2)
+
+  def test_real_physics_every_character_exercise_and_basic_drill(self):
+    state = random.getstate()
+    try:
+      for kind, character in LESSONS:
+        for variant in range(exercise_count(kind, character)):
+          with self.subTest(kind=kind, character=character, variant=variant):
+            random.seed(13)
+            app, assets = self.make_app(kind, character, variant)
+            self.play_exercise(app, assets, kind, character)
+            self.assertEqual(app.tutorial.mode, "success")
+    finally:
+      random.setstate(state)
+
+  def test_guided_render_all_exercises_and_devices(self):
+    assets = load_assets(pygame, 12, 10)
+    controller = ControllerManager()
+    for kind, character in LESSONS:
+      for variant in range(exercise_count(kind, character)):
+        app, _ = self.make_app(kind, character, variant)
+        screen = pygame.Surface((app.geometry.width, app.geometry.height))
+        for device in (KEYBOARD_DEVICE, 42):
+          controller.assignments[0] = device
+          for mode in ("intro", "active", "success"):
+            app.tutorial.mode = mode
+            draw_tutorial(pygame, screen, app.geometry, app, assets, controller)
+
+  def play_exercise(self, app, assets, kind, character):
+    t = app.tutorial
+    dt = 1/60
+    for _ in range(60*75):
+      if t.mode == "success" or t.retry_count:
+        return
+      p, b, enemy = app.p1, app.ball, app.p2
+      move = (0, 0)
+      slot = 2 if kind == "main" else 0
+      use = False
+      if kind == "move":
+        move = ((0,-1), (0,1), (1,0))[min(t.phase, 2)]
+      elif kind == "subs":
+        slot = t.phase
+        use = p.slot_cooldowns[slot] <= 0
+        if t.phase:
+          move = (1,0)
+      elif kind == "smash":
+        slot, use = 3, t.phase == 1
+      elif character == "Haste" and kind == "main":
+        if t.phase == 0:
+          use = True
+        elif t.phase == 1:
+          move = (0,-1)
+        elif t.phase == 2:
+          use = p.slot_cooldowns[2] <= 0
+      elif character == "Haste" and kind == "sub":
+        slot = 0 if t.phase == 0 else 3
+        use = t.phase == 0 or (t.phase == 1 and b.last_touch_pid == p.pid)
+      elif character == "Speed" and kind == "sub":
+        use = t.phase == 0 and abs(b.x-p.x) < 105
+        move = (0,1) if use else (0,0)
+      elif character == "Speed" or kind == "match":
+        use = character == "Speed" and t.phase == 0
+        if abs(p.y-b.y) > 5:
+          move = (0,1 if p.y<b.y else -1)
+      elif character == "Booom" and kind == "main":
+        use = t.phase == 0 or (b.booom_owner == p.pid and b.x > enemy.x-80
+                               and p.slot_cooldowns[2] <= 0)
+      elif character == "Power":
+        use = p.slot_cooldowns[slot] <= 0 and (b.last_touch_pid == p.pid or abs(b.x-p.x)<100)
+      elif character and course_allows_skill(t, slot):
+        use = p.slot_cooldowns[slot] <= 0
+      if use:
+        p.move_input = move
+        p.use_skill(slot, b)
+      prepare_tutorial_tick(app)
+      step_local_match(app, pygame, dt, [move,(0,0)], None)
+      advance_tutorial(app, assets, pygame, dt)
+
+
+if __name__ == "__main__":
+  unittest.main()

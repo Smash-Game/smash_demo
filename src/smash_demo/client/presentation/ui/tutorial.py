@@ -1,9 +1,9 @@
 """Compact on-field tutorial objectives and active input bindings."""
 import math
 from functools import lru_cache
-from smash_demo.client.app.tutorial import LESSONS, category_indices, tutorial_locks_player_movement
+from smash_demo.client.app.tutorial import LESSONS, category_indices, selection_indices, course_indices, tutorial_locks_player_movement
+from smash_demo.client.app.tutorial_guides import DIFFICULTY, lesson_guide, exercise_count
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
-from smash_demo.shared.rules.skills import BASIC_POWER_ATK_BONUS, GIANT_AURA_MULTIPLIER, GIANT_MAIN_COOLDOWN
 from smash_demo.client.presentation.theme import (
     CYAN, PANEL_BG, SKILL_COLORS, WHITE, YELLOW,
     single_hud_panel_bounds, single_skill_card_bounds, character_display_name,
@@ -63,8 +63,8 @@ INTRO_JP = {
     ("sub", "Drinker"): ("水を飲むとHPとスタミナを回復する。", "減ったスタミナを水で回復しよう。"),
     ("main", "Shrine Maiden"): ("表示された加護を使おう。", "力・守・癒のいずれかが15秒続く。"),
     ("sub", "Shrine Maiden"): ("ランダムな加護を使おう。", "力・守・癒のいずれかが8秒続く。"),
-    ("main", "Poisoner"): ("メインを発動して毒ガスを撒こう。", "全6ステ+1pt・既存の毒も2倍、7秒間毒ガスを撒く。"),
-    ("sub", "Poisoner"): ("サブを発動し敵城に命中させよう。", "6秒以内の次の城攻撃で毒を付与。"),
+    ("main", "Poisoner"): ("メインを発動して毒ガスを撒こう。", "全能力を強化し、既存の毒を増幅、毒ガスを残す。"),
+    ("sub", "Poisoner"): ("サブを発動し敵城に命中させよう。", "効果中の次の城攻撃で毒を付与。"),
     ("main", "Grim Reaper"): ("Lv1でメインを発動しよう。", "HPが減るとブラッドポイントを獲得する。"),
     ("sub", "Grim Reaper"): ("ATKを高め、相手にダメージを与えよう。", "4秒間ATK+3、与えたHPダメージの30%回復。"),
 }
@@ -170,8 +170,8 @@ def _tutorial_film(pg, width, height, regions, opacity):
   return film
 
 
-def draw_tutorial_spotlight(pg, screen, geom, tutorial):
-  regions = tuple(tutorial_focus_bounds(geom, tutorial))
+def draw_tutorial_spotlight(pg, screen, geom, tutorial, extra=()):
+  regions = tuple(tutorial_focus_bounds(geom, tutorial)) + tuple(tuple(r) for r in extra)
   if not regions:
     return
   if tutorial.mode in ("intro", "comparison_ready"):
@@ -182,28 +182,6 @@ def draw_tutorial_spotlight(pg, screen, geom, tutorial):
     opacity = 70
   screen.blit(_tutorial_film(pg, geom.width, geom.height, regions, opacity), (0, 0))
 
-COMPARISON_NOTES = {
-    ("main", "Power"): ("4秒間ATK×2。効果中は相手の球接触ST消費も+5。", "城に当たる前に効果が切れると、城ダメージは戻る。"),
-    ("sub", "Power"): (f"4秒間ATK+{BASIC_POWER_ATK_BONUS}。城に届く時の効果にも注目。",),
-    ("main", "Rainbless"): ("5秒でHPを合計30回復。ここでは最初の2秒を比べる。",),
-    ("sub", "Rainbless"): ("HPを回復し、残りのHP枠に2秒間のシールドを得る。",),
-    ("main", "Speed"): ("3秒間、移動速度が2倍（CT10秒）。計測には操作の違いも含まれる。",),
-    ("sub", "Speed"): ("入力方向へダッシュしてSTを消費。時間には操作差も含まれる。",),
-    ("main", "Giant"): (f"4秒間オーラ{GIANT_AURA_MULTIPLIER}倍・ST消費減少。STの回復待ちもなくなる。CT{GIANT_MAIN_COOLDOWN:g}秒。",),
-    ("sub", "Giant"): ("STを即時回復。ここでは2秒間の自然回復と比べる。",),
-    ("main", "Haste"): ("裂け目は3秒後に再発動でき、帰還時に斬撃が出る。", "斬撃中はスマッシュ不可。球が人か城に触れると封印が解除。", "自分のスマッシュ中は再発動できない。"),
-    ("sub", "Haste"): ("スマッシュへの追加ダメージを実際の城で比べる。",),
-    ("main", "Booom"): ("爆弾のストックは4秒ごとに増え、最大3。", "装着後1秒から再発動で起爆できる。"),
-    ("sub", "Booom"): ("4秒間、相手のST回復待ちを2.5倍にする。",),
-    ("main", "Drinker"): ("飲酒でシールドと攻撃力を得る。70超で継続ダメージ。", "100に達するとBreakする。"),
-    ("sub", "Drinker"): ("水でHP+8・ST+10。自然回復との違いを比べる。",),
-    ("main", "Shrine Maiden"): ("力はATK+10、守はDEF+10、癒は毎秒最大HPの2%回復。", "発動後に次の加護を抽選する。"),
-    ("sub", "Shrine Maiden"): ("発動時に加護を抽選し、8秒間効果を得る。",),
-    ("main", "Poisoner"): ("命中時MAG÷4切捨ての毒を4回、パッシブCT30秒。", "メイン7秒・CT21秒、全6ステ+1pt、毒ガス3秒残留。", "既に付与した毒も新しい毒もダメージ2倍で確定。"),
-    ("sub", "Poisoner"): ("6秒以内の次の城命中でMAG÷5切捨ての毒を3回。",),
-    ("main", "Grim Reaper"): ("常時、HP-5・ST-2・ATK/DEF/MAG-1・UPR-8pt。", "HP減少でポイントを獲得。Lv1から15秒間ステータスを強化する。"),
-    ("sub", "Grim Reaper"): ("4秒間ATK+3、相手に与えたHPダメージの30%を回復する。",),
-}
 
 
 def _comparison_number(value):
@@ -316,7 +294,8 @@ def draw_comparison(pg, screen, geom, app, assets, controllers):
     heading = "スキルなし  ↔  スキルあり" if jp else "WITHOUT SKILL  ↔  WITH SKILL"
     lines = [(f"{_comparison_label(name, jp)}    {_comparison_number(old)}  →  {_comparison_number(new)}", WHITE)
              for (name, old), (_, new) in zip(c.baseline, c.enhanced)]
-    notes = COMPARISON_NOTES[(c.kind, c.character)] if jp else ("Measured in play; movement results include your timing.",)
+    info = lesson_guide(c.kind, c.character)
+    notes = (info.concept[0 if jp else 1], info.hint[0 if jp else 1])
     lines.extend((note, YELLOW) for note in notes)
   header = assets.font_m.render(heading, True, color)
   screen.blit(header, header.get_rect(center=(rect.centerx, rect.top + 34)))
@@ -370,7 +349,7 @@ def draw_stage_select(pg, screen, geom, app, assets, controllers):
     return
   width, gap = 348, 16
   left = geom.center_x - (width * 3 + gap * 2) // 2
-  indices = category_indices(t.category)
+  indices = selection_indices(t.category)
   for index, lesson_index in enumerate(indices):
     kind, character = LESSONS[lesson_index]
     row, column = divmod(index, 3)
@@ -380,14 +359,37 @@ def draw_stage_select(pg, screen, geom, app, assets, controllers):
     pg.draw.rect(screen, (38, 54, 71) if selected else (20, 29, 42), rect, border_radius=8)
     pg.draw.rect(screen, color if selected else (61, 76, 91), rect, 2 if selected else 1, border_radius=8)
     pg.draw.rect(screen, color, (rect.x + 1, rect.y + 8, 3, rect.height - 16))
-    label = assets.font_m.render(_lesson_name(kind, character, jp), True, WHITE if selected else (188, 200, 207))
-    if label.get_width() > rect.width - 58:
-      label = pg.transform.smoothscale(label, (rect.width - 58, label.get_height()))
+    label = assets.font_m.render(character_display_name(character) if character else _lesson_name(kind, character, jp), True, WHITE if selected else (188, 200, 207))
+    max_label = rect.width - (108 if character else 58)
+    if label.get_width() > max_label:
+      label = pg.transform.smoothscale(label, (max_label, label.get_height()))
     screen.blit(label, label.get_rect(midleft=(rect.left + 18, rect.centery)))
-    number = assets.font_s.render(f"{index + 1:02}", True, color)
-    screen.blit(number, number.get_rect(midright=(rect.right - 14, rect.centery)))
+    if character:
+      # Draw actual star shapes: works in both Japanese and fallback fonts.
+      for star in range(5):
+        draw_difficulty_star(pg, screen, (rect.right - 80 + star * 15, rect.centery), 6,
+                             (250, 210, 90) if star < DIFFICULTY[character] else (78, 88, 105),
+                             star < DIFFICULTY[character])
+    else:
+      number = assets.font_s.render(f"{index + 1:02}", True, color)
+      screen.blit(number, number.get_rect(midright=(rect.right - 14, rect.centery)))
   kind, character = LESSONS[t.index]
-  if jp:
+  if character:
+    difficulty = DIFFICULTY[character]
+    lang = 0 if jp else 1
+    preview = pg.Rect(left, 378, width*3+gap*2, 220)
+    pg.draw.rect(screen, (20,29,42), preview, border_radius=10)
+    pg.draw.rect(screen, SKILL_COLORS[character], preview, 1, border_radius=10)
+    x, y, w = preview.x+22, preview.y+16, preview.width-44
+    label = (f"{character}  |  習得難易度 {difficulty}/5（強さとは無関係）" if jp else f"{character}  |  Learning difficulty {difficulty}/5 (not power)")
+    y = _text_block(screen, assets.font_m, label, x, y, w, SKILL_COLORS[character], jp)
+    for slot in ("main", "sub"):
+      info = lesson_guide(slot, character)
+      prefix = ("メイン" if slot == "main" else "サブ") if jp else slot.title()
+      y = _text_block(screen, assets.font_m, f"{prefix}：{info.title[lang]}", x, y+10, w, WHITE, jp)
+      y = _text_block(screen, assets.font_s, info.concept[lang], x, y+1, w, (171,193,207), jp)
+    lines = ()
+  elif jp:
     lines = INTRO_JP[(kind, character)]
   elif character:
     lines = (DESCRIPTIONS_EN[character][0 if kind == "main" else 1], "Practice this skill in the arena.")
@@ -416,9 +418,15 @@ def draw_tutorial(pg, screen, geom, app, assets, controllers):
   if app.state != "playing":
     return
   if t.mode in ("intro", "active", "success", "comparison_ready", "comparison_active"):
-    draw_tutorial_spotlight(pg, screen, geom, t)
+    extra = ()
+    if t.course and not t.mode.startswith("comparison_"):
+      extra = _course_targets(pg, geom, app, lesson_guide(*LESSONS[t.index], t.variant))
+    draw_tutorial_spotlight(pg, screen, geom, t, extra)
   if t.mode.startswith("comparison_"):
     draw_comparison(pg, screen, geom, app, assets, controllers)
+    return
+  if t.course:
+    draw_guided_course(pg, screen, geom, app, assets, controllers)
     return
   jp = assets.use_jp
   kind, character = LESSONS[t.index]
@@ -610,3 +618,286 @@ def draw_tutorial(pg, screen, geom, app, assets, controllers):
       exit_hint = ("観察中：移動不可  /  " if jp else "Movement locked  /  ") + exit_hint
     text = assets.font_s.render(exit_hint, True, (155, 171, 185))
     screen.blit(text, text.get_rect(bottomright=(rect.right - 10, rect.bottom - 4)))
+
+
+def draw_difficulty_star(pg, screen, center, radius, color, filled=True):
+  points = [(center[0] + math.cos(i * math.pi / 5 - math.pi / 2) * radius * (1 if i % 2 == 0 else .44),
+             center[1] + math.sin(i * math.pi / 5 - math.pi / 2) * radius * (1 if i % 2 == 0 else .44))
+            for i in range(10)]
+  pg.draw.polygon(screen, color, points, 0 if filled else 1)
+
+
+def _wrap_lines(font, value, width, jp):
+  """Wrap by character in Japanese, by word otherwise; don't squish text."""
+  tokens = list(value) if jp else value.split()
+  sep = "" if jp else " "
+  result, line = [], ""
+  for token in tokens:
+    candidate = line + (sep if line else "") + token
+    if line and font.size(candidate)[0] > width:
+      result.append(line)
+      line = token
+    else:
+      line = candidate
+  if line:
+    result.append(line)
+  return result
+
+
+def _text_block(screen, font, value, x, y, width, color, jp, gap=3):
+  for line in _wrap_lines(font, value, width, jp):
+    screen.blit(font.render(line, True, color), (x, y))
+    y += font.get_linesize() + gap
+  return y
+
+
+def _arrow(pg, screen, source, target, color):
+  dx, dy = target[0]-source[0], target[1]-source[1]
+  length = math.hypot(dx, dy)
+  if length < 12:
+    return
+  ux, uy = dx/length, dy/length
+  end = target
+  pg.draw.line(screen, color, source, end, 2)
+  pg.draw.polygon(screen, color, [end, (end[0]-ux*12-uy*5, end[1]-uy*12+ux*5),
+                                  (end[0]-ux*12+uy*5, end[1]-uy*12-ux*5)])
+
+
+def _outlined_target(pg, screen, pos, radius, color, elapsed):
+  radius = round(radius + 2 * math.sin(elapsed * 6))
+  pg.draw.circle(screen, color, pos, max(7, radius), 2)
+  for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+    pg.draw.line(screen, color, (pos[0]+dx*(radius+6), pos[1]+dy*(radius+6)),
+                 (pos[0]+dx*(radius+13), pos[1]+dy*(radius+13)), 2)
+
+
+def _course_instruction(app, jp, keys):
+  """Only the immediate action is shown in the HUD. Context stays below it."""
+  t, p, ball = app.tutorial, app.p1, app.ball
+  kind, character = LESSONS[t.index]
+  idx = 0 if jp else 1
+  def lang(a, b): return (a, b)[idx]
+  slot = keys[2 if kind == "main" else 0]
+  if t.mode == "success":
+    return lang("成功！ 次の練習へ", "Great! Next exercise"), lang("効果を見届けよう", "Observe the result")
+  if not character:
+    if kind == "move":
+      direction = (lang("上", "up"), lang("下", "down"), lang("右", "right"))[min(t.phase, 2)]
+      action = lang(f"光る目印へ移動：{direction}", f"Move to the marker: {direction}")
+    elif kind == "hit":
+      action = lang(f"球を弾こう  {t.successes + 1}/3", f"Return the ball  {t.successes + 1}/3")
+    elif kind == "smash":
+      action = lang(f"返球して [{keys[3]}] でスマッシュ", f"Return, then press [{keys[3]}] to smash") if t.phase < 2 else lang("城への着弾を見よう", "Watch the castle impact")
+    elif kind == "subs":
+      action = (lang(f"[{keys[0]}] で回復", f"Press [{keys[0]}] to heal") if t.phase == 0 else
+                lang("両サブの待ち時間が終わるまで待とう", "Wait for the shared sub cooldown") if p.slot_cooldowns[1] > 0 else
+                lang(f"方向入力しながら [{keys[1]}]", f"Hold a direction + [{keys[1]}]"))
+    elif kind == "match":
+      action = lang("CPUとの短い対戦：敵のHPを0に！", "Short CPU match: reduce enemy HP to zero!")
+    elif kind == "break" and t.phase:
+      action = lang("Break中の移動と復帰を確認", "Feel Break movement and wait for recovery")
+    else:
+      action = {"defend": lang("左の城への着弾を観察", "Watch your castle take a hit"),
+                "lose": lang("HPが0になる様子を観察", "Watch HP reach zero"),
+                "goal": lang("返球して右の城を攻撃", "Return the ball into the enemy castle"),
+                "stamina": lang("球を返してST・SPを見る", "Return and watch ST/SP"),
+                "break": lang("残り少ないSTで球を受ける", "Return with low ST"),
+                "sp": lang("球を返してスマッシュを準備", "Return to charge smash")}.get(kind, lang("球を返そう","Return the ball"))
+    note = BASIC_INSIGHTS.get(kind, "") if jp else {
+      "move":"Move toward the incoming ball.", "hit":"Contact position changes its direction.",
+      "defend":"Castle impact lowers HP.", "lose":"Zero HP means defeat.",
+      "goal":"Zero enemy HP means victory.", "stamina":"Contact spends ST and charges SP; rest to regenerate.",
+      "break":"Depleted ST causes Break; recovery restores ST.", "sp":"Charge from contact; spend a stock to smash.",
+      "smash":"Smash boosts ball speed and damage.", "subs":"Both sub skills share a cooldown.",
+      "match":"Apply everything you learned."}[kind]
+    return action, note
+  info = lesson_guide(kind, character, t.variant)
+  if character == "Haste" and kind == "main":
+    if t.phase == 0:
+      action = lang(f"[{slot}] で裂け目を設置", f"[{slot}] Place a rift")
+    elif t.phase == 1:
+      action = lang("裂け目から離れよう", "Move away from the rift")
+    elif t.phase == 2:
+      if p.slot_cooldowns[2] > 0:
+        action = lang("帰還できるまで待とう", "Wait for return to become ready")
+      elif t.variant:
+        action = lang(f"球が近づいたら [{slot}] で帰還", f"When the ball approaches, press [{slot}]")
+      else:
+        action = lang(f"[{slot}] で帰還", f"[{slot}] Return to the rift")
+    else:
+      action = lang("斬撃と球を観察", "Watch the slash and ball")
+  elif character == "Booom" and kind == "main":
+    action = (lang(f"[{slot}] で爆弾を装着", f"[{slot}] Attach a bomb") if t.phase == 0 else
+              lang(f"相手・城の近くで [{slot}] を再入力", f"Recast [{slot}] near opponent/castle"))
+  elif character == "Haste" and kind == "sub":
+    action = (lang(f"[{slot}] で魔力を強化", f"[{slot}] Boost magic") if t.phase == 0 else
+              lang(f"[{keys[3]}] でスマッシュ", f"[{keys[3]}] Smash") if t.phase == 1 else lang("城への着弾を見よう", "Watch the impact"))
+  elif character == "Grim Reaper" and kind == "main" and t.variant:
+    action = info.action[idx]
+  elif character == "Poisoner" and kind == "main" and t.variant:
+    action = info.action[idx] if not t.phase else lang("毒で敵のHPが徐々に減る", "Watch poison drain enemy HP")
+  elif character == "Poisoner" and t.phase:
+    action = lang("毒で敵のHPが徐々に減る", "Watch poison drain enemy HP")
+  elif character == "Drinker" and kind == "main" and t.variant and t.phase:
+    action = lang("Breakからの復帰を確認", "Observe recovery from Break")
+  elif character == "Rainbless" and kind == "sub" and t.phase:
+    action = lang("城に着弾するシールドを観察", "Watch the shield absorb the hit")
+  elif character == "Speed" and kind == "sub":
+    action = (lang("球が近づくまで待とう", "Wait for the ball to approach") if abs(ball.x-p.x)>120 and t.phase==0
+              else lang(f"球へ方向入力 + [{slot}]", f"Toward ball + [{slot}] to dash"))
+  else:
+    action = f"[{slot}]  {info.action[idx]}"
+  note = info.hint[idx] if t.retry_count else info.concept[idx]
+  return action, note
+
+
+def _course_targets(pg, geom, app, info):
+  t, p, ball = app.tutorial, app.p1, app.ball
+  kind, character = LESSONS[t.index]
+  focus = info.focus if info else {
+      "defend":"hp", "lose":"hp", "goal":"enemy_hp", "stamina":"st", "break":"st", "sp":"sp",
+      "smash":"sp", "subs":"hp", "match":"enemy_hp"}.get(kind, "ball")
+  targets = []
+  def gauge(side, offset, height):
+    x,y,w,_ = single_hud_panel_bounds(geom, side)
+    targets.append(pg.Rect(x, y+offset, w, height))
+  if focus in ("hp", "hp_st"):
+    gauge(1, 0, 34)
+  if focus in ("st", "hp_st"):
+    gauge(1, 32, 25)
+  if focus in ("sp", "blood", "poison", "blessing"):
+    gauge(1, 57, 27)
+  if focus in ("enemy_st",):
+    gauge(2, 32, 25)
+  if focus in ("enemy_hp", "poison"):
+    gauge(2, 0, 34)
+  if character and not (character in ("Poisoner","Grim Reaper") and kind == "main" and t.variant):
+    slot = 2 if kind == "main" else 0
+    rect = pg.Rect(single_skill_card_bounds(geom, slot))
+    if focus == "alcohol":
+      rect = pg.Rect(rect.x, rect.y-35, rect.width, rect.height+35)
+    targets.append(rect)
+  elif kind in ("smash", "subs"):
+    targets.append(pg.Rect(single_skill_card_bounds(geom, 3 if kind == "smash" else min(t.phase,1))))
+  return targets
+
+
+def draw_guided_course(pg, screen, geom, app, assets, controllers):
+  t, p, ball = app.tutorial, app.p1, app.ball
+  kind, character = LESSONS[t.index]
+  jp = assets.use_jp
+  lang = 0 if jp else 1
+  device = controllers.assignments[0]
+  keyboard = device is None or device in (KEYBOARD_DEVICE, KEY_MOUSE_DEVICE)
+  bindings = app.key_config.online_display_bindings(device)
+  keys = bindings["keyboard_keys" if keyboard else "controller_buttons"]
+  info = lesson_guide(kind, character, t.variant)
+  color = SKILL_COLORS.get(character, CYAN)
+  sequence = course_indices(t)
+  step = sequence.index(t.index) + 1
+  if character:
+    step = sum(exercise_count(*LESSONS[i]) for i in sequence if i < t.index) + t.variant + 1
+    total = sum(exercise_count(*LESSONS[i]) for i in sequence)
+    title = f"{character} / {info.title[lang]}"
+  else:
+    total = len(sequence)
+    title = _lesson_name(kind, None, jp)
+  action, note = _course_instruction(app, jp, keys)
+  if kind == "move":
+    if device == KEY_MOUSE_DEVICE:
+      movement = "マウス" if jp else "Mouse"
+    elif keyboard:
+      movement = "/".join(pg.key.name(k).upper() for k in app.key_config.keyboard_move_keys)
+    else:
+      movement = "左スティック" if jp else "Left stick"
+    action = f"{movement}：{action}" if jp else f"{movement}: {action}"
+  targets = _course_targets(pg, geom, app, info)
+  # Make the important HUD area visible even when the ordinary spotlight
+  # dims the background; active play never hides the ball or opponent.
+  if t.mode == "intro" or t.complete:
+    rect = pg.Rect(0, 0, min(840, geom.width - 60), 400)
+    rect.center = (geom.center_x, geom.center_y_int)
+    pg.draw.rect(screen, (16, 26, 40), rect, border_radius=16)
+    pg.draw.rect(screen, color, rect, 2, border_radius=16)
+    x, w = rect.x+30, rect.width-60
+    headline = ("修了！" if jp else "Course complete!") if t.complete else title
+    y = _text_block(screen, assets.font_l, headline, x, rect.y+23, w, color, jp)
+    if t.complete:
+      summary = ("このキャラクターの基本性能を体験しました。別のキャラは選択画面から選んでください。" if jp else "You've practiced this character's core abilities. Choose another character from the menu.") if character else ("基本操作を学びました。次は対戦で遊んでみよう。" if jp else "You learned the basics. Try a match next.")
+      _text_block(screen, assets.font_m, summary, x, y+16, w, WHITE, jp)
+      prompt = ("決定：選択画面へ" if jp else "Confirm: return to selection")
+    else:
+      if character:
+        for i in range(5):
+          draw_difficulty_star(pg, screen, (x+10+i*23, y+14), 9, YELLOW if i<DIFFICULTY[character] else (75,85,100), i<DIFFICULTY[character])
+        y += 30
+      intro = info.concept[lang] if info else (INTRO_JP[(kind,None)][0] if jp else note)
+      y = _text_block(screen, assets.font_m, intro, x, y+8, w, WHITE, jp)
+      y = _text_block(screen, assets.font_m, action, x, y+12, w, YELLOW, jp)
+      if info:
+        _text_block(screen, assets.font_s, info.hint[lang], x, y+8, w, (181,204,220), jp)
+      prompt = ("Enter：開始　Esc：選択へ" if keyboard else "下ボタン：開始　右ボタン：選択へ") if jp else ("Enter: Start / Esc: Back" if keyboard else "Bottom: Start / Right: Back")
+      if character and not t.variant:
+        prompt += ("  /  C：任意の比較練習" if jp else "  /  C: optional comparison") if keyboard else ("  /  左ボタン：比較" if jp else "  /  Left: compare")
+    _text_block(screen, assets.font_s, prompt, x, rect.bottom-32, w, YELLOW, jp)
+    for target in targets:
+      pg.draw.rect(screen, color, target.inflate(6,6), 2, border_radius=5)
+    return
+
+  # The central top gap is reserved for the lesson HUD; do not cover play.
+  left = single_hud_panel_bounds(geom, 1)[0]+single_hud_panel_bounds(geom, 1)[2]+8
+  right = single_hud_panel_bounds(geom, 2)[0]-8
+  rect = pg.Rect(left, 4, right-left, geom.field_top-12)
+  pg.draw.rect(screen, (15,24,39), rect, border_radius=10)
+  pg.draw.rect(screen, color, rect, 1, border_radius=10)
+  x, w = rect.x+12, rect.width-24
+  y = _text_block(screen, assets.font_s, f"{step}/{total}  {title}", x, rect.y+5, w, color, jp, 0)
+  action = action.rstrip("。")
+  action_font = assets.font_m if assets.font_m.size(action)[0] <= w else assets.font_s
+  y = _text_block(screen, action_font, action, x, y+2, w, YELLOW if t.mode != "success" else (95,235,158), jp, 0)
+  # Long contextual explanations are shown in a lower unobstructed strip
+  # only while the player is reading or retrying; the top stays actionable.
+  note_lines = _wrap_lines(assets.font_s, note, w, jp)
+  for line in note_lines:
+    if y+assets.font_s.get_linesize() > rect.bottom-4:
+      break
+    y = _text_block(screen, assets.font_s, line, x, y+1, w, (190,208,225), jp, 0)
+  pg.draw.rect(screen, color, (rect.x+4, rect.bottom-3, round((rect.width-8)*step/total), 2))
+  for target in targets:
+    pg.draw.rect(screen, color, target.inflate(6,6), 2, border_radius=5)
+  # Small moving pointers, never a full-screen arrow across the rally.
+  if kind == "move":
+    sx, sy = t.start_position
+    point = ((sx,sy-80),(sx,sy+80),(sx+115,sy+80))[min(t.phase,2)]
+    _outlined_target(pg, screen, point, 17, YELLOW, t.attempt_elapsed)
+    _arrow(pg, screen, (p.x,p.y), point, YELLOW)
+  elif character == "Haste" and kind == "main" and p.haste_rift is not None:
+    rx,ry = p.haste_rift
+    _outlined_target(pg, screen, (rx,ry), 25, color, t.attempt_elapsed)
+    if t.phase == 1:
+      _outlined_target(pg, screen, (rx+85,ry), 15, YELLOW, t.attempt_elapsed)
+      _arrow(pg, screen, (p.x,p.y), (rx+85,ry), YELLOW)
+    elif t.phase == 2:
+      _arrow(pg, screen, (p.x,p.y), (rx,ry), YELLOW)
+      if t.variant and not t.comparison_no_ball:
+        _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, color, t.attempt_elapsed)
+  elif not t.comparison_no_ball and t.mode == "active":
+    speed = math.hypot(ball.vx, ball.vy)
+    if speed > 1:
+      ux,uy=ball.vx/speed,ball.vy/speed
+      end = (max(geom.field_left, min(geom.field_right, ball.x+ux*(ball.radius+48))),
+             max(geom.field_top, min(geom.field_bottom, ball.y+uy*(ball.radius+48))))
+      _arrow(pg, screen, (ball.x+ux*(ball.radius+5),ball.y+uy*(ball.radius+5)), end, color)
+    if t.serve_delay > 0 or t.retry_count:
+      _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, YELLOW, t.attempt_elapsed)
+    if character == "Speed":
+      target = (p.x, ball.y)
+      if abs(p.y-ball.y) > 20:
+        _outlined_target(pg, screen, target, 16, YELLOW, t.attempt_elapsed)
+        _arrow(pg, screen, (p.x,p.y), target, YELLOW)
+    if character == "Giant" and kind == "main":
+      pg.draw.circle(screen, color, (round(p.x),round(p.y)), max(1, round(p.radius)), 2)
+  if t.mode == "active" and (t.serve_delay > 0 and not t.comparison_no_ball or t.retry_count and t.attempt_elapsed < 2.5):
+    value = ("同じ状況から再挑戦" if jp else "Retrying the same setup") if t.retry_count else ("まもなく球が動きます" if jp else "Ball starts shortly")
+    text = assets.font_s.render(value, True, YELLOW)
+    screen.blit(text, text.get_rect(midtop=(geom.center_x, geom.field_top+6)))
