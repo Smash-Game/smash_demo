@@ -4,7 +4,7 @@ import math
 
 from smash_demo.shared.rules import CHARACTERS, MAX_SP
 from smash_demo.shared.simulation import determine_winner
-from smash_demo.client.app.tutorial_guides import exercise_count
+from smash_demo.client.app.tutorial_guides import exercise_count, preparation_pages
 
 @dataclass
 class Tutorial:
@@ -54,6 +54,10 @@ class Tutorial:
   demo_render: object = None
   retry_reason: str = ""
   success_summary: tuple = ()
+  teaching_page: int = 0
+  teaching_render: object = None
+  serve_gate: str = ""
+  play_elapsed: float = 0.0
 
 
 # Basic actions precede a main and a sub lesson for every character.
@@ -114,7 +118,8 @@ def show_stage_select(app):
   if t.category == "character" and LESSONS[t.index][1] is not None:
     t.index = LESSONS.index(("main", LESSONS[t.index][1]))
   t.course, t.variant = False, 0
-  t.demo = t.demo_render = None
+  t.demo = t.demo_render = t.teaching_render = None
+  t.teaching_page = 0
   app.tutorial.mode = "select"
   app.tutorial.complete = False
   app.state = "tutorial_select"
@@ -173,6 +178,10 @@ def setup_attempt(app, assets, pygame_mod, intro=False, feedback=""):
   app.state, app.winner, app.show_help_in_game = "playing", None, False
   tutorial.phase, tutorial.cleared_for = 0, 0.0
   tutorial.serve_delay = 0.0
+  tutorial.serve_gate = ""
+  tutorial.play_elapsed = 0.0
+  tutorial.teaching_page = 0
+  tutorial.teaching_render = None
   tutorial.poison_due = 0.0
   tutorial.mode = "intro" if intro else "active"
   tutorial.clear_selection = 0
@@ -256,7 +265,7 @@ def configure_course_attempt(app):
   t, p, enemy, ball = app.tutorial, app.p1, app.p2, app.ball
   kind, character = LESSONS[t.index]
   g = app.geometry
-  t.serve_delay = 0.8
+  t.serve_delay = 1.2
   # Most initial drills have a predictable straight serve, so a failed
   # timing can be retried without a long rally or a random opponent.
   def solo():
@@ -275,6 +284,9 @@ def configure_course_attempt(app):
     serve()
     if kind == "hit":
       ball.y = p.y + (32 if t.retry_count and t.retry_count % 2 else 0)
+  if kind == "subs":
+    # The two skills can be learned without an unrelated moving ball.
+    t.comparison_no_ball = True
   if kind == "match":
     # A real short match rather than counting damage events through auto-heal.
     enemy.hp = min(30, enemy.max_hp)
@@ -290,6 +302,8 @@ def configure_course_attempt(app):
     # First return to the rift, then a second controlled slash exercise.
     t.comparison_no_ball = True
     serve()
+    if t.variant:
+      t.serve_gate = "haste_slash"
   elif character == "Speed" and kind == "main":
     solo()
     serve(p.y + 115)
@@ -297,9 +311,8 @@ def configure_course_attempt(app):
     solo()
     serve(p.y + (70 if t.variant else 0))
   elif character == "Power":
-    # Shorter flight leaves beginners time to activate and see the effect.
-    p.x += 100
-    t.serve_delay = 0.5
+    # Start with a visible, stationary ball until the skill is active.
+    p.x += 65
     if t.variant or kind == "sub":
       solo()
       serve()
@@ -323,7 +336,7 @@ def configure_course_attempt(app):
     solo()
     if character == "Rainbless" and kind == "sub":
       serve(g.field_top + 60)
-      ball.x = g.field_left + 190
+      ball.x = g.center_x
     else:
       t.comparison_no_ball = True
     if character == "Drinker" and t.variant:
@@ -359,6 +372,97 @@ def configure_course_attempt(app):
   if kind == "sub" and character == "Speed":
     solo()
     serve(p.y + 120)
+    # This dash drill starts with the ball already visible at the test
+    # distance; direction input + dash releases it, not a reaction test.
+    ball.x = p.x + 100
+    t.serve_gate = "dash"
+  elif character == "Booom" and kind == "main":
+    t.serve_gate = "bomb"
+  elif character == "Haste" and kind == "sub":
+    t.serve_gate = "magic"
+  elif character == "Power":
+    t.serve_gate = "power"
+  elif character == "Giant" and kind == "main":
+    t.serve_gate = "giant"
+  elif character == "Speed" and kind == "main":
+    t.serve_gate = "speed"
+  elif character == "Rainbless" and kind == "sub":
+    t.serve_gate = "shield"
+  elif character == "Drinker" and kind == "main" and not t.variant:
+    t.serve_gate = "drink"
+  elif character == "Shrine Maiden" and kind == "main" and t.variant == 1:
+    t.serve_gate = "guard"
+  elif character == "Grim Reaper" and kind == "sub":
+    t.serve_gate = "lifesteal"
+    # A short buff: don't spend most of it waiting on a long serve.
+    ball.x = p.x + 125
+  elif character == "Poisoner" and not (kind == "main" and t.variant):
+    t.serve_gate = "poison"
+  elif character == "Booom" and kind == "sub":
+    t.serve_gate = "debuff"
+
+
+def teaching_last_page(t):
+  return len(preparation_pages(*LESSONS[t.index], t.variant))
+
+
+def move_teaching_page(t, delta):
+  if t.course and t.mode in ("intro", "review"):
+    t.teaching_page = max(0, min(teaching_last_page(t), t.teaching_page + delta))
+
+
+def open_teaching_review(t):
+  t.teaching_page = teaching_last_page(t)
+  t.mode = "review"
+
+
+def haste_contact_review(t):
+  return bool(t and t.course and LESSONS[t.index] == ("main", "Haste") and t.variant)
+
+
+def manual_result_review(t):
+  if not (t and t.course):
+    return False
+  kind, character = LESSONS[t.index]
+  return (haste_contact_review(t) or kind=="main" and character=="Booom"
+          or kind=="sub" and character=="Rainbless" or character=="Poisoner"
+          or kind=="smash")
+
+
+def tutorial_ball_held(app):
+  t = getattr(app, "tutorial", None)
+  return bool(t and getattr(t,"course",False) and t.mode == "active" and getattr(t,"serve_gate",""))
+
+
+def _release_gate(app):
+  t, p, b = app.tutorial, app.p1, app.ball
+  gate = t.serve_gate
+  if not gate:
+    return
+  released = {
+      "haste_slash": p.haste_slash is not None and t.phase >= 2,
+      "dash": p.dash_timer > 0,
+      "power": p.power_timer > 0 or p.basic_power_timer > 0,
+      "giant": p.giant_timer > 0,
+      "speed": p.speed_timer > 0,
+      "shield": p.shield_amount > 0,
+      "drink": p.shield_amount > 0,
+      "guard": p.miko_timers[1] > 0,
+      "lifesteal": p.grim_sub_timer > 0,
+      "poison": p.poison_main_timer > 0 or p.poison_sub_timer > 0,
+      "debuff": app.p2.booom_debuff_timer > 0 or bool(b.booom_basic_events),
+      "magic": p.haste_mag_timer > 0,
+      "bomb": b.booom_owner == p.pid,
+      "detonate": b.booom_remote_requested,
+      "smash": b.smash_owner == p.pid,
+  }.get(gate, False)
+  if released:
+    t.serve_gate = ""
+    # Input and flight must start together for short windows and dashes.
+    # The ball was already visible and stationary before the input.
+    t.serve_delay = 0.0
+    t.play_elapsed = 0.0
+
 
 
 
@@ -368,6 +472,9 @@ def tutorial_confirm(app, assets, pygame_mod):
   if t.mode == "review":
     t.mode = "active"
   elif t.mode == "intro":
+    if t.course and t.teaching_page < teaching_last_page(t):
+      move_teaching_page(t, 1)
+      return
     if LESSONS[t.index][1] is not None and not t.course:
       from smash_demo.client.app.tutorial_comparison import begin_comparison
       begin_comparison(app, assets, pygame_mod)
@@ -433,6 +540,8 @@ def prepare_tutorial_tick(app):
   """Keep the recovery exercise available while the player reads and aims."""
   t = app.tutorial
   if t is not None and t.mode == "active":
+    if t.course:
+      _release_gate(app)
     kind, character = LESSONS[t.index]
     if kind == "sub" and character in ("Giant", "Drinker") and app.p1.slot_cooldowns[0] <= 0:
       app.p1.stamina_regen_delay = max(app.p1.stamina_regen_delay, 0.2)
@@ -506,14 +615,14 @@ def observe_tutorial(app):
   elif t.course and kind == "main" and character == "Haste":
     if t.phase == 0 and p.haste_rift is not None:
       t.phase = 1
-    if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x-p.haste_rift[0], p.y-p.haste_rift[1]) >= 60:
-      t.phase = 2
-    if t.phase == 2 and p.haste_rift is not None and p.slot_cooldowns[2] <= 0 and t.comparison_no_ball:
-      # Release a predictable ordinary ball after the rift is ready.
-      ball.x = min(app.geometry.center_x, p.haste_rift[0] + 165)
+      # The real ball is visible as soon as the rift is placed, well BEFORE
+      # the recast becomes ready. It waits until the player chooses to act.
+      ball.x = min(app.geometry.field_right - ball.radius - 4, p.haste_rift[0] + 165)
       ball.y = p.haste_rift[1]
       ball.vx, ball.vy = -ball.normal_speed, 0.0
       t.comparison_no_ball = False
+    if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x-p.haste_rift[0], p.y-p.haste_rift[1]) >= 60:
+      t.phase = 2
     if t.phase == 2 and p.haste_rift is None and p.haste_slash is not None:
       t.phase = 3
     done = t.phase == 3 and ball.haste_boost > 0 and ball.last_touch_pid == p.pid
@@ -552,10 +661,19 @@ def observe_tutorial(app):
       done = t.phase == 1 and p.power_timer > 0 and app.p2.stamina < t.initial_enemy_st
     else:
       done = t.phase == 1 and (p.power_timer if kind == "main" else p.basic_power_timer) > 0 and app.p2.hp < t.target_hp
-  elif t.course and kind == "main" and character == "Booom" and t.variant:
+  elif t.course and kind == "main" and character == "Booom":
     if ball.booom_owner == p.pid:
       t.phase = 1
-    done = t.phase == 1 and ball.booom_blast is not None and app.p2.hp < t.target_hp
+      # Pause a real travelling shot in blast range, before physical contact.
+      # The card's existing recast delay continues to count down.
+      if not t.serve_gate and not ball.booom_remote_requested:
+        target = (app.geometry.field_right - 95 if t.variant else app.p2.x - 57)
+        if ball.x >= target and ball.vx > 0:
+          t.serve_gate = "detonate"
+    if t.variant:
+      done = t.phase == 1 and ball.booom_blast is not None and app.p2.hp < t.target_hp
+    else:
+      done = t.phase == 1 and ball.booom_blast is not None and app.p2.booom_flinch_timer > 0
   elif t.course and kind == "sub" and character == "Booom":
     if app.p2.booom_debuff_timer > 0:
       t.phase = 1
@@ -587,6 +705,8 @@ def observe_tutorial(app):
   elif kind == "smash":
     if t.phase == 0 and ball.last_touch_pid == p.pid:
       t.phase = 1
+      if t.course:
+        t.serve_gate = "smash"
     if t.phase == 1 and ball.smash_owner == p.pid:
       t.phase = 2
       t.target_hp = app.p2.hp
@@ -619,6 +739,8 @@ def observe_tutorial(app):
     elif character == "Haste":
       if t.phase == 0 and p.haste_mag_timer > 0:
         t.phase = 1
+      if t.course and t.phase == 1 and ball.last_touch_pid == p.pid and ball.smash_owner != p.pid:
+        t.serve_gate = "smash"
       if t.phase == 1 and p.haste_mag_timer > 0 and ball.smash_owner == p.pid:
         t.phase = 2
         t.target_hp = app.p2.hp
@@ -727,6 +849,9 @@ def advance_tutorial(app, assets, pygame_mod, dt):
       t.success_wall_seen = True
     if t.course:
       # Short, readable success feedback. No mandatory wall wait or OK modal.
+      if manual_result_review(t):
+        t.success_ready = t.cleared_for >= 0.45
+        return
       t.success_ready = t.cleared_for >= (2.0 if character_observation(t) else 1.5)
       if t.success_ready:
         next_course_step(app, assets, pygame_mod)
@@ -736,6 +861,10 @@ def advance_tutorial(app, assets, pygame_mod, dt):
     return
   t.serve_delay = max(0.0, t.serve_delay - dt)
   t.attempt_elapsed += dt
+  waiting_haste = t.course and LESSONS[t.index] == ("main", "Haste") and t.phase < 3
+  waiting_observation = t.course and t.comparison_no_ball and (t.phase==0 or LESSONS[t.index][0]=="subs")
+  if not t.serve_gate and not t.serve_delay and not waiting_haste and not waiting_observation:
+    t.play_elapsed += dt
   t.dash_window = max(0.0, t.dash_window - dt)
   observe_tutorial(app)
   kind, character = LESSONS[t.index]
@@ -747,7 +876,8 @@ def advance_tutorial(app, assets, pygame_mod, dt):
   if t.mode != "active":
     return
   retry = (
-      (kind == "main" and character == "Booom" and t.phase in (1, 2) and app.ball.booom_owner is None)
+      (t.course and kind == "main" and character == "Haste" and t.phase == 1 and app.p1.haste_rift is None)
+      or (kind == "main" and character == "Booom" and t.phase in (1, 2) and app.ball.booom_owner is None)
       or (kind == "main" and character == "Haste" and t.phase == 3 and app.p1.haste_slash is None)
       or (kind == "sub" and character == "Speed" and t.phase == 1 and t.dash_window <= 0)
       or (kind == "main" and character == "Drinker" and t.phase == 1 and app.p1.shield_amount <= 0)
@@ -763,7 +893,7 @@ def advance_tutorial(app, assets, pygame_mod, dt):
       retry = True
   missed_serve = (t.course and kind in ("hit","goal","stamina","sp") and
                   app.ball.castle_damage_cooldowns[app.p1.pid] > 0)
-  if t.course and (missed_serve or retry or t.attempt_elapsed >= (75.0 if kind == "match" else 16.0)
+  if t.course and (missed_serve or retry or t.play_elapsed >= (75.0 if kind == "match" else 16.0)
                    or (kind != "lose" and app.p1.hp <= 0)
                    or (kind not in ("goal", "match") and app.p2.hp <= 0)):
     reason = "expired" if retry else "miss" if missed_serve or app.p1.hp <= 0 or app.p2.hp <= 0 else "timeout"
@@ -802,6 +932,8 @@ def course_allows_skill(tutorial, slot):
   if kind == "subs":
     return slot == tutorial.phase
   if character:
+    if kind == "main" and character == "Haste" and tutorial.phase == 1:
+      return False  # First move away from the rift; do not waste its recast.
     if kind == "main" and character in ("Grim Reaper", "Poisoner") and tutorial.variant:
       return False
     return slot == (2 if kind == "main" else 0) or (kind == "sub" and character == "Haste" and slot == 3)
@@ -834,6 +966,10 @@ def course_result(app):
     return (f"相手 ST {q.stamina:.0f}", f"Enemy ST {q.stamina:.0f}")
   if character=="Giant" or character=="Drinker":
     return (f"HP {p.hp:.0f} / ST {p.stamina:.0f}", f"HP {p.hp:.0f} / ST {p.stamina:.0f}")
+  if character=="Rainbless" and kind=="sub":
+    return (f"シールドで {t.absorbed:.0f} ダメージを吸収！", f"Shield absorbed {t.absorbed:.0f} damage!")
+  if character=="Booom" and kind=="main" and t.variant:
+    return (f"爆風が敵城に命中！ HP {q.hp:.0f}", f"Blast hit the castle! HP {q.hp:.0f}")
   if character=="Poisoner":
     return (f"毒ダメージを確認！ 敵HP {q.hp:.0f}", f"Poison damage confirmed! Enemy HP {q.hp:.0f}")
   return (f"自分 HP {p.hp:.0f} / 相手 HP {q.hp:.0f}", f"Your HP {p.hp:.0f} / Enemy HP {q.hp:.0f}")
