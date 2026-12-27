@@ -250,8 +250,11 @@ def _example(scene, kind, character, variant, right):
         arrow=(origin,(p.x,p.y))
       if variant:
         arrow = None  # show ball direction; return distance has its own example
-        for _ in range(12):
-          b.update(1/120,p,q)
+        if right:
+          _slash_contact(scene)
+        else:
+          for _ in range(12):
+            b.update(1/120,p,q)
         metrics=(Metric(("斬撃が球に命中","Slash hit the ball"),int(b.haste_boost>0)),speed())
       else:
         metrics=(Metric(("裂け目からの距離","Distance from rift"),math.dist(anchor,(p.x,p.y)),unit="px"),)
@@ -375,3 +378,211 @@ def build_demo(app, assets, pg):
     return Demo(labels,tuple(frames),caption)
   finally:
     random.setstate(state)
+
+
+@dataclass
+class TeachingFrame:
+  scene: object
+  title: tuple
+  instruction: tuple
+  arrow: tuple | None = None
+
+
+@dataclass
+class TeachingPage:
+  title: tuple
+  note: tuple
+  frames: tuple
+  layout: str
+
+
+def _slash_contact(scene):
+  """Capture the actual contact tick, rather than the disappearing slash."""
+  for _ in range(72):
+    scene.ball.update(1/600, scene.p1, scene.p2)
+    if scene.ball.haste_boost > 0:
+      return True
+  return False
+
+
+def build_teaching_page(app, assets, pg, page):
+  """Photograph real card/field states before the player has to read them live."""
+  from smash_demo.client.app.tutorial import LESSONS
+  kind, char = LESSONS[app.tutorial.index]
+  variant = app.tutorial.variant
+  rng = random.getstate()
+  def scene():
+    random.seed(1821)
+    return _scene(app, assets, pg)
+  def frame(s, jp_title, en_title, jp_note, en_note, arrow=None):
+    return TeachingFrame(s, (jp_title,en_title), (jp_note,en_note), arrow)
+  def result(jp_title,en_title,jp_note,en_note,layout,frames):
+    return TeachingPage((jp_title,en_title),(jp_note,en_note),tuple(frames),layout)
+  def rift(stage, show_ball=True):
+    s=scene(); p,b=s.p1,s.ball
+    anchor=(p.x,p.y)
+    b.x,b.y=(anchor[0]+165 if show_ball else s.geometry.center_x),anchor[1]
+    b.vx,b.vy=-b.normal_speed,0
+    if stage:
+      p.use_skill(2,b)
+      _move(s,.30,(0,-1))
+    if stage>=2:
+      _time(s,p.slot_cooldowns[2]+.01)
+    return s
+  try:
+    if page=="haste_card":
+      return result("カードの記号で次の操作を判断","Read the Haste card",
+          "同じメインキーを2回使います。2回目は記号が斬撃に変わり、READYになってから。",
+          "The same main key is used twice. Wait for the slash symbol and READY before recasting.",
+          "rift_card",[
+          frame(rift(0,False),"① 設置できる","1. Place","[{main}] で現在地に裂け目を置く。","Press [{main}] to place a rift here."),
+          frame(rift(1,False),"② 準備中","2. Wait","裂け目から離れて、カードの待ち時間が終わるのを待つ。","Move away from the rift; wait for the card timer."),
+          frame(rift(2,False),"③ 帰還できる","3. Recast ready","斬撃の記号に変化。もう一度 [{main}] で裂け目に戻る。","The slash motif changes. Press [{main}] again to return.")])
+    if page=="haste_slash":
+      frames=[]
+      for stage in range(3):
+        s=rift(2); p,b=s.p1,s.ball
+        if stage:
+          p.use_skill(2,b)
+          _slash_contact(s)
+        if stage==2:
+          for _ in range(18):
+            b.update(1/600,p,s.p2)
+        direction=-1 if stage==0 else 1
+        arrow=((b.x,b.y),(b.x+direction*60,b.y))
+        labels=[("① 球の高さを確認","1. Align the ball","裂け目と球が同じ高さ。練習では球が待機する。","The rift and ball align. In practice, the ball waits."),
+                ("② 帰還・斬撃","2. Return and slash","[{main}] を押すと帰還、前方へ斬撃。球を実際に弾く。","Press [{main}] to return; the forward slash hits the ball."),
+                ("③ 球の向きが変化","3. Ball redirected","球が敵城方向へ飛ぶ。実戦では動く球に合わせよう。","Ball travels toward the enemy castle. In matches, time the moving ball.")]
+        frames.append(frame(s,*labels[stage],arrow))
+      return result("斬撃が球を弾く流れ","How the slash redirects the ball",
+                    "練習は球を見てから再発動でき、命中場面で止まります。反射神経のテストではありません。",
+                    "The practice lets you recast after seeing the ball and holds the contact frame. No reaction test.",
+                    "slash_field",frames)
+    if page=="smash_ready":
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        p.sp=MAX_SP-3
+        if stage:
+          _hit(s,p)
+        if stage==2:
+          if char=="Haste":
+            p.use_skill(0,b)
+          p.use_skill(3,b)
+        labels=[("① CHARGE","1. CHARGE","SPが足りない時はカードが暗い。球を返してためよう。","A dim card means insufficient SP. Return the ball to charge."),
+                ("② READY","2. READY","菱形が点灯＝1回分。SP数値は次の蓄積分に戻る。","A lit diamond is one stock. SP resets to charge the next stock."),
+                ("③ ACTIVE","3. ACTIVE","[{smash}] で球を強化。次の接触まで。" if char!="Haste" else "[{sub1}] の魔力強化中に [{smash}]。球に追加ダメージ。","Press [{smash}] to power the ball until contact." if char!="Haste" else "Press [{sub1}] then [{smash}] while magic is boosted.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("スマッシュの準備表示","Read the smash charge",
+                    "実践で返球した球は、スマッシュを押すまで一時停止します。" if kind=="smash" or char=="Haste" else "左上のSPと右の紫のカードを見比べよう。",
+                    "In the drill, the returned ball waits until you press smash." if kind=="smash" or char=="Haste" else "Compare SP at the top left with the purple card.",
+                    "smash_card",frames)
+    if page=="shared_subs":
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        p.hp=p.max_hp-50
+        if stage:
+          p.use_skill(0,b)
+        if stage==2:
+          _time(s,p.slot_cooldowns[1]+.01)
+        labels=[("① 両方READY","1. Both ready","[{sub1}] は回復、[{sub2}] はダッシュ。","[{sub1}] heals; [{sub2}] dashes."),
+                ("② 共通の待ち時間","2. Shared timer","[{sub1}] を使うと両方が待ち時間に入る。","Using [{sub1}] starts both cooldowns."),
+                ("③ 再びREADY","3. Ready again","方向入力をしながら [{sub2}] でダッシュ。","Hold a direction and press [{sub2}] to dash.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("サブ2枠の関係","How the two subs work",
+                    "片方を使うと両方がしばらく使えません。READYを確認してから次の操作へ。",
+                    "Using either sub temporarily locks both. Wait until READY before the next input.","sub_cards",frames)
+    if page=="dash_direction":
+      frames=[]
+      for stage in range(2):
+        s=scene(); p,b=s.p1,s.ball
+        p.stamina=25
+        b.x,b.y=p.x+100,p.y+120
+        b.vx,b.vy=-b.normal_speed,0
+        start=(p.x,p.y)
+        if stage:
+          p.move_input=(0,1)
+          p.use_skill(0,b)
+          _move(s,.12,(0,1))
+        end=(p.x,p.y) if stage else (p.x,p.y+100)
+        frames.append(frame(s,*[("① 行きたい方向を選ぶ","1. Choose direction","下へ移動入力を入れたまま [{sub1}]。","Hold down and press [{sub1}]."),("② その方向へダッシュ","2. Dash in that direction","STを消費し、離れた球に追いつける。","Spend ST and move quickly toward the ball.")][stage],(start,end)))
+      return result("ブリンクは方向入力と同時","Dash with directional input","実践では球は最初から見えています。方向を決めてからサブを押そう。","The ball is visible from the start. Choose a direction, then use the sub.","dash_field",frames)
+    if page=="bomb_card":
+      from smash_demo.shared.rules.skills import BOOOM_REMOTE_DELAY
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        p.booom_stacks=BOOOM_MAX_STACKS if variant else 1
+        if stage:
+          p.use_skill(2,b)
+        if stage==2:
+          _time(s,BOOOM_REMOTE_DELAY+.01)
+        labels=[("① 火薬あり・READY","1. Charged / READY","火薬の記号を確認。[{main}] で装着。","Watch the charges; press [{main}] to attach."),
+                ("② 装着済み","2. Bomb attached","球が爆弾を帯びる。すぐは再発動できない。","The ball carries a bomb. Recast is not ready yet."),
+                ("③ DETONATE!","3. DETONATE!","起爆表示に変わったら [{main}] でもう一度。","When DETONATE! appears, press [{main}] again.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("爆弾を付ける・起爆する","Attach, then detonate",
+                    "実践では爆風が届く位置で球を一時停止させ、カードを確認してから起爆できます。",
+                    "In practice the ball waits in blast range, so you can read the card before detonating.","bomb_card",frames)
+    if page=="alcohol":
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        p.hp=p.max_hp-50
+        if stage==2:
+          p.alcohol=DRINKER_ALCOHOL_MAX
+        if stage:
+          p.use_skill(2,b)
+          _time(s,.02)
+        labels=[("① 酒瓶がある","1. Bottles available","瓶の数と酔いゲージをチェック。","Check the bottles and alcohol gauge."),
+                ("② 飲酒後","2. After drinking","[{main}] で瓶を消費。酔いとシールドが増える。","[{main}] spends a bottle; alcohol and shield increase."),
+                ("③ 飲みすぎ","3. Overload","赤い領域は危険。上限ではBreakする。","Red indicates danger; overload causes Break.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("酔いゲージと酒瓶の見方","Read bottles and alcohol","酒瓶は時間で補充。酔いの状態を見ながら使い分けよう。","Bottles replenish with time. Check alcohol before drinking.","alcohol_card",frames)
+    if page=="blessing_cards":
+      frames=[]
+      for i,(jp,en,jn,enn) in enumerate([("A：力","A: Power","ATKを上げる。","Raises ATK."),("D：守","D: Guard","DEFを上げ、通常ダメージを軽減。","Raises DEF to reduce ordinary damage."),("H：癒","H: Heal","減ったHPを時間回復する。","Restores lost HP over time.")]):
+        s=scene(); s.p1.miko_next=i
+        frames.append(frame(s,jp,en,jn,enn))
+      return result("次に出る加護を見分ける","Identify the next blessing","メインカードの記号で次の加護が分かります。順番は固定されません。",
+                    "The card previews the next blessing. The order is not fixed.","main_card",frames)
+    if page=="blood_ready":
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        if stage:
+          b.speed_hit_credit=GAME_LEVEL_PROGRESS_INTERVAL/BALL_SPEED_PER_HIT
+          p.blood_points=GRIM_BLOOD_THRESHOLD
+        if stage==2:
+          p.use_skill(2,b)
+        labels=[("① GLv条件前","1. Level requirement","LV 1 表示の間はまだ発動できない。","LV 1 means the game-level requirement is not met."),
+                ("② READY","2. Ready","血Lvを見てメイン [{main}] を使う。","Check blood level and press [{main}]."),
+                ("③ ACTIVE","3. Active","能力が上がる。再使用にはスマッシュが必要。","Stats rise. Smashes are required for reuse.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("血Lvと発動可否の読み取り","Read blood level and readiness","練習では発動できる状態を用意。実戦はGLvが条件になります。","Practice starts ready; real matches require game-level progress.","status_card",frames)
+    if page in ("poison_status","poison_sub"):
+      frames=[]
+      for stage in range(3):
+        s=scene(); p,b=s.p1,s.ball
+        if page=="poison_status":
+          if stage:
+            _impact(s,s.p2)
+          if stage==2:
+            p.use_skill(2,b)
+          labels=[("① POISON READY","1. POISON READY","城に当てるとパッシブの毒を付けられる。","A castle hit can apply passive poison."),
+                  ("② 待ち時間","2. Recharge","命中後はPOISONの残り秒数が表示される。","After a hit, the remaining POISON timer appears."),
+                  ("③ POISON x2","3. POISON x2","メイン [{main}] 中は毒の増幅と再付与が可能。","[{main}] amplifies poison and bypasses passive recharge.")]
+        else:
+          if stage:
+            p.use_skill(0,b)
+          if stage==2:
+            _impact(s,s.p2)
+          labels=[("① READY","1. READY","[{sub1}] で次の城攻撃に毒を準備。","Press [{sub1}] to prime the next castle hit."),
+                  ("② TOXIN","2. TOXIN","残り時間内に敵城へ着弾させよう。","Land a castle hit within the remaining time."),
+                  ("③ 毒を付与","3. Poison applied","時間差で敵HPが減る。","Enemy HP drains after a delay.")]
+        frames.append(frame(s,*labels[stage]))
+      return result("毒の準備状態を見分ける","Read poison readiness","効果中の表示と待ち時間を区別しよう。","Distinguish active poison from its recharge timer.","status_card" if page=="poison_status" else "sub_status",frames)
+    raise ValueError(page)
+  finally:
+    random.setstate(rng)
