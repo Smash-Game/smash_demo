@@ -191,6 +191,9 @@ class TutorialDemoTests(unittest.TestCase):
               self.assertGreater(b[1].haste_boost,0)
               self.assertGreater(b[1].vx,0)
               self.assertGreater(b[2].x,b[1].x)
+              self.assertLess(page.frames[2].scene.p2.hp,page.frames[0].scene.p2.hp)
+              self.assertTrue(b[2].damage_popups)
+              self.assertTrue(all(f.arrow is None for f in page.frames))
             t.teaching_page=page_num
             for jp in (True,False):
               assets.use_jp=jp
