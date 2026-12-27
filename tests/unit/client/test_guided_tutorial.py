@@ -9,7 +9,7 @@ from smash_demo.client.app.state import ClientAppState
 from smash_demo.client.app.local_match import step_local_match
 from smash_demo.client.app.tutorial import (
     LESSONS, advance_tutorial, course_allows_skill, next_course_step,
-    prepare_tutorial_tick, retry_course_step, selection_indices, setup_attempt,
+    prepare_tutorial_tick, retry_course_step, selection_indices, setup_attempt, teaching_last_page,
     start_course, start_tutorial, tutorial_confirm,
 )
 from smash_demo.client.app.tutorial_guides import DIFFICULTY, exercise_count
@@ -90,7 +90,93 @@ class GuidedTutorialTests(unittest.TestCase):
           controller.assignments[0] = device
           for mode in ("intro", "active", "success"):
             app.tutorial.mode = mode
-            draw_tutorial(pygame, screen, app.geometry, app, assets, controller)
+            for page in (range(teaching_last_page(app.tutorial)+1) if mode=="intro" else (0,)):
+              app.tutorial.teaching_page = page
+              draw_tutorial(pygame, screen, app.geometry, app, assets, controller)
+
+  def tick(self, app, assets, seconds, move=(0,0), stop_at_success=False):
+    for _ in range(round(seconds*60)):
+      if stop_at_success and app.tutorial.mode=="success":
+        break
+      if app.tutorial.mode=="active":
+        prepare_tutorial_tick(app)
+        step_local_match(app,pygame,1/60,[move,(0,0)],None)
+      advance_tutorial(app,assets,pygame,1/60)
+
+  def test_haste_ball_waits_and_contact_is_held_until_confirmed(self):
+    app,assets=self.make_app("main","Haste",1)
+    t,p,b=app.tutorial,app.p1,app.ball
+    self.tick(app,assets,20)
+    self.assertEqual(t.retry_count,0)
+    self.assertTrue(t.comparison_no_ball)
+    p.use_skill(2,b)
+    self.tick(app,assets,1/60)
+    self.assertFalse(t.comparison_no_ball)
+    self.assertEqual(t.serve_gate,"haste_slash")
+    waiting_at=(b.x,b.y)
+    self.assertEqual(b.y,p.haste_rift[1])
+    self.tick(app,assets,.5,(0,-1))
+    self.tick(app,assets,20)
+    self.assertEqual((b.x,b.y),waiting_at)
+    self.assertEqual(t.phase,2)
+    self.assertEqual(p.slot_cooldowns[2],0)
+    self.assertEqual(t.retry_count,0)
+    p.use_skill(2,b)
+    self.tick(app,assets,2,stop_at_success=True)
+    self.assertEqual(t.mode,"success")
+    self.assertGreater(b.haste_boost,0)
+    self.assertGreater(b.vx,0)
+    self.assertIsNotNone(p.haste_slash)
+    frozen=(b.x,b.y,tuple(p.haste_slash))
+    self.tick(app,assets,12)
+    self.assertEqual(t.mode,"success")
+    self.assertTrue(t.success_ready)
+    self.assertEqual(frozen,(b.x,b.y,tuple(p.haste_slash)))
+    tutorial_confirm(app,assets,pygame)
+    self.assertEqual(LESSONS[t.index],("sub","Haste"))
+    self.assertEqual(t.mode,"intro")
+    self.assertEqual(t.teaching_page,0)
+
+  def test_bomb_can_wait_in_blast_range_and_recast(self):
+    from smash_demo.shared.rules.skills import FIXED_COOLDOWNS, BOOOM_REMOTE_DELAY
+    app,assets=self.make_app("main","Booom",1)
+    t,p,b=app.tutorial,app.p1,app.ball
+    x=b.x
+    self.tick(app,assets,20)
+    self.assertEqual(b.x,x)
+    p.use_skill(2,b)
+    self.tick(app,assets,3)
+    self.assertEqual(t.serve_gate,"detonate")
+    self.assertLessEqual(p.slot_cooldowns[2],FIXED_COOLDOWNS[2]-BOOOM_REMOTE_DELAY)
+    x=b.x
+    self.tick(app,assets,20)
+    self.assertEqual(b.x,x)
+    self.assertIs(b,app.ball)
+    p.use_skill(2,b)
+    self.tick(app,assets,.5,stop_at_success=True)
+    self.assertEqual(t.mode,"success")
+    self.assertIsNotNone(b.booom_blast)
+
+  def test_understanding_smash_can_wait_without_consuming_buff(self):
+    for kind,char in (("smash",None),("sub","Haste")):
+      with self.subTest(char=char):
+        app,assets=self.make_app(kind,char)
+        t,p,b=app.tutorial,app.p1,app.ball
+        if char:
+          p.use_skill(0,b)
+        for _ in range(180):
+          self.tick(app,assets,1/60)
+          if t.serve_gate=="smash":
+            break
+        self.assertEqual(t.serve_gate,"smash")
+        before=(b.x,b.y,b.elapsed,p.haste_mag_timer)
+        self.assertEqual(b.last_touch_pid,p.pid)
+        self.tick(app,assets,15)
+        self.assertEqual(before,(b.x,b.y,b.elapsed,p.haste_mag_timer))
+        self.assertFalse(t.retry_count)
+        p.use_skill(3,b)
+        self.tick(app,assets,6,stop_at_success=True)
+        self.assertEqual(t.mode,"success")
 
   def play_exercise(self, app, assets, kind, character):
     t = app.tutorial
@@ -129,10 +215,11 @@ class GuidedTutorialTests(unittest.TestCase):
         if abs(p.y-b.y) > 5:
           move = (0,1 if p.y<b.y else -1)
       elif character == "Booom" and kind == "main":
-        use = t.phase == 0 or (b.booom_owner == p.pid and b.x > enemy.x-80
-                               and p.slot_cooldowns[2] <= 0)
+        from smash_demo.shared.rules.skills import FIXED_COOLDOWNS, BOOOM_REMOTE_DELAY
+        use = t.phase == 0 or (t.serve_gate == "detonate"
+                               and p.slot_cooldowns[2] <= FIXED_COOLDOWNS[2]-BOOOM_REMOTE_DELAY)
       elif character == "Power":
-        use = p.slot_cooldowns[slot] <= 0 and (b.last_touch_pid == p.pid or abs(b.x-p.x)<100)
+        use = p.slot_cooldowns[slot] <= 0 and (t.serve_gate == "power" or b.last_touch_pid == p.pid or abs(b.x-p.x)<100)
       elif character and course_allows_skill(t, slot):
         use = p.slot_cooldowns[slot] <= 0
       if use:
