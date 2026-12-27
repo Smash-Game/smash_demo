@@ -3,11 +3,16 @@
 from smash_demo.client.input import mouse_move_input
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.shared.simulation import determine_winner
-from smash_demo.client.app.tutorial import tutorial_locks_player_movement
+from smash_demo.client.app.tutorial import tutorial_locks_player_movement, tutorial_ball_held
 
 
 def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos, controllers=None) -> None:
   """ローカル対戦のPlayer、Ball、勝敗状態を1フレーム進める。"""
+  tutorial = getattr(app_state, "tutorial", None)
+  # During the teachable "now press smash" pause, retain the actual post-hit
+  # state, including any short MAG buff, until the input releases the gate.
+  if tutorial_ball_held(app_state) and tutorial.serve_gate == "smash":
+    return
   app_state.match_elapsed += dt
   keys = pygame_mod.key.get_pressed()
   move_keys = getattr(getattr(app_state, "key_config", None), "keyboard_move_keys", None)
@@ -84,7 +89,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       else:
         app_state.p2.update(dt, keys, app_state.ball, sticks[right_control - 1], move_override=assigned_p2)
   if not (getattr(app_state, "tutorial", None) is not None and
-          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball or app_state.tutorial.serve_delay > 0)):
+          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball or app_state.tutorial.serve_delay > 0 or tutorial_ball_held(app_state))):
     app_state.ball.update(
         dt, app_state.p1, app_state.p2, app_state.extra_players
     )
