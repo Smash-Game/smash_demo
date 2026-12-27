@@ -129,3 +129,31 @@ def lesson_guide(kind, character, variant=0):
 
 def exercise_count(kind, character):
   return 1 + len(EXTRA_GUIDES.get((kind, character), ()))
+
+
+# Extra pages teach the cues that matter BEFORE an input. Simple one-action
+# skills already have a sufficient comparison and do not acquire filler pages.
+def preparation_pages(kind, character, variant=0):
+  if character is None:
+    return {"sp": ("smash_ready",), "smash": ("smash_ready",),
+            "subs": ("shared_subs",)}.get(kind, ())
+  if character == "Haste":
+    if kind == "main":
+      return ("haste_card", "haste_slash") if variant else ("haste_card",)
+    return ("smash_ready",)
+  if character == "Booom" and kind == "main":
+    return ("bomb_card",)
+  if character == "Speed" and kind == "sub":
+    return ("dash_direction",)
+  if character == "Drinker" and kind == "main" and not variant:
+    return ("alcohol",)
+  if character == "Shrine Maiden" and kind == "main" and not variant:
+    return ("blessing_cards",)
+  if character == "Grim Reaper" and kind == "main" and not variant:
+    return ("blood_ready",)
+  if character == "Poisoner":
+    if kind == "main" and not variant:
+      return ("poison_status",)
+    if kind == "sub":
+      return ("poison_sub",)
+  return ()
