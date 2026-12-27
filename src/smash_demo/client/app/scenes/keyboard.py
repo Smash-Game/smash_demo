@@ -477,8 +477,16 @@ def handle_keydown(app_state, event, pygame_mod, assets, controllers, use_jp: bo
     elif tutorial and tutorial.course and tutorial.mode == "active" and key == pygame_mod.K_BACKSPACE:
       from smash_demo.client.app.tutorial import retry_course_step
       retry_course_step(app_state, assets, pygame_mod)
-    elif tutorial and tutorial.course and tutorial.mode == "active" and key == pygame_mod.K_F1:
-      tutorial.mode = "review"
+    elif tutorial and tutorial.course and tutorial.mode in ("active", "review") and key == pygame_mod.K_F1:
+      from smash_demo.client.app.tutorial import open_teaching_review
+      if tutorial.mode == "active":
+        open_teaching_review(tutorial)
+      else:
+        tutorial.mode = "active"
+    elif tutorial and tutorial.course and tutorial.mode in ("intro", "review") and key in (
+        pygame_mod.K_LEFT, pygame_mod.K_RIGHT, pygame_mod.K_BACKSPACE):
+      from smash_demo.client.app.tutorial import move_teaching_page
+      move_teaching_page(tutorial, 1 if key == pygame_mod.K_RIGHT else -1)
     elif tutorial and tutorial.mode == "comparison_result" and key == pygame_mod.K_BACKSPACE:
       from smash_demo.client.app.tutorial_comparison import begin_comparison
       begin_comparison(app_state, assets, pygame_mod)

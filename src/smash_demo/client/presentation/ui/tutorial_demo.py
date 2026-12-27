@@ -301,3 +301,93 @@ def draw_demo(pg, screen, geom, app, assets, controllers, title, action, concept
   text_block(screen,assets.font_s,hint,margin,footer_y+31,geom.width-2*margin,(190,208,225),jp)
   pg.draw.line(screen,(58,80,107),(margin,geom.height-42),(geom.width-margin,geom.height-42))
   text_block(screen,assets.font_s,prompt,margin,geom.height-32,geom.width-2*margin,YELLOW,jp)
+
+
+def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
+                       title, step, total, page_no, page_total, color, prompt, keys, *, text_block):
+  """Enlarged, labelled gameplay photographs in the order the cues appear."""
+  from smash_demo.client.app.tutorial_demo import build_teaching_page
+  t=app.tutorial
+  jp=assets.use_jp
+  lang=0 if jp else 1
+  key=(page_id,lang,controllers.assignments[0],tuple(keys))
+  if t.teaching_render is None or t.teaching_render[0]!=key:
+    page=build_teaching_page(app,assets,pg,page_id)
+    raws=tuple(_raw_capture(pg,f,assets,controllers) for f in page.frames)
+    t.teaching_render=(key,page,raws)
+  _,page,raws=t.teaching_render
+  layout=page.layout
+  def tr(pair):
+    return pair[lang].format(sub1=keys[0],sub2=keys[1],main=keys[2],smash=keys[3])
+  def card(slot, label=("カードの拡大","Skill card")):
+    return _card(geom,slot,label)
+  def field(points,label,min_width=260,min_height=180):
+    return Crop(label,_window(geom,points,min_width,min_height))
+  crops=[]
+  if layout in ("rift_card","slash_field","dash_field","bomb_card"):
+    points=[]
+    for f in page.frames:
+      s=f.scene
+      p,b=s.p1,s.ball
+      if layout!="bomb_card":
+        _around(points,p.x,p.y,p.radius+25)
+      if layout in ("slash_field","dash_field","bomb_card"):
+        _around(points,b.x,b.y,b.radius+22)
+      if p.haste_rift:
+        _around(points,*p.haste_rift,45)
+      if p.haste_slash:
+        _around(points,p.haste_slash[0],p.haste_slash[1],55,114)
+      if f.arrow:
+        for x,y in f.arrow:
+          _around(points,x,y,8)
+    field_title={"rift_card":("裂け目と自機","Rift & player"),
+                 "slash_field":("球と斬撃の位置","Ball and slash"),
+                 "dash_field":("移動の方向","Direction of movement"),
+                 "bomb_card":("爆弾付きの球","Bomb on ball")}[layout]
+    crops.append(field(points,field_title,230 if layout=="bomb_card" else 300,165 if layout=="bomb_card" else 180))
+  if layout in ("rift_card","bomb_card","main_card"):
+    crops.append(card(2))
+  elif layout=="smash_card":
+    crops.extend((card(3,("スマッシュカード","Smash card")),_gauge(geom,1,"status",("SPの表示","SP status"))))
+  elif layout=="sub_cards":
+    crops.extend((_card(geom,0,("サブ1・2のカード","Sub 1 and 2"),two=True),_gauge(geom,1,"hp",("HPの表示","HP"))))
+  elif layout=="dash_field":
+    crops.append(_gauge(geom,1,"st",("STの表示","ST")))
+  elif layout=="alcohol_card":
+    crops.extend((_card(geom,2,("酒瓶・酔いゲージ","Bottles / alcohol"),alcohol=True),card(2)))
+  elif layout in ("status_card","sub_status"):
+    crops.extend((card(0 if layout=="sub_status" else 2),_gauge(geom,1,"status",("自分の状態","Your status"))))
+  screen.fill((12,21,34))
+  margin,gap=30,18
+  jp_page=f"説明 {page_no}/{page_total}" if jp else f"Guide {page_no}/{page_total}"
+  text_block(screen,assets.font_m,f"{step}/{total}   {title}   |   {jp_page}",margin,15,geom.width-2*margin,color,jp)
+  text_block(screen,assets.font_m,tr(page.title),margin,50,geom.width-2*margin,WHITE,jp)
+  text_block(screen,assets.font_s,tr(page.note),margin,84,geom.width-2*margin,(190,208,225),jp)
+  n=len(page.frames)
+  col=(geom.width-2*margin-gap*(n-1))//n
+  for i,(f,raw) in enumerate(zip(page.frames,raws)):
+    x=margin+i*(col+gap)
+    box=pg.Rect(x,122,col,526)
+    pg.draw.rect(screen,(23,36,53),box,border_radius=10)
+    pg.draw.rect(screen,color if i==n-1 and layout!="main_card" else (89,111,138),box,1,border_radius=10)
+    heading=assets.font_m.render(tr(f.title),True,color if i==n-1 and layout!="main_card" else WHITE)
+    screen.blit(heading,heading.get_rect(centerx=box.centerx,top=box.y+12))
+    if len(crops)==1:
+      heights=(315,)
+    elif layout in ("rift_card","bomb_card","dash_field"):
+      heights=(210,154)
+    elif layout in ("smash_card","sub_cards","status_card","sub_status"):
+      heights=(238,112)
+    elif layout=="alcohol_card":
+      heights=(125,215)
+    else:
+      heights=(175,175)
+    y=box.y+46
+    for crop,h in zip(crops,heights):
+      _tile(pg,screen,raw,crop,pg.Rect(x+11,y,col-22,h),assets,color,lang)
+      y+=h+8
+    text_block(screen,assets.font_m,tr(f.instruction),x+17,max(y+4,box.y+425),col-34,WHITE,jp)
+    if i<n-1 and layout!="main_card":
+      pg.draw.polygon(screen,(185,200,220),((box.right+5,380),(box.right+14,388),(box.right+5,396)))
+  pg.draw.line(screen,(58,80,107),(margin,geom.height-42),(geom.width-margin,geom.height-42))
+  text_block(screen,assets.font_s,prompt,margin,geom.height-32,geom.width-2*margin,YELLOW,jp)

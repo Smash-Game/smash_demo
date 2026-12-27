@@ -6,9 +6,9 @@ from unittest.mock import patch
 import pygame
 
 from smash_demo.client.app.state import ClientAppState
-from smash_demo.client.app.tutorial import LESSONS, start_tutorial, start_course, setup_attempt, tutorial_confirm, next_course_step, advance_tutorial
-from smash_demo.client.app.tutorial_demo import build_demo
-from smash_demo.client.app.tutorial_guides import exercise_count
+from smash_demo.client.app.tutorial import LESSONS, start_tutorial, start_course, setup_attempt, tutorial_confirm, next_course_step, advance_tutorial, teaching_last_page
+from smash_demo.client.app.tutorial_demo import build_demo, build_teaching_page
+from smash_demo.client.app.tutorial_guides import exercise_count, preparation_pages
 from smash_demo.client.input.controller import ControllerManager, KEYBOARD_DEVICE
 from smash_demo.client.app.scenes.keyboard import handle_keydown
 from smash_demo.client.app.scenes.controller import handle_controller_inputs
@@ -51,7 +51,8 @@ class TutorialDemoTests(unittest.TestCase):
           self.assertEqual(left.scene.p2.fixed_team,app.p2.fixed_team)
           self.assertEqual([m.name for m in left.metrics],[m.name for m in right.metrics])
           self.assertNotEqual([m.value for m in left.metrics],[m.value for m in right.metrics])
-          tutorial_confirm(app,assets,pygame)
+          for _ in range(teaching_last_page(app.tutorial)+1):
+            tutorial_confirm(app,assets,pygame)
           self.assertEqual(app.tutorial.mode,"active")
           self.assertIsNone(app.tutorial.comparison)
           self.assertIs(app.ball,b)
@@ -158,6 +159,70 @@ class TutorialDemoTests(unittest.TestCase):
       app.tutorial=None
       runner._draw_match_damage_popups(pygame,None,app.geometry,app,assets)
       self.assertEqual(draw.call_count,2)
+
+  def test_preparation_photos_are_real_and_independent(self):
+    from smash_demo.client.presentation.hud_renderer import _slot_motif
+    assets=load_assets(pygame,12,10)
+    controller=ControllerManager()
+    screen=pygame.Surface((1200,720))
+    for kind,char in LESSONS:
+      for variant in range(exercise_count(kind,char)):
+        app,_=self.app_for(kind,char,variant)
+        t=app.tutorial
+        before=(app.p1.hp,app.p1.x,app.ball.x,tuple(app.p1.slot_cooldowns))
+        rng=random.getstate()
+        for page_num,page_id in enumerate(preparation_pages(kind,char,variant)):
+          with self.subTest(kind=kind,char=char,v=variant,page=page_id):
+            page=build_teaching_page(app,assets,pygame,page_id)
+            self.assertEqual(random.getstate(),rng)
+            self.assertEqual(before,(app.p1.hp,app.p1.x,app.ball.x,tuple(app.p1.slot_cooldowns)))
+            self.assertEqual(len({id(f.scene.ball) for f in page.frames}),len(page.frames))
+            for f in page.frames:
+              self.assertIsNot(f.scene.ball,app.ball)
+            if page_id=="haste_card":
+              p=[f.scene.p1 for f in page.frames]
+              self.assertIsNone(p[0].haste_rift)
+              self.assertIsNotNone(p[1].haste_rift)
+              self.assertGreater(p[1].slot_cooldowns[2],0)
+              self.assertEqual(_slot_motif(p[2],2,"Haste",p[2].slot_cooldowns[2]),"HasteSlash")
+            if page_id=="haste_slash":
+              b=[f.scene.ball for f in page.frames]
+              self.assertLess(b[0].vx,0)
+              self.assertGreater(b[1].haste_boost,0)
+              self.assertGreater(b[1].vx,0)
+              self.assertGreater(b[2].x,b[1].x)
+            t.teaching_page=page_num
+            for jp in (True,False):
+              assets.use_jp=jp
+              for device in (KEYBOARD_DEVICE,42):
+                controller.assignments[0]=device
+                draw_tutorial(pygame,screen,app.geometry,app,assets,controller)
+
+  def test_page_navigation_and_review_do_not_start_or_reset_practice(self):
+    app,assets=self.app_for("main","Haste",1)
+    t=app.tutorial
+    controller=ControllerManager()
+    controller.assignments[0]=KEYBOARD_DEVICE
+    ball=app.ball
+    def key(k): handle_keydown(app,SimpleNamespace(key=k),pygame,assets,controller,False)
+    self.assertEqual(teaching_last_page(t),2)
+    key(pygame.K_RETURN)
+    self.assertEqual((t.mode,t.teaching_page),("intro",1))
+    key(pygame.K_LEFT)
+    self.assertEqual(t.teaching_page,0)
+    key(pygame.K_RIGHT)
+    key(pygame.K_RETURN)
+    self.assertEqual((t.mode,t.teaching_page),("intro",2))
+    key(pygame.K_RETURN)
+    self.assertEqual(t.mode,"active")
+    self.assertIs(app.ball,ball)
+    key(pygame.K_F1)
+    self.assertEqual((t.mode,t.teaching_page),("review",2))
+    key(pygame.K_LEFT)
+    self.assertEqual(t.teaching_page,1)
+    key(pygame.K_RETURN)
+    self.assertEqual(t.mode,"active")
+    self.assertIs(app.ball,ball)
 
   def test_basic_next_chapter_has_own_explanation(self):
     app,assets=self.app_for("move",None,0)

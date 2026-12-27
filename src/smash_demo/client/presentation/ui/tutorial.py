@@ -1,8 +1,9 @@
 """Compact on-field tutorial objectives and active input bindings."""
 import math
+from smash_demo.shared.rules.skills import BOOOM_REMOTE_DELAY, FIXED_COOLDOWNS
 from functools import lru_cache
-from smash_demo.client.app.tutorial import LESSONS, category_indices, selection_indices, course_indices, tutorial_locks_player_movement
-from smash_demo.client.app.tutorial_guides import DIFFICULTY, lesson_guide, exercise_count
+from smash_demo.client.app.tutorial import LESSONS, category_indices, selection_indices, course_indices, tutorial_locks_player_movement, teaching_last_page, haste_contact_review, manual_result_review
+from smash_demo.client.app.tutorial_guides import DIFFICULTY, lesson_guide, exercise_count, preparation_pages
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.presentation.theme import (
     CYAN, PANEL_BG, SKILL_COLORS, WHITE, YELLOW,
@@ -77,7 +78,7 @@ BASIC_INSIGHTS = {
     "goal": "相手のHPを0にすると勝利。自分のHPが0なら敗北です。",
     "stamina": "球から離れると約1秒後にST回復。接触で消費した分はSPになります。",
     "break": "Breakは約3秒。復帰するとSTが全回復します。",
-    "sp": "SPが50たまるとスマッシュを発動できます。",
+    "sp": "SPが50たまると菱形が点灯し、次のストック分へ。",
     "smash": "スマッシュは次の接触まで、球の速度と城へのダメージを強化します。",
     "subs": "サブ1とサブ2はクールダウンを共有します。",
     "match": "基本を組み合わせて、相手の城を狙おう。",
@@ -635,8 +636,13 @@ def _wrap_lines(font, value, width, jp):
   for token in tokens:
     candidate = line + (sep if line else "") + token
     if line and font.size(candidate)[0] > width:
-      result.append(line)
-      line = token
+      # Avoid a stray Japanese punctuation mark at the start of a line.
+      if jp and token in "。、，．！？)]）］」』" and len(line)>1:
+        result.append(line[:-1])
+        line = line[-1]+token
+      else:
+        result.append(line)
+        line = token
     else:
       line = candidate
   if line:
@@ -679,6 +685,12 @@ def _course_instruction(app, jp, keys):
   def lang(a, b): return (a, b)[idx]
   slot = keys[2 if kind == "main" else 0]
   if t.mode == "success":
+    if haste_contact_review(t):
+      return (lang("斬撃が命中！ 球は右へ", "Slash hit! Ball heads right"),
+              lang("命中時の場面です。決定で次へ。", "Contact frame. Confirm to continue."))
+    if manual_result_review(t):
+      return (lang("成功！ 結果を見てから決定", "Success! Inspect, then confirm"),
+              t.success_summary[idx] if t.success_summary else "")
     return lang("成功！ 次の練習へ", "Great! Next exercise"), (t.success_summary[idx] if t.success_summary else lang("効果を見届けよう", "Observe the result"))
   if not character:
     if kind == "move":
@@ -687,7 +699,9 @@ def _course_instruction(app, jp, keys):
     elif kind == "hit":
       action = lang("球を弾こう", "Return the ball")
     elif kind == "smash":
-      action = lang(f"返球して [{keys[3]}] でスマッシュ", f"Return, then press [{keys[3]}] to smash") if t.phase < 2 else lang("城への着弾を見よう", "Watch the castle impact")
+      action = (lang("まず球を返そう", "First return the ball") if t.phase == 0 else
+                lang(f"球が停止中：[{keys[3]}] でスマッシュ", f"Ball paused: press [{keys[3]}] to smash") if t.phase == 1 else
+                lang("城への着弾を見よう", "Watch the castle impact"))
     elif kind == "subs":
       action = (lang(f"[{keys[0]}] で回復", f"Press [{keys[0]}] to heal") if t.phase == 0 else
                 lang("両サブの待ち時間が終わるまで待とう", "Wait for the shared sub cooldown") if p.slot_cooldowns[1] > 0 else
@@ -716,22 +730,25 @@ def _course_instruction(app, jp, keys):
     if t.phase == 0:
       action = lang(f"[{slot}] で裂け目を設置", f"[{slot}] Place a rift")
     elif t.phase == 1:
-      action = lang("裂け目から離れよう", "Move away from the rift")
+      action = lang("光る目印まで移動しよう", "Move to the highlighted marker")
     elif t.phase == 2:
       if p.slot_cooldowns[2] > 0:
         action = lang("帰還できるまで待とう", "Wait for return to become ready")
       elif t.variant:
-        action = lang(f"球が近づいたら [{slot}] で帰還", f"When the ball approaches, press [{slot}]")
+        action = lang(f"球を確認して [{slot}] で帰還", f"Check the ball, then press [{slot}]")
       else:
         action = lang(f"[{slot}] で帰還", f"[{slot}] Return to the rift")
     else:
       action = lang("斬撃と球を観察", "Watch the slash and ball")
   elif character == "Booom" and kind == "main":
     action = (lang(f"[{slot}] で爆弾を装着", f"[{slot}] Attach a bomb") if t.phase == 0 else
-              lang(f"相手・城の近くで [{slot}] を再入力", f"Recast [{slot}] near opponent/castle"))
+              lang("球が爆風の届く位置へ移動中", "Ball travelling into blast range") if t.serve_gate != "detonate" else
+              lang("DETONATE! の表示まで待とう", "Wait for DETONATE!") if not ball.booom_remote_requested and p.slot_cooldowns[2] > FIXED_COOLDOWNS[2]-BOOOM_REMOTE_DELAY else
+              lang(f"DETONATE! [{slot}] で起爆", f"DETONATE! Press [{slot}]"))
   elif character == "Haste" and kind == "sub":
     action = (lang(f"[{slot}] で魔力を強化", f"[{slot}] Boost magic") if t.phase == 0 else
-              lang(f"[{keys[3]}] でスマッシュ", f"[{keys[3]}] Smash") if t.phase == 1 else lang("城への着弾を見よう", "Watch the impact"))
+              lang("強化中に球を返そう", "Return the ball while boosted") if t.phase == 1 and t.serve_gate != "smash" else
+              lang(f"球が停止中：[{keys[3]}] でスマッシュ", f"Ball paused: press [{keys[3]}]") if t.phase == 1 else lang("城への着弾を見よう", "Watch the impact"))
   elif character == "Grim Reaper" and kind == "main" and t.variant:
     action = info.action[idx]
   elif character == "Poisoner" and kind == "main" and t.variant:
@@ -743,11 +760,16 @@ def _course_instruction(app, jp, keys):
   elif character == "Rainbless" and kind == "sub" and t.phase:
     action = lang("城に着弾するシールドを観察", "Watch the shield absorb the hit")
   elif character == "Speed" and kind == "sub":
-    action = (lang("球が近づくまで待とう", "Wait for the ball to approach") if abs(ball.x-p.x)>120 and t.phase==0
-              else lang(f"球へ方向入力 + [{slot}]", f"Toward ball + [{slot}] to dash"))
+    action = (lang(f"球へ方向入力 + [{slot}]", f"Toward ball + [{slot}] to dash") if t.phase==0
+              else lang("ダッシュで球を返そう", "Return the ball with the dash"))
   else:
     action = f"[{slot}]  {info.action[idx]}"
-  note = info.hint[idx] if t.retry_count else info.concept[idx]
+  if character=="Haste" and kind=="main" and t.phase==2:
+    note = lang("カードの斬撃記号・READYを確認。球は待機中。", "Check the slash motif and READY. The ball waits.") if t.variant else lang("カードが斬撃記号・READYに変わったら再入力。","Recast when the slash motif and READY appear.")
+  elif t.serve_gate:
+    note = lang("球は練習用に停止中。準備してから発動。","Practice ball is paused. Activate when ready.")
+  else:
+    note = info.hint[idx] if t.retry_count else info.concept[idx]
   return action, note
 
 
@@ -815,13 +837,28 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
   # Make the important HUD area visible even when the ordinary spotlight
   # dims the background; active play never hides the ball or opponent.
   if t.mode in ("intro","review"):
-    from smash_demo.client.presentation.ui.tutorial_demo import draw_demo
+    from smash_demo.client.presentation.ui.tutorial_demo import draw_demo, draw_teaching_page
+    pages=preparation_pages(kind,character,t.variant)
+    last=teaching_last_page(t)
+    page=min(t.teaching_page,last)
+    if t.mode=="review":
+      prompt = (("Enter：練習に戻る　← →：説明を切替　Esc：選択へ" if jp else "Enter: Resume / Left-right: Pages / Esc: Selection") if keyboard else
+                 ("下ボタン：練習に戻る　左右：説明を切替　左ボタン：やり直し" if jp else "Bottom: Resume / Stick left-right: Pages / Left: Retry"))
+    else:
+      forward=("次の説明へ" if page<last else "実践へ") if jp else ("Next page" if page<last else "Practice")
+      prompt = ((f"Enter：{forward}　← →：説明を切替　Esc：選択へ" if jp else f"Enter: {forward} / Left-right: Pages / Esc: Selection") if keyboard else
+                (f"下ボタン：{forward}　左右：説明を切替　右ボタン：選択へ" if jp else f"Bottom: {forward} / Stick left-right: Pages / Right: Selection"))
+    if page<last:
+      draw_teaching_page(pg,screen,geom,app,assets,controllers,pages[page],title,step,total,
+                         page+1,last+1,color,prompt,keys,text_block=_text_block)
+      return
     concept = info.concept[lang] if info else (INTRO_JP[(kind,None)][0] if jp else note)
     hint = info.hint[lang] if info else note
-    prompt = (("Enter：実践へ　Esc：選択へ" if jp else "Enter: Practice / Esc: Back") if keyboard
-              else ("下ボタン：実践へ　右ボタン：選択へ" if jp else "Bottom: Practice / Right: Back"))
-    if t.mode=="review" and not keyboard:
-      prompt += "　左ボタン：やり直し" if jp else " / Left: Retry"
+    if last:
+      title += f"  |  説明 {last+1}/{last+1}" if jp else f"  |  Guide {last+1}/{last+1}"
+    # Always preview the first action, not the current live/review phase.
+    if character=="Haste" and kind=="main":
+      action=f"[{keys[2]}] で裂け目を設置し、離れてからカードを確認。" if jp else f"Place a rift with [{keys[2]}], move away, then read the card."
     draw_demo(pg,screen,geom,app,assets,controllers,title,action,concept,hint,prompt,
               step,total,color,text_block=_text_block)
     return
@@ -868,12 +905,30 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
     rx,ry = p.haste_rift
     _outlined_target(pg, screen, (rx,ry), 25, color, t.attempt_elapsed)
     if t.phase == 1:
-      _outlined_target(pg, screen, (rx+85,ry), 15, YELLOW, t.attempt_elapsed)
-      _arrow(pg, screen, (p.x,p.y), (rx+85,ry), YELLOW)
+      # Move vertically, keeping the incoming ball's line distinct from
+      # the player's movement, just as in the preparatory photographs.
+      target=(rx,ry-85 if ry-85>=geom.field_top+35 else ry+85)
+      _outlined_target(pg, screen, target, 15, YELLOW, t.attempt_elapsed)
+      _arrow(pg, screen, (p.x,p.y), target, YELLOW)
     elif t.phase == 2:
       _arrow(pg, screen, (p.x,p.y), (rx,ry), YELLOW)
       if t.variant and not t.comparison_no_ball:
-        _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, color, t.attempt_elapsed)
+        _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, YELLOW, t.attempt_elapsed)
+    if t.variant and t.serve_gate and not t.comparison_no_ball:
+      _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+10, YELLOW, t.attempt_elapsed)
+      _arrow(pg,screen,(ball.x-ball.radius-5,ball.y),(ball.x-ball.radius-75,ball.y),YELLOW)
+  elif haste_contact_review(t) and t.mode == "success":
+    _outlined_target(pg,screen,(ball.x,ball.y),ball.radius+12,YELLOW,t.attempt_elapsed)
+    speed=math.hypot(ball.vx,ball.vy)
+    if speed>1:
+      end=(min(geom.field_right-8,ball.x+ball.vx/speed*118),
+           max(geom.field_top+8,min(geom.field_bottom-8,ball.y+ball.vy/speed*118)))
+      _arrow(pg,screen,(ball.x,ball.y),end,YELLOW)
+    message=("斬撃が球を弾いた瞬間  |  "+("Enter" if keyboard else "下ボタン")+"：次へ") if jp else ("Actual slash contact  |  "+("Enter" if keyboard else "Bottom")+": Next")
+    label=assets.font_m.render(message,True,YELLOW)
+    box=label.get_rect(midbottom=(geom.center_x,geom.field_bottom-12))
+    pg.draw.rect(screen,(16,26,40),box.inflate(24,14),border_radius=6)
+    screen.blit(label,box)
   elif not t.comparison_no_ball and t.mode == "active":
     speed = math.hypot(ball.vx, ball.vy)
     if speed > 1:
@@ -881,7 +936,7 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
       end = (max(geom.field_left, min(geom.field_right, ball.x+ux*(ball.radius+48))),
              max(geom.field_top, min(geom.field_bottom, ball.y+uy*(ball.radius+48))))
       _arrow(pg, screen, (ball.x+ux*(ball.radius+5),ball.y+uy*(ball.radius+5)), end, color)
-    if t.serve_delay > 0 or t.retry_count:
+    if t.serve_delay > 0 or t.serve_gate or t.retry_count:
       _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, YELLOW, t.attempt_elapsed)
     if character == "Speed":
       target = (p.x, ball.y)
@@ -890,12 +945,20 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
         _arrow(pg, screen, (p.x,p.y), target, YELLOW)
     if character == "Giant" and kind == "main":
       pg.draw.circle(screen, color, (round(p.x),round(p.y)), max(1, round(p.radius)), 2)
-  if t.mode == "active" and (t.serve_delay > 0 and not t.comparison_no_ball or t.retry_count and t.attempt_elapsed < 2.5):
+  if t.mode=="success" and manual_result_review(t) and not haste_contact_review(t):
+    message=(("Enter" if keyboard else "下ボタン")+"：結果を確認して次へ") if jp else (("Enter" if keyboard else "Bottom")+": Continue when ready")
+    label=assets.font_m.render(message, True,YELLOW)
+    box=label.get_rect(midbottom=(geom.center_x,geom.field_bottom-12))
+    pg.draw.rect(screen,(16,26,40),box.inflate(24,14),border_radius=6)
+    screen.blit(label,box)
+  if t.mode == "active" and (t.serve_delay > 0 and not t.comparison_no_ball or t.serve_gate and not t.comparison_no_ball or t.retry_count and t.attempt_elapsed < 2.5):
     reasons = {"expired": ("効果が切れたね。タイミングを変えて再挑戦", "Effect expired. Try a different timing"),
                "timeout": ("時間切れ。もう一度ゆっくり試そう", "Time ran out. Take another try"),
                "miss": ("着弾に間に合わなかったね。球の矢印に注目", "Missed the shot. Follow the ball arrow"),
                "manual": ("最初の状況に戻しました", "Reset to the starting position")}
-    value = reasons.get(t.retry_reason, ("同じ状況から再挑戦","Retrying the same setup"))[lang] if t.retry_count else ("まもなく球が動きます" if jp else "Ball starts shortly")
+    value = (reasons.get(t.retry_reason, ("同じ状況から再挑戦","Retrying the same setup"))[lang] if t.retry_count and t.attempt_elapsed < 2.5 else
+             ("練習用：球は操作を待っています" if jp else "Practice: ball waits for your input") if t.serve_gate else
+             ("まもなく球が動きます" if jp else "Ball starts shortly"))
     text = assets.font_s.render(value, True, YELLOW)
     screen.blit(text, text.get_rect(midtop=(geom.center_x, geom.field_top+6)))
   if t.mode == "active":

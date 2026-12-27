@@ -148,7 +148,15 @@ def handle_controller_inputs(
       if player_index != 0:
         continue
       if data["options_edge"] and tutorial.mode in ("active","review"):
-        tutorial.mode = "review" if tutorial.mode == "active" else "active"
+        from smash_demo.client.app.tutorial import open_teaching_review
+        if tutorial.mode == "active":
+          open_teaching_review(tutorial)
+        else:
+          tutorial.mode = "active"
+        continue
+      if tutorial.mode in ("intro", "review") and horizontal:
+        from smash_demo.client.app.tutorial import move_teaching_page
+        move_teaching_page(tutorial, horizontal)
         continue
       if tutorial.mode == "review" and data["skill_edges"][0]:
         from smash_demo.client.app.tutorial import retry_course_step
