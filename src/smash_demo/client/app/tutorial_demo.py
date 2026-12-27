@@ -243,13 +243,16 @@ def _example(scene, kind, character, variant, right):
       _move(scene,.38,(0,-1))
       _time(scene, max(p.slot_cooldowns[2],0)+.01)
       origin=(p.x,p.y)
-      b.x,b.y=anchor[0]+165,anchor[1]
+      b.x,b.y=(g.field_right-120 if variant else anchor[0]+165),anchor[1]
       b.vx,b.vy=-b.normal_speed,0
+      if variant:
+        q.x=g.width+200
+        _approach_slash(scene,155)
       if right:
         p.use_skill(2,b)
         arrow=(origin,(p.x,p.y))
       if variant:
-        arrow = None  # show ball direction; return distance has its own example
+        arrow = None  # Show the actual contact; no ball-direction overlay.
         if right:
           _slash_contact(scene)
         else:
@@ -328,9 +331,6 @@ def _example(scene, kind, character, variant, right):
     metrics=(ehp(),tick(),Metric(("毒ガスの数","Gas clouds"),len(b.poison_clouds))) if kind=="main" and not variant else (ehp(),tick())
   else:
     raise ValueError((kind,character))
-  if arrow is None and abs(b.vx)+abs(b.vy)>0 and (kind in ("hit","stamina","sp","break","smash") or character=="Haste" and variant or character=="Giant" and kind=="main"):
-    magnitude=math.hypot(b.vx,b.vy)
-    arrow=((b.x,b.y),(b.x+b.vx/magnitude*62,b.y+b.vy/magnitude*62))
   return Frame(scene,tuple(metrics),arrow)
 
 
@@ -396,6 +396,15 @@ class TeachingPage:
   layout: str
 
 
+def _approach_slash(scene, distance):
+  """Advance a real distant serve to the desired approach photograph."""
+  p, q, b = scene.p1, scene.p2, scene.ball
+  for _ in range(600):
+    if b.x - p.haste_rift[0] <= distance:
+      return
+    b.update(1/120,p,q)
+
+
 def _slash_contact(scene):
   """Capture the actual contact tick, rather than the disappearing slash."""
   for _ in range(72):
@@ -421,7 +430,9 @@ def build_teaching_page(app, assets, pg, page):
   def rift(stage, show_ball=True):
     s=scene(); p,b=s.p1,s.ball
     anchor=(p.x,p.y)
-    b.x,b.y=(anchor[0]+165 if show_ball else s.geometry.center_x),anchor[1]
+    b.x,b.y=(s.geometry.field_right-120 if show_ball else s.geometry.center_x),anchor[1]
+    if show_ball:
+      s.p2.x=s.geometry.width+200
     b.vx,b.vy=-b.normal_speed,0
     if stage:
       p.use_skill(2,b)
@@ -440,23 +451,25 @@ def build_teaching_page(app, assets, pg, page):
           frame(rift(2,False),"③ 帰還できる","3. Recast ready","斬撃の記号に変化。もう一度 [{main}] で裂け目に戻る。","The slash motif changes. Press [{main}] again to return.")])
     if page=="haste_slash":
       frames=[]
+      labels=[("① 遠くから接近","1. Incoming ball","右奥から飛んでくる球を見て、裂け目の前へ来るのを待つ。","Watch the serve approach the rift from far away."),
+              ("② 帰還・斬撃","2. Return and slash","球が枠に入ったら [{main}]。帰還と同時に斬撃が返球する。","When the ball enters the zone, press [{main}] to return and slash."),
+              ("③ 敵城に着弾","3. Castle impact","返球の行方を見届けよう。敵HPが減り、ダメージが表示される。","Watch the shot reach the castle, showing damage and reduced enemy HP.")]
       for stage in range(3):
-        s=rift(2); p,b=s.p1,s.ball
+        s=rift(2); p,b,q=s.p1,s.ball,s.p2
+        _approach_slash(s,350 if stage==0 else 155)
         if stage:
           p.use_skill(2,b)
           _slash_contact(s)
         if stage==2:
-          for _ in range(18):
-            b.update(1/600,p,s.p2)
-        direction=-1 if stage==0 else 1
-        arrow=((b.x,b.y),(b.x+direction*60,b.y))
-        labels=[("① 球の高さを確認","1. Align the ball","裂け目と球が同じ高さ。練習では球が待機する。","The rift and ball align. In practice, the ball waits."),
-                ("② 帰還・斬撃","2. Return and slash","[{main}] を押すと帰還、前方へ斬撃。球を実際に弾く。","Press [{main}] to return; the forward slash hits the ball."),
-                ("③ 球の向きが変化","3. Ball redirected","球が敵城方向へ飛ぶ。実戦では動く球に合わせよう。","Ball travels toward the enemy castle. In matches, time the moving ball.")]
-        frames.append(frame(s,*labels[stage],arrow))
-      return result("斬撃が球を弾く流れ","How the slash redirects the ball",
-                    "練習は球を見てから再発動でき、命中場面で止まります。反射神経のテストではありません。",
-                    "The practice lets you recast after seeing the ball and holds the contact frame. No reaction test.",
+          initial_hp=q.hp
+          for _ in range(600):
+            b.update(1/120,p,q)
+            if q.hp<initial_hp:
+              break
+        frames.append(frame(s,*labels[stage]))
+      return result("斬撃から敵城への着弾まで","Follow the slash through to castle impact",
+                    "帰還準備が整うと遠くからサーブ。球の移動は止めず、敵城のダメージを確認してから次へ進みます。",
+                    "Once recast is ready, the serve starts far away. The ball keeps moving until castle damage is shown.",
                     "slash_field",frames)
     if page=="smash_ready":
       frames=[]
