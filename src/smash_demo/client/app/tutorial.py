@@ -303,7 +303,9 @@ def configure_course_attempt(app):
     t.comparison_no_ball = True
     serve()
     if t.variant:
-      t.serve_gate = "haste_slash"
+      t.comparison_no_ball = False
+      ball.x = g.field_right - 120
+      t.serve_gate = "haste_ready"
   elif character == "Speed" and kind == "main":
     solo()
     serve(p.y + 115)
@@ -416,15 +418,27 @@ def open_teaching_review(t):
   t.mode = "review"
 
 
-def haste_contact_review(t):
+def haste_result_review(t):
   return bool(t and t.course and LESSONS[t.index] == ("main", "Haste") and t.variant)
+
+
+# A visible timing zone inside the real slash's hit window, in world pixels.
+# The serve and the slash retain their normal velocities and hitboxes.
+HASTE_PRACTICE_MIN = 75
+HASTE_PRACTICE_MAX = 165
+
+
+def haste_practice_in_range(app):
+  p, b = app.p1, app.ball
+  return bool(p.haste_rift and not app.tutorial.serve_gate and b.vx < 0
+              and HASTE_PRACTICE_MIN <= b.x - p.haste_rift[0] <= HASTE_PRACTICE_MAX)
 
 
 def manual_result_review(t):
   if not (t and t.course):
     return False
   kind, character = LESSONS[t.index]
-  return (haste_contact_review(t) or kind=="main" and character=="Booom"
+  return (haste_result_review(t) or kind=="main" and character=="Booom"
           or kind=="sub" and character=="Rainbless" or character=="Poisoner"
           or kind=="smash")
 
@@ -440,7 +454,7 @@ def _release_gate(app):
   if not gate:
     return
   released = {
-      "haste_slash": p.haste_slash is not None and t.phase >= 2,
+      "haste_ready": t.phase == 2 and p.haste_rift is not None and p.slot_cooldowns[2] <= 0,
       "dash": p.dash_timer > 0,
       "power": p.power_timer > 0 or p.basic_power_timer > 0,
       "giant": p.giant_timer > 0,
@@ -615,17 +629,22 @@ def observe_tutorial(app):
   elif t.course and kind == "main" and character == "Haste":
     if t.phase == 0 and p.haste_rift is not None:
       t.phase = 1
-      # The real ball is visible as soon as the rift is placed, well BEFORE
-      # the recast becomes ready. It waits until the player chooses to act.
-      ball.x = min(app.geometry.field_right - ball.radius - 4, p.haste_rift[0] + 165)
+      # Set up a distant serve along the actual rift's height. Once the
+      # recast is ready the ball travels freely, even before the second press.
+      ball.x = app.geometry.field_right - 120
       ball.y = p.haste_rift[1]
       ball.vx, ball.vy = -ball.normal_speed, 0.0
-      t.comparison_no_ball = False
     if t.phase == 1 and p.haste_rift is not None and math.hypot(p.x-p.haste_rift[0], p.y-p.haste_rift[1]) >= 60:
       t.phase = 2
     if t.phase == 2 and p.haste_rift is None and p.haste_slash is not None:
       t.phase = 3
-    done = t.phase == 3 and ball.haste_boost > 0 and ball.last_touch_pid == p.pid
+    if t.phase == 3 and ball.haste_boost > 0 and ball.last_touch_pid == p.pid and ball.vx > 0:
+      t.phase = 4
+      t.target_hp = app.p2.hp
+    # Do not freeze the slash contact; let its shot reach the actual enemy
+    # castle. Only then hold the damage popup and reduced HP for inspection.
+    done = (t.phase == 4 and app.p2.hp < t.target_hp
+            and ball.castle_damage_cooldowns[app.p2.pid] > 0)
   elif t.course and kind == "main" and character == "Drinker" and t.variant:
     if p.is_broken:
       t.phase = 1
@@ -861,7 +880,8 @@ def advance_tutorial(app, assets, pygame_mod, dt):
     return
   t.serve_delay = max(0.0, t.serve_delay - dt)
   t.attempt_elapsed += dt
-  waiting_haste = t.course and LESSONS[t.index] == ("main", "Haste") and t.phase < 3
+  waiting_haste = (t.course and LESSONS[t.index] == ("main", "Haste")
+                   and (t.phase < 3 if not t.variant else t.serve_gate == "haste_ready"))
   waiting_observation = t.course and t.comparison_no_ball and (t.phase==0 or LESSONS[t.index][0]=="subs")
   if not t.serve_gate and not t.serve_delay and not waiting_haste and not waiting_observation:
     t.play_elapsed += dt
@@ -893,6 +913,16 @@ def advance_tutorial(app, assets, pygame_mod, dt):
       retry = True
   missed_serve = (t.course and kind in ("hit","goal","stamina","sp") and
                   app.ball.castle_damage_cooldowns[app.p1.pid] > 0)
+  if haste_result_review(t):
+    # An early recast or missed incoming ball should offer a useful retry
+    # instead of silently letting an ordinary aura return count as success.
+    if t.phase == 3 and app.p1.haste_slash is None:
+      retry_course_step(app, assets, pygame_mod, "haste_early")
+      return
+    if t.phase == 2 and not t.serve_gate and app.p1.haste_rift is not None and (
+        app.ball.x < app.p1.haste_rift[0] + 35 or app.ball.vx >= 0):
+      retry_course_step(app, assets, pygame_mod, "haste_late")
+      return
   if t.course and (missed_serve or retry or t.play_elapsed >= (75.0 if kind == "match" else 16.0)
                    or (kind != "lose" and app.p1.hp <= 0)
                    or (kind not in ("goal", "match") and app.p2.hp <= 0)):
@@ -932,8 +962,11 @@ def course_allows_skill(tutorial, slot):
   if kind == "subs":
     return slot == tutorial.phase
   if character:
-    if kind == "main" and character == "Haste" and tutorial.phase == 1:
-      return False  # First move away from the rift; do not waste its recast.
+    if kind == "main" and character == "Haste":
+      if tutorial.phase == 1 or tutorial.phase == 2 and tutorial.serve_gate == "haste_ready":
+        return False  # Complete preparation before the incoming serve.
+      if tutorial.phase >= 3:
+        return False  # Observe the shot; don't place another rift.
     if kind == "main" and character in ("Grim Reaper", "Poisoner") and tutorial.variant:
       return False
     return slot == (2 if kind == "main" else 0) or (kind == "sub" and character == "Haste" and slot == 3)
@@ -957,7 +990,11 @@ def course_result(app):
   if kind=="subs":
     return ("回復とダッシュを体験！", "Healing and dash practiced!")
   if character=="Haste" and kind=="main":
-    return ("斬撃で球を返した！", "Slash returned the ball!") if t.variant else ("裂け目に戻れた！", "Returned to the rift!")
+    if t.variant:
+      damage = t.target_hp - q.hp
+      return (f"敵城に命中！ HP {t.target_hp:.0f} → {q.hp:.0f}（-{damage:.0f}）",
+              f"Castle hit! HP {t.target_hp:.0f} → {q.hp:.0f} (-{damage:.0f})")
+    return ("裂け目に戻れた！", "Returned to the rift!")
   if character=="Speed":
     return ("高速移動で球に追いついた！", "Reached the ball with boosted movement!")
   if character=="Giant" and kind=="main":

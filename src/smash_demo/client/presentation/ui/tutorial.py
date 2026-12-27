@@ -2,7 +2,7 @@
 import math
 from smash_demo.shared.rules.skills import BOOOM_REMOTE_DELAY, FIXED_COOLDOWNS
 from functools import lru_cache
-from smash_demo.client.app.tutorial import LESSONS, category_indices, selection_indices, course_indices, tutorial_locks_player_movement, teaching_last_page, haste_contact_review, manual_result_review
+from smash_demo.client.app.tutorial import LESSONS, category_indices, selection_indices, course_indices, tutorial_locks_player_movement, teaching_last_page, haste_result_review, manual_result_review, haste_practice_in_range, HASTE_PRACTICE_MIN, HASTE_PRACTICE_MAX
 from smash_demo.client.app.tutorial_guides import DIFFICULTY, lesson_guide, exercise_count, preparation_pages
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.client.presentation.theme import (
@@ -677,6 +677,17 @@ def _outlined_target(pg, screen, pos, radius, color, elapsed):
                  (pos[0]+dx*(radius+13), pos[1]+dy*(radius+13)), 2)
 
 
+def draw_haste_timing_zone(pg, screen, assets, rift, ready=False):
+  """Highlight the timing area without drawing the ball's direction."""
+  rx,ry = rift
+  zone = pg.Rect(round(rx+HASTE_PRACTICE_MIN), round(ry-34),
+                 HASTE_PRACTICE_MAX-HASTE_PRACTICE_MIN, 68)
+  pg.draw.rect(screen, YELLOW if ready else (148,168,190), zone, 3 if ready else 1, border_radius=8)
+  label = assets.font_s.render("再発動の目安" if assets.use_jp else "Recast zone", True,
+                               YELLOW if ready else (200,215,230))
+  screen.blit(label, label.get_rect(midbottom=(zone.centerx,zone.y-5)))
+
+
 def _course_instruction(app, jp, keys):
   """Only the immediate action is shown in the HUD. Context stays below it."""
   t, p, ball = app.tutorial, app.p1, app.ball
@@ -685,9 +696,9 @@ def _course_instruction(app, jp, keys):
   def lang(a, b): return (a, b)[idx]
   slot = keys[2 if kind == "main" else 0]
   if t.mode == "success":
-    if haste_contact_review(t):
-      return (lang("斬撃が命中！ 球は右へ", "Slash hit! Ball heads right"),
-              lang("命中時の場面です。決定で次へ。", "Contact frame. Confirm to continue."))
+    if haste_result_review(t):
+      return (lang("敵城に着弾！ ダメージを確認", "Castle hit! Inspect the damage"),
+              t.success_summary[idx] if t.success_summary else "")
     if manual_result_review(t):
       return (lang("成功！ 結果を見てから決定", "Success! Inspect, then confirm"),
               t.success_summary[idx] if t.success_summary else "")
@@ -734,10 +745,14 @@ def _course_instruction(app, jp, keys):
     elif t.phase == 2:
       if p.slot_cooldowns[2] > 0:
         action = lang("帰還できるまで待とう", "Wait for return to become ready")
+      elif t.variant and haste_practice_in_range(app):
+        action = lang(f"今！ [{slot}] で帰還・斬撃", f"Now! [{slot}] Return & slash")
       elif t.variant:
-        action = lang(f"球を確認して [{slot}] で帰還", f"Check the ball, then press [{slot}]")
+        action = lang(f"球が光る枠に入ったら [{slot}]", f"When the ball enters the zone, press [{slot}]")
       else:
         action = lang(f"[{slot}] で帰還", f"[{slot}] Return to the rift")
+    elif t.phase == 4:
+      action = lang("返した球が敵城に着くまで見よう", "Watch the returned ball reach the castle")
     else:
       action = lang("斬撃と球を観察", "Watch the slash and ball")
   elif character == "Booom" and kind == "main":
@@ -765,7 +780,11 @@ def _course_instruction(app, jp, keys):
   else:
     action = f"[{slot}]  {info.action[idx]}"
   if character=="Haste" and kind=="main" and t.phase==2:
-    note = lang("カードの斬撃記号・READYを確認。球は待機中。", "Check the slash motif and READY. The ball waits.") if t.variant else lang("カードが斬撃記号・READYに変わったら再入力。","Recast when the slash motif and READY appear.")
+    note = lang("カードがREADYになると右奥から球が飛んでくるよ。", "The serve starts from the far right when the card is ready.") if t.variant and t.serve_gate else lang("球は止まらず近づいてくる。枠に入るタイミングを見よう。", "The ball keeps moving. Anticipate its arrival in the zone.") if t.variant else lang("カードが斬撃記号・READYに変わったら再入力。","Recast when the slash motif and READY appear.")
+  elif t.serve_gate == "haste_ready":
+    note = lang("裂け目から離れて帰還準備をすると、右奥からサーブされる。", "Move away and get ready; then the ball serves from far right.")
+  elif haste_result_review(t) and t.phase == 4:
+    note = lang("斬撃で加速した球の軌道と、着弾時のHP変化を確認。", "Observe the accelerated ball and the HP change at impact.")
   elif t.serve_gate:
     note = lang("球は練習用に停止中。準備してから発動。","Practice ball is paused. Activate when ready.")
   else:
@@ -791,7 +810,7 @@ def _course_targets(pg, geom, app, info):
     gauge(1, 57, 27)
   if focus in ("enemy_st",):
     gauge(2, 32, 25)
-  if focus in ("enemy_hp", "poison"):
+  if focus in ("enemy_hp", "poison") or haste_result_review(t) and t.phase >= 4:
     gauge(2, 0, 34)
   if character and not (character in ("Poisoner","Grim Reaper") and kind == "main" and t.variant):
     slot = 2 if kind == "main" else 0
@@ -910,32 +929,9 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
       target=(rx,ry-85 if ry-85>=geom.field_top+35 else ry+85)
       _outlined_target(pg, screen, target, 15, YELLOW, t.attempt_elapsed)
       _arrow(pg, screen, (p.x,p.y), target, YELLOW)
-    elif t.phase == 2:
-      _arrow(pg, screen, (p.x,p.y), (rx,ry), YELLOW)
-      if t.variant and not t.comparison_no_ball:
-        _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, YELLOW, t.attempt_elapsed)
-    if t.variant and t.serve_gate and not t.comparison_no_ball:
-      _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+10, YELLOW, t.attempt_elapsed)
-      _arrow(pg,screen,(ball.x-ball.radius-5,ball.y),(ball.x-ball.radius-75,ball.y),YELLOW)
-  elif haste_contact_review(t) and t.mode == "success":
-    _outlined_target(pg,screen,(ball.x,ball.y),ball.radius+12,YELLOW,t.attempt_elapsed)
-    speed=math.hypot(ball.vx,ball.vy)
-    if speed>1:
-      end=(min(geom.field_right-8,ball.x+ball.vx/speed*118),
-           max(geom.field_top+8,min(geom.field_bottom-8,ball.y+ball.vy/speed*118)))
-      _arrow(pg,screen,(ball.x,ball.y),end,YELLOW)
-    message=("斬撃が球を弾いた瞬間  |  "+("Enter" if keyboard else "下ボタン")+"：次へ") if jp else ("Actual slash contact  |  "+("Enter" if keyboard else "Bottom")+": Next")
-    label=assets.font_m.render(message,True,YELLOW)
-    box=label.get_rect(midbottom=(geom.center_x,geom.field_bottom-12))
-    pg.draw.rect(screen,(16,26,40),box.inflate(24,14),border_radius=6)
-    screen.blit(label,box)
+    elif t.phase == 2 and t.variant:
+      draw_haste_timing_zone(pg,screen,assets,p.haste_rift,haste_practice_in_range(app))
   elif not t.comparison_no_ball and t.mode == "active":
-    speed = math.hypot(ball.vx, ball.vy)
-    if speed > 1:
-      ux,uy=ball.vx/speed,ball.vy/speed
-      end = (max(geom.field_left, min(geom.field_right, ball.x+ux*(ball.radius+48))),
-             max(geom.field_top, min(geom.field_bottom, ball.y+uy*(ball.radius+48))))
-      _arrow(pg, screen, (ball.x+ux*(ball.radius+5),ball.y+uy*(ball.radius+5)), end, color)
     if t.serve_delay > 0 or t.serve_gate or t.retry_count:
       _outlined_target(pg, screen, (ball.x,ball.y), ball.radius+8, YELLOW, t.attempt_elapsed)
     if character == "Speed":
@@ -945,7 +941,7 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
         _arrow(pg, screen, (p.x,p.y), target, YELLOW)
     if character == "Giant" and kind == "main":
       pg.draw.circle(screen, color, (round(p.x),round(p.y)), max(1, round(p.radius)), 2)
-  if t.mode=="success" and manual_result_review(t) and not haste_contact_review(t):
+  if t.mode=="success" and manual_result_review(t):
     message=(("Enter" if keyboard else "下ボタン")+"：結果を確認して次へ") if jp else (("Enter" if keyboard else "Bottom")+": Continue when ready")
     label=assets.font_m.render(message, True,YELLOW)
     box=label.get_rect(midbottom=(geom.center_x,geom.field_bottom-12))
@@ -954,9 +950,12 @@ def draw_guided_course(pg, screen, geom, app, assets, controllers):
   if t.mode == "active" and (t.serve_delay > 0 and not t.comparison_no_ball or t.serve_gate and not t.comparison_no_ball or t.retry_count and t.attempt_elapsed < 2.5):
     reasons = {"expired": ("効果が切れたね。タイミングを変えて再挑戦", "Effect expired. Try a different timing"),
                "timeout": ("時間切れ。もう一度ゆっくり試そう", "Time ran out. Take another try"),
-               "miss": ("着弾に間に合わなかったね。球の矢印に注目", "Missed the shot. Follow the ball arrow"),
+               "miss": ("着弾に間に合わなかったね。球の位置に注目", "Missed the shot. Watch the ball's position"),
+               "haste_early": ("斬撃が届かなかったね。球が枠に入るまで待とう", "Slash missed. Wait until the ball is in the zone"),
+               "haste_late": ("球が通り過ぎたね。枠に入ったら再発動しよう", "Ball passed the zone. Recast as it enters"),
                "manual": ("最初の状況に戻しました", "Reset to the starting position")}
     value = (reasons.get(t.retry_reason, ("同じ状況から再挑戦","Retrying the same setup"))[lang] if t.retry_count and t.attempt_elapsed < 2.5 else
+             ("準備が整うと右奥からサーブ" if jp else "Serve starts from far right when ready") if t.serve_gate == "haste_ready" else
              ("練習用：球は操作を待っています" if jp else "Practice: ball waits for your input") if t.serve_gate else
              ("まもなく球が動きます" if jp else "Ball starts shortly"))
     text = assets.font_s.render(value, True, YELLOW)

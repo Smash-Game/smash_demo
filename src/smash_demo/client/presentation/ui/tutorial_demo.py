@@ -314,6 +314,10 @@ def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
   if t.teaching_render is None or t.teaching_render[0]!=key:
     page=build_teaching_page(app,assets,pg,page_id)
     raws=tuple(_raw_capture(pg,f,assets,controllers) for f in page.frames)
+    if page.layout=="slash_field":
+      # Teach the same visual cue that the player will see in practice.
+      from smash_demo.client.presentation.ui.tutorial import draw_haste_timing_zone
+      draw_haste_timing_zone(pg,raws[0],assets,page.frames[0].scene.p1.haste_rift)
     t.teaching_render=(key,page,raws)
   _,page,raws=t.teaching_render
   layout=page.layout
@@ -324,14 +328,14 @@ def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
   def field(points,label,min_width=260,min_height=180):
     return Crop(label,_window(geom,points,min_width,min_height))
   crops=[]
-  if layout in ("rift_card","slash_field","dash_field","bomb_card"):
+  if layout in ("rift_card","dash_field","bomb_card"):
     points=[]
     for f in page.frames:
       s=f.scene
       p,b=s.p1,s.ball
       if layout!="bomb_card":
         _around(points,p.x,p.y,p.radius+25)
-      if layout in ("slash_field","dash_field","bomb_card"):
+      if layout in ("dash_field","bomb_card"):
         _around(points,b.x,b.y,b.radius+22)
       if p.haste_rift:
         _around(points,*p.haste_rift,45)
@@ -341,7 +345,6 @@ def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
         for x,y in f.arrow:
           _around(points,x,y,8)
     field_title={"rift_card":("裂け目と自機","Rift & player"),
-                 "slash_field":("球と斬撃の位置","Ball and slash"),
                  "dash_field":("移動の方向","Direction of movement"),
                  "bomb_card":("爆弾付きの球","Bomb on ball")}[layout]
     crops.append(field(points,field_title,230 if layout=="bomb_card" else 300,165 if layout=="bomb_card" else 180))
@@ -372,7 +375,29 @@ def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
     pg.draw.rect(screen,color if i==n-1 and layout!="main_card" else (89,111,138),box,1,border_radius=10)
     heading=assets.font_m.render(tr(f.title),True,color if i==n-1 and layout!="main_card" else WHITE)
     screen.blit(heading,heading.get_rect(centerx=box.centerx,top=box.y+12))
-    if len(crops)==1:
+    frame_crops=crops
+    if layout=="slash_field":
+      # The serve, contact, and damage occur far apart. Crop each real
+      # photograph independently instead of shrinking them into one field.
+      s=f.scene
+      p,b=s.p1,s.ball
+      points=[]
+      if i<2:
+        _around(points,p.x,p.y,p.radius+20)
+        _around(points,b.x,b.y,b.radius+20)
+        if p.haste_rift:
+          _around(points,*p.haste_rift,40)
+        if p.haste_slash:
+          _around(points,p.haste_slash[0],p.haste_slash[1],60,105)
+        label=("接近する球","Incoming ball") if i==0 else ("斬撃の命中","Slash contact")
+      else:
+        for px,py,_,_ in b.damage_popups:
+          _around(points,px,py-10,90,85)
+        _around(points,b.x,b.y,28)
+        label=("着弾とダメージ","Impact and damage")
+      frame_crops=[field(points,label,260,180),_gauge(geom,2,"hp",("敵HP","Enemy HP"))]
+      heights=(235,118)
+    elif len(crops)==1:
       heights=(315,)
     elif layout in ("rift_card","bomb_card","dash_field"):
       heights=(210,154)
@@ -383,7 +408,7 @@ def draw_teaching_page(pg, screen, geom, app, assets, controllers, page_id,
     else:
       heights=(175,175)
     y=box.y+46
-    for crop,h in zip(crops,heights):
+    for crop,h in zip(frame_crops,heights):
       _tile(pg,screen,raw,crop,pg.Rect(x+11,y,col-22,h),assets,color,lang)
       y+=h+8
     text_block(screen,assets.font_m,tr(f.instruction),x+17,max(y+4,box.y+425),col-34,WHITE,jp)
