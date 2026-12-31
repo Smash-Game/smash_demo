@@ -12,8 +12,10 @@
 
 - `pyproject.toml` の project version は `0.2.0`。
 - Python 要件は `>=3.11`。依存関係は `msgpack>=1.0`、client extra は `pygame-ce>=2.5`。
-- 依存関係は下限指定であり、配布ビルド用の完全なバージョン固定はまだない。
-- `game_version.py` は `importlib.metadata.version('smash-demo')` からバージョンを取得し、メタデータが見つからない場合は `unknown` を返す。PyInstaller 配布物にメタデータを含める方法と表示値の検証が必要。
+- `pyproject.toml` は `msgpack>=1.0`、`requirements-server.txt` は `msgpack>=1.0,<2.0` を指定しており、依存制約に不一致がある。配布・サーバー双方の互換範囲を `>=1.0,<2.0` に統一する方針とした。
+- `pygame-ce>=2.5` は client extra に定義され、Python import 名は `pygame`。配布時は `pygame-ce` をインストールし、別 distribution の `pygame` を誤って追加しない。
+- 現在の依存定義は下限指定で、配布ビルド用 lock file、PyInstaller、`pyinstaller-hooks-contrib` の固定はない。Windows x64 / Python 3.11 向けに pip-tools とハッシュ付き lock file を導入する方針を `03-packaging.md` に確定した。固定値は Windows ビルド検証後に確定する。
+- `game_version.py` は `importlib.metadata.version('smash-demo')` からバージョンを取得し、メタデータが見つからない場合は `unknown` を返す。リポジトリには `src/smash_demo.egg-info/PKG-INFO` があり、`0.2.0` と `msgpack` / `pygame-ce` の metadata を確認できる。ただし frozen 配布物へ自動収録されるとは限らないため、`.spec` で `copy_metadata('smash-demo')` を使う方針とし、frozen 実行で `0.2.0` が返ることを検証条件にする。
 
 ### 既存の保存先一覧
 
@@ -118,16 +120,27 @@ Phase 1 の対象候補は以下。
 - `assets/` パスに対する GitHub commit history query は結果なし。ただしこれは `assets/` というパスの履歴に限るため、別パスからの移動・外部生成・ローカル未追跡ファイルの可能性を排除しない。
 - よって配布アセットの入手元は引き続き未確認。ビルド工程で空の `assets/` を作るだけでは解決しないため、アセットの実体と利用許諾・生成手順を確認するまで配布パッケージの完成判定はできない。
 
+### 依存関係・ランキング除外の追加調査と解決方針
+
+- `pyproject.toml`、`requirements-server.txt`、`src/smash_demo.egg-info/PKG-INFO`、`requires.txt` を照合した。宣言された直接依存は `msgpack` と client extra の `pygame-ce`。現行コードでは `shared/protocol/codec.py` が `msgpack` を直接利用し、ゲーム起動時に `runner.py` が `pygame` を import する。
+- `pygame-ce` の distribution 名は `pygame-ce`、import 名は `pygame`。さらに `runner.py` は `pygame._sdl2.controller` と `pygame._sdl2.video` を利用し、controller backend には fallback がある。PyInstaller の hidden import を先に推測で追加せず、固定した hook-contrib の Analysis 警告・xref と Windows 実機試験に基づき不足分だけを追加する方針とした。
+- `theme.py` は画像8点と `assets/font.ttf` を参照する。画像は Working Directory 相対で読み込まれる。Git tree に実体が存在しない点は未解決であり、所在・取得経路・ライセンスの確認を配布ビルドのブロッカーとして明示した。音声については今回確認した参照箇所から独立した音声ファイル依存を特定できていないが、全ファイルの完全な音声利用監査を完了したという意味ではない。
+- 重要な依存関係上の問題として、`menu_renderer.py` が `ui.ranking` をトップレベル import し、`ui/ranking.py` が ranking app / engine / metrics を import する。したがって現在のソース構成のまま `.spec` の excludes だけでランキング関連モジュールを除外することはできない。配布用機能構成からランキング画面の登録・UI import 経路を分離するソース変更を先行させ、その後に依存グラフから app / UI / engine / metrics / character / worker を除外する方針を `03-packaging.md` に確定した。
+- `shared/simulation/cpu_ex` は通常の CPU 対戦 AI であり、CPU 計測・ランキング機能とは異なるため配布対象に残す。
+- これらは調査結果を踏まえた設計上の解決方針であり、ソースコード、`pyproject.toml`、ビルド lock file、`.spec` はこの作業では変更していない。
+
 ## 未確認・検証事項
 
 - `package` ブランチの recursive Git tree は `truncated=false` で取得でき、Python ファイルの一覧を確認した。ただし、今回の詳細な内容確認は主要な永続化モジュール、関連呼び出し元、サーバー統計モジュールに限定されている。全 Python ファイルに対する書き込み API（`open`、`Path.write_text/write_bytes`、`mkdir`、`os/shutil` のファイル操作、SQLite 接続、画像・CSV 出力等）の機械検索と、実行時トレースは未完了。したがって、未発見の書き込み処理がないとは保証できない。Phase 1 の完了前に全ソース検索結果を分類し、実機で保存先を確認する必要がある。
 - 実行時 `assets/` の配置元・入手経路。`package`、`main`、`cardmode` の Git tree で参照画像8ファイルと `font.ttf` の実体が確認できず、配布物への収集可否を判断できない。Working Directory 相対参照を実行ファイル基準へ変更する設計も必要。
-- PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
-- 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外。
+- Windows x64 / Python 3.11 向け lock file と PyInstaller / hook-contrib の検証済み固定バージョン。
+- アセットの実体・ライセンス・CI取得方法の確定。
+- 配布用機能構成からランキング画面の import / 到達経路を切り離すソース変更と、PyInstaller 依存グラフでの除外確認。
+- 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外だが、通常の CPU 対戦 AI は対象。
 - オンライン対戦、入力機器、オフライン起動の Windows 実機検証。
 - R2 の配布対象者・アクセス制御、ビルド保持期間、ログ保存期間・ローテーション、障害時の復旧手順。
 - 配布前レビューと配布開始の承認。
 
 ## 着手判定
 
-Phase 0 の基本設計と主要な既存保存先の初期調査は完了。データ配置・保持方針は 07 に確定した。一方、全 Python ファイルの書き込み監査、アセット所在の確認、配布ビルド依存関係の固定は未完了である。Phase 1 の詳細設計を進めることは可能だが、保存経路の全件把握を Phase 1 の実装開始前提とする。これは Phase 1 の実装完了、Windows 実機検証、配布開始の承認を意味しない。
+Phase 0 の基本設計と主要な既存保存先の初期調査は完了。データ配置・保持方針は 07 に確定した。主要 Python ソースの静的走査と直接依存の初期確認も実施した。一方、アセット所在・利用許諾、ビルド依存 lock、ランキング import 経路の切り離し、実行時・依存ライブラリ検証は未完了である。Phase 1 の詳細設計を進めることは可能だが、保存経路の全件把握を Phase 1 の実装開始前提とする。これは Phase 1 の実装完了、Windows 実機検証、配布開始の承認を意味しない。
