@@ -12,7 +12,7 @@
 | 進行状況・プロフィール・試合履歴・クリップ・リプレイメタデータ・ローカル設定 | Data/progress/mastery.sqlite3 |
 | リプレイ本体 | Data/replays/ |
 | リプレイサムネイル | Data/replays/thumbnails/（暫定） |
-| SQLite バックアップ | Data/backups/mastery.sqlite3.bak |
+| SQLite バックアップ | Data/backups/mastery.sqlite3.bak（配置案。現行実装は DB と同じ階層） |
 | プロフィール／リプレイ交換ファイル | Data/exchange/ |
 | 診断ログ | Logs/Diagnostics/frame_spikes.csv（暫定） |
 | Launcher / Game ログ | Logs/ |
@@ -27,7 +27,7 @@ CPU 計測・ランキングの計測データ（現行ソースでは `.local/r
 データ形式の変更時は互換性と移行方法を個別に検討する。旧ビルド保持はデータの巻き戻しを保証しない。形式バージョンの独立管理を推奨する。
 
 ## ログ
-Launcher とゲームを区別し、起動・終了、配布情報取得、インストール、更新失敗、ゲーム起動・終了、例外概要を記録する。保存期間・ローテーションは未確定。
+Launcher とゲームを区別し、起動・終了、配布情報取得、インストール、更新失敗、ゲーム起動・終了、例外概要を記録する。保存期間・ローテーションは未確定。現行ゲームコードで永続的に出力する診断 CSV は `Spikes.save()` によるフレーム時間診断のみ確認できた。通常の Python logging は logger を定義・使用するが、ファイル handler の設定は確認できず、標準出力／標準エラー等の取り扱いは起動側のログ設計で定義する。
 
 ## 既存コードとの照合結果
 
@@ -44,3 +44,11 @@ Launcher とゲームを区別し、起動・終了、配布情報取得、イ�
 ## 配布リソース（ユーザーデータとは別管理）
 
 `theme.py` は Working Directory 相対の `assets/` から `p1.png`、`p2.png`、`ball.png`、`smash.png`、`card_heal.png`、`card_power.png`、`card_speed.png`、`card_smash.png` と `font.ttf` を参照する。現行 `package` ブランチの Git tree に `assets/` とこれらのファイルはなく、`.gitignore` にも `assets/` の除外指定はない。`.gitmodules` も存在しないため、submodule 管理は確認できない。配布に必要な実ファイルの所在・生成／取得手順は未確定であり、配布リソースの収集方法を決める前提条件とする。
+
+## 一時ファイル・復旧ファイルの扱い
+
+- SQLite バックアップは現行実装では DB と同じ階層に `<database>.bak` を作成する。`Data/backups/` へ分離する場合はバックアップ先を独立して指定できる設計が必要。
+- DB のバックアップ更新時は `.tmp-<UUID>`、復旧時は `.restore-<UUID>` を一時作成し、置換後に削除する。復旧時の元 DB は `.corrupt-<UUID>` として保持される。
+- プロフィールインポートでは `.before-import-<UUID>` を復元用スナップショットとして保持し、`.import-<UUID>` は処理終了時に削除する。`.before-import-*` と `.corrupt-*` は現行コードで自動削除されないため、保持上限・ユーザー確認付き削除・容量管理の仕様が必要。
+- リプレイ保存は `<matchId>.tmp` から `<matchId>.smr` へ置換する。クリップインポートは `<matchId>.clip-import.tmp` を使い、サムネイルは `<matchId>.tmp.png` から PNG へ置換する。これらは異常終了時に残る可能性があり、起動時の安全な回収方針を定義する。
+- SQLite の一時ジャーナルファイル等は DB エンジンが管理する一時生成物として扱い、ゲーム側の通常データ移行対象にはしない。復旧時に `-journal`、`-wal`、`-shm` が存在する場合は現行コードが自動復元を拒否するため、手動復旧手順も必要。
