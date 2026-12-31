@@ -33,7 +33,7 @@
 - `runner.py` は `MasteryStore()` を引数なしで生成するため、現状は `DEFAULT_PATH` が使われる。
 - `runner.py` は `KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)` を呼び、キー設定パスを明示している。
 - リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
-- ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。
+- ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
 - `ReplayRecorder`、`replay_storage`、`replay_exchange` は root 引数を受け取れる。既存テストでも一時ディレクトリを渡す方式が使われている。
 - `MasteryStore` は DB path を、`KeyConfig` は settings_path を差し替え可能。Phase 1 ではこのテスト容易性を維持する。
 
