@@ -32,8 +32,8 @@
 
 - `runner.py` は `MasteryStore()` を引数なしで生成するため、現状は `DEFAULT_PATH` が使われる。
 - `runner.py` は `KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)` を呼び、キー設定パスを明示している。
-- `theme.py` の `load_image_or_none()` と `setup_fonts()` は `assets/` を Working Directory 相対で参照する。画像は存在しない場合に `None` へフォールバックし、フォントは OS フォントまたは pygame の既定フォントへフォールバックする。
-- `package` ブランチの Git tree では `assets/` ディレクトリおよび画像・フォントファイルを確認できなかった。実行時に外部から配置している可能性は未確認。PyInstaller の収集以前に、配布対象アセットの所在・入手方法を確認する必要がある。
+- `src/smash_demo/client/presentation/theme.py` の `load_image_or_none()` と `setup_fonts()` は `assets/` を Working Directory 相対で参照する。画像ファイル名は `p1.png`、`p2.png`、`ball.png`、`smash.png`、`card_heal.png`、`card_power.png`、`card_speed.png`、`card_smash.png`。カスタムフォントは `font.ttf`。
+- `package` ブランチの Git tree には `assets/` ディレクトリおよび上記の画像・フォントファイルが存在しない。`.gitignore` に `assets/` の除外指定はなく、`.gitmodules` も存在しない。したがって、Git submodule や通常の ignore 設定で管理されていることは確認できず、別途配置・生成されている可能性は残るが、その入手経路は未確認。PyInstaller の収集以前に、配布対象アセットの所在・入手方法を確定する必要がある。
 - `runner.py` は `Spikes.save(".local/frame_spikes.csv")` を呼ぶため、Working Directory が配布時の起動方法で変わると保存先も変わる。配布版ではログパスを明示的に注入する必要がある。
 - リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
 - ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
@@ -44,7 +44,7 @@
 
 - `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。`ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
 - CPU 計測・ランキングは今回の配布対象外のため、上記ワーカーの PyInstaller frozen 環境での動作検証は今回のパッケージ化要件から除外する。既存ソース実行環境でのコードは変更しない。
-- 画像・音声・フォント等のリソース収集対象と、`load_assets` を含む実行時の参照方法は別途調査が必要。
+- 画像・音声・フォント等のリソース収集対象。現時点でコード上の画像8ファイルと `font.ttf` の参照は確認できたが、Git tree 内に実体がなく、音声アセットの参照も今回の確認範囲では特定できていない。
 
 ## Phase 1：保存先の整理
 
@@ -79,7 +79,7 @@ Phase 1 の対象候補は以下。
 ## 未確認・検証事項
 
 - 保存経路の全体調査は主要な保存モジュールと既知の呼び出し元まで実施。その他の書き込み処理・診断出力がないか、全ソースを対象に最終検索が必要。
-- 実行時 `assets/` の配置元・配布物への収集対象。現行コードの Working Directory 相対参照を実行ファイル基準へ変更する設計。
+- 実行時 `assets/` の配置元・入手経路。参照される画像8ファイルと `font.ttf` の実体が未確認であり、配布物への収集可否を判断できない。Working Directory 相対参照を実行ファイル基準へ変更する設計も必要。
 - PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
 - 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外。
 - オンライン対戦、入力機器、オフライン起動の Windows 実機検証。
