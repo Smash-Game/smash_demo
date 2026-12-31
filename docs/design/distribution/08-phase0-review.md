@@ -57,6 +57,14 @@
 - CPU 計測・ランキングは今回の配布対象外のため、上記ワーカーの PyInstaller frozen 環境での動作検証は今回のパッケージ化要件から除外する。既存ソース実行環境でのコードは変更しない。
 - 画像・音声・フォント等のリソース収集対象は未確定。現時点でコード上の画像8ファイルと `font.ttf` の参照は確認できたが、Git tree 内に実体がなく、音声アセットの参照も今回の確認範囲では特定できていない。
 
+### 追加の静的ソース走査
+
+- `package` の Git tree に含まれる Python ファイル一覧を取得し、テスト以外の起動・クライアント・サーバー・共有ロジックを中心に追加走査した。対象にはトップレベルの起動／互換モジュール、client app の match/session/state/tutorial 系、input、presentation renderer/UI、server app/net/room/match、shared protocol 等を含む。
+- 追加走査で新たに確認した永続化経路は `src/smash_demo/client/input/key_config.py` の設定 JSON 保存（親ディレクトリ作成、テンポラリ書き込み、replace）であり、既存の `key_config` 調査対象と一致した。
+- `src/smash_demo/client/app/pacing.py` の診断 CSV、`profile_exchange.py` の SQLite 読み取り・プロフィールインポート／エクスポート、`replay.py`／`replay_exchange.py`／`replay_storage.py` のリプレイ・交換ファイル・サムネイル保存も再確認し、既存の保存先一覧と一致した。
+- 追加走査した server app/net/room/match、client UI、scene/action、renderer、shared protocol の範囲では、独立したファイル永続化・DB保存経路は新たに確認できなかった。`remove`、`replace`、`copy` 等の文字列は辞書・リスト操作や接続管理など非ファイル操作の一致も含むため、単純な文字列一致だけで保存処理とは判定していない。
+- この走査は主要ファイル群の静的確認であり、全 Python ファイルの全構文パターン・動的 import・外部ライブラリ内部の書き込みまで保証するものではない。特に `Path.open`、`io.open`、`tempfile`、画像・音声ライブラリの保存API、Working Directory 相対パス、実行時にのみ通る分岐は追加確認が必要。網羅監査完了とは扱わない。
+
 ## Phase 1：保存先の整理
 
 共通のパス解決モジュールを導入し、ソース実行時は従来の `.local/`、配布版は `%LOCALAPPDATA%\\Smash\\Data\\` を基準とする。既存のファイル形式は変更せず、保存先の決定と保存処理を分離する。既存の path/root/settings_path 引数によるテスト用パス指定を維持する。
