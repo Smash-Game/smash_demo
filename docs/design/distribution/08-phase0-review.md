@@ -39,7 +39,7 @@
 - ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
 - `ReplayRecorder`、`replay_storage`、`replay_exchange` は root 引数を受け取れる。既存テストでも一時ディレクトリを渡す方式が使われている。
 - `mypage.py` と `casual_replay.py` は `app.replay_root` / `app.exchange_root` が設定されていれば利用するが、現行 `runner.py` はこれらを初期化していない。未設定時は `replay.ROOT` / `replay_exchange.EXCHANGE` にフォールバックするため、配布版パスを使うには起動時の明示的な注入が必要。
-- `runner.py` はゲームオーバー後のサムネイル生成で `app_state.mastery_store.path.parent` を `save_thumbnail()` に渡す。したがって現行の呼び出し経路ではサムネイルは DB 親ディレクトリ配下に保存される。
+- `runner.py` はゲームオーバー後のサムネイル生成で `app_state.mastery_store.path.parent` を `save_thumbnail()` に渡す。したがって現行の呼び出し経路ではサムネイルは DB 親ディレクトリ配下に保存される。配布版では `Data/replays/thumbnails/` を採用し、`thumbnail_root` を独立して注入する設計とする。
 - `MasteryStore` は DB path を、`KeyConfig` は settings_path を差し替え可能。Phase 1 ではこのテスト容易性を維持する。
 
 ### ファイル書き込み・一時ファイル監査
@@ -47,8 +47,8 @@
 - 永続データの主要な書き込み処理として、`MasteryStore` / `mastery_backup`（SQLite DB・`.bak`・復旧／退避ファイル）、`profile_exchange`（プロフィールのエクスポート・インポート一時ファイル）、`replay`（`.smr` と `.tmp`）、`replay_storage`（サムネイル PNG・削除・容量整理）、`replay_exchange`（リプレイ／クリップの交換ファイル）、`key_config`（JSON 設定）、`pacing`（診断 CSV）を確認した。
 - `ranking.py` / `ranking_worker.py` は `worker.log`、`matches.jsonl` 等を生成するが、CPU 計測・ランキング機能全体が今回の配布対象外のため、配布版の永続データには含めない。
 - 調査したサーバー側の `stats.py` は統計を標準出力へ出力し、ファイルへの永続化処理は確認できなかった。通常の `logging` 利用は存在するが、対象ソース内にファイル handler の設定は確認できていない。
-- 一時ファイルには SQLite の `.tmp-*` / `.restore-*`、プロフィールの `.import-*`、リプレイの `.tmp`、クリップインポートの `.clip-import.tmp`、サムネイルの `.tmp.png` がある。正常終了時は処理内で削除・置換されるが、異常終了時に残る可能性がある。
-- プロフィールインポートの `.before-import-*` と破損復旧時の `.corrupt-*` は意図的な復旧用退避ファイルであり、自動削除されない。保持上限と削除手順が未定義。
+- 一時ファイルには SQLite の `.tmp-*` / `.restore-*`、プロフィールの `.import-*`、リプレイの `.tmp`、クリップインポートの `.import-<UUID>`、サムネイルの `.tmp.png` がある。正常終了時は処理内で削除・置換されるが、異常終了時に残る可能性がある。
+- プロフィールインポートの `.before-import-*` と破損復旧時の `.corrupt-*` は意図的な復旧用退避ファイルであり、自動削除されない。07 で自動削除を行わず、将来の管理 UI でユーザーが明示削除する方針を採用した。一時ファイルは初期リリースでは自動削除せず、残存を診断対象とする。
 - `MasteryStore` は `PRAGMA synchronous=FULL` を設定する。`mastery_backup.open_checked()` は `-journal`、`-wal`、`-shm` の存在時に自動復元を拒否する。DB の一時ジャーナル等は SQLite 管理下の一時生成物として扱う必要がある。
 
 ### リソース・プロセス
@@ -87,10 +87,17 @@ Phase 1 の対象候補は以下。
 - `game_version.py` の配布版メタデータと表示値を確認する。
 - リソース収集、Working Directory 非依存の読み込み、Launcher 経由と直接起動の両方を確認する。
 
+## 追加調査：アセット所在
+
+- `package` と `main` の recursive Git tree を確認したが、`assets/` および `theme.py` が参照する画像8点・`font.ttf` は見つからなかった。`cardmode` ブランチの recursive tree でも同様に見つからなかった。確認した tree はいずれも `truncated=false`。
+- `package` の `.gitignore` に `assets/` の除外指定はなく、`.gitmodules` も存在しない。少なくとも確認したブランチの Git tree では、Git 管理・submodule としてのアセット実体は確認できない。
+- `assets/` パスに対する GitHub commit history query は結果なし。ただしこれは `assets/` というパスの履歴に限るため、別パスからの移動・外部生成・ローカル未追跡ファイルの可能性を排除しない。
+- よって配布アセットの入手元は引き続き未確認。ビルド工程で空の `assets/` を作るだけでは解決しないため、アセットの実体と利用許諾・生成手順を確認するまで配布パッケージの完成判定はできない。
+
 ## 未確認・検証事項
 
-- ファイル書き込み監査は主要な永続化モジュール、関連呼び出し元、サーバー統計モジュールを対象に実施。全 160 Python ファイルを網羅した機械的な検索・実行時トレースは未実施のため、未発見の書き込み処理がないことまでは保証していない。Phase 1 の完了前に全ソース検索と実機での保存先確認が必要。
-- 実行時 `assets/` の配置元・入手経路。参照される画像8ファイルと `font.ttf` の実体が未確認であり、配布物への収集可否を判断できない。Working Directory 相対参照を実行ファイル基準へ変更する設計も必要。
+- ファイル書き込み監査は主要な永続化モジュール、関連呼び出し元、サーバー統計モジュールを対象に実施。全 Python ファイルに対する書き込み API の網羅的な機械検索・実行時トレースは未実施のため、未発見の書き込み処理がないことまでは保証していない。Phase 1 の完了前に全ソース検索と実機での保存先確認が必要。
+- 実行時 `assets/` の配置元・入手経路。`package`、`main`、`cardmode` の Git tree で参照画像8ファイルと `font.ttf` の実体が確認できず、配布物への収集可否を判断できない。Working Directory 相対参照を実行ファイル基準へ変更する設計も必要。
 - PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
 - 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外。
 - オンライン対戦、入力機器、オフライン起動の Windows 実機検証。
