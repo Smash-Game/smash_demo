@@ -42,6 +42,15 @@
 - `runner.py` はゲームオーバー後のサムネイル生成で `app_state.mastery_store.path.parent` を `save_thumbnail()` に渡す。したがって現行の呼び出し経路ではサムネイルは DB 親ディレクトリ配下に保存される。
 - `MasteryStore` は DB path を、`KeyConfig` は settings_path を差し替え可能。Phase 1 ではこのテスト容易性を維持する。
 
+### ファイル書き込み・一時ファイル監査
+
+- 永続データの主要な書き込み処理として、`MasteryStore` / `mastery_backup`（SQLite DB・`.bak`・復旧／退避ファイル）、`profile_exchange`（プロフィールのエクスポート・インポート一時ファイル）、`replay`（`.smr` と `.tmp`）、`replay_storage`（サムネイル PNG・削除・容量整理）、`replay_exchange`（リプレイ／クリップの交換ファイル）、`key_config`（JSON 設定）、`pacing`（診断 CSV）を確認した。
+- `ranking.py` / `ranking_worker.py` は `worker.log`、`matches.jsonl` 等を生成するが、CPU 計測・ランキング機能全体が今回の配布対象外のため、配布版の永続データには含めない。
+- 調査したサーバー側の `stats.py` は統計を標準出力へ出力し、ファイルへの永続化処理は確認できなかった。通常の `logging` 利用は存在するが、対象ソース内にファイル handler の設定は確認できていない。
+- 一時ファイルには SQLite の `.tmp-*` / `.restore-*`、プロフィールの `.import-*`、リプレイの `.tmp`、クリップインポートの `.clip-import.tmp`、サムネイルの `.tmp.png` がある。正常終了時は処理内で削除・置換されるが、異常終了時に残る可能性がある。
+- プロフィールインポートの `.before-import-*` と破損復旧時の `.corrupt-*` は意図的な復旧用退避ファイルであり、自動削除されない。保持上限と削除手順が未定義。
+- `MasteryStore` は `PRAGMA synchronous=FULL` を設定する。`mastery_backup.open_checked()` は `-journal`、`-wal`、`-shm` の存在時に自動復元を拒否する。DB の一時ジャーナル等は SQLite 管理下の一時生成物として扱う必要がある。
+
 ### リソース・プロセス
 
 - `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。`ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
@@ -80,7 +89,7 @@ Phase 1 の対象候補は以下。
 
 ## 未確認・検証事項
 
-- 保存経路の全体調査は主要な保存モジュールと既知の呼び出し元まで実施。その他の書き込み処理・診断出力がないか、全ソースを対象に最終検索が必要。
+- ファイル書き込み監査は主要な永続化モジュール、関連呼び出し元、サーバー統計モジュールを対象に実施。全 160 Python ファイルを網羅した機械的な検索・実行時トレースは未実施のため、未発見の書き込み処理がないことまでは保証していない。Phase 1 の完了前に全ソース検索と実機での保存先確認が必要。
 - 実行時 `assets/` の配置元・入手経路。参照される画像8ファイルと `font.ttf` の実体が未確認であり、配布物への収集可否を判断できない。Working Directory 相対参照を実行ファイル基準へ変更する設計も必要。
 - PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
 - 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外。
