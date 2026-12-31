@@ -44,7 +44,7 @@
 
 - `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。`ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
 - CPU 計測・ランキングは今回の配布対象外のため、上記ワーカーの PyInstaller frozen 環境での動作検証は今回のパッケージ化要件から除外する。既存ソース実行環境でのコードは変更しない。
-- 画像・音声・フォント等のリソース収集対象。現時点でコード上の画像8ファイルと `font.ttf` の参照は確認できたが、Git tree 内に実体がなく、音声アセットの参照も今回の確認範囲では特定できていない。
+- 画像・音声・フォント等のリソース収集対象は未確定。現時点でコード上の画像8ファイルと `font.ttf` の参照は確認できたが、Git tree 内に実体がなく、音声アセットの参照も今回の確認範囲では特定できていない。
 
 ## Phase 1：保存先の整理
 
