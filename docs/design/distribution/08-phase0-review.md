@@ -74,6 +74,13 @@
 - `package` ブランチの再帰 Git tree で確認できるビルド定義ファイルは `pyproject.toml` のみで、PyInstaller `.spec` ファイルは確認できなかった。したがって `.spec` は現時点で既存実装として扱わず、配布ビルド設計で新規に定義する対象とする。
 - 追加で確認した shared protocol/rules/simulation および abilities の主要モジュールには、ファイル書き込み・DB接続・ログファイル出力に該当する処理は見つからなかった。これは確認対象の静的コード範囲に限る。
 
+### Sharedロジック・残余モジュールの追加走査
+
+- `package` ブランチの再帰 Git tree で確認した非テスト Python ファイルは167件。前段で確認した主要モジュールに加え、残余の client prediction、shared model、rules/skills、simulation/abilities、simulation/cpu_ex、player simulation 系を blob 単位で追加走査した。
+- 今回の残余モジュール走査では、ファイル書き込み、SQLite接続、CSV出力、ログファイル出力、Working Directory変更、`assets/` や `.local` への直接参照に該当する処理は確認できなかった。文字列一致した `remove`／`replace`／`copy` はリスト操作や dataclass 更新などの非ファイル操作であった。
+- `shared/simulation/cpu_ex` はゲーム内CPUの対戦ロジックであり、配布除外を決定したCPU測定・ランキング機能とは別物。今回の走査結果を理由にCPU対戦ロジックまで除外対象に拡張しない。
+- 167件の非テストPythonファイルについて主要なファイル操作パターンを静的確認したが、これは完全なデータフロー解析や実行時トレースではない。動的なパス生成、ライブラリ内部の書き込み、実行環境依存の分岐、未確認の非Pythonリソースを含む全永続化経路の不存在を証明するものではない。したがって監査ステータスは「主要ソースの静的走査済み／実行時・依存ライブラリ検証は未完了」とする。
+
 ## Phase 1：保存先の整理
 
 共通のパス解決モジュールを導入し、ソース実行時は従来の `.local/`、配布版は `%LOCALAPPDATA%\\Smash\\Data\\` を基準とする。既存のファイル形式は変更せず、保存先の決定と保存処理を分離する。既存の path/root/settings_path 引数によるテスト用パス指定を維持する。
