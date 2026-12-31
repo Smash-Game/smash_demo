@@ -11,6 +11,7 @@ GitHub Actions でテスト・ビルド・配布を行い、Cloudflare R2 に配
 - 配布対象ブランチ：`package` を基本とする。
 - 配布対象コミット：手動実行時に指定する。実行時に対象 SHA が存在し、`package` ブランチ上の許可された履歴に属することを検証する。
 - 配布権限：Actions の実行権限と R2 書き込み権限を分離し、必要最小限にする。具体的な Repository / Environment 設定は実装前に確認する。
+- 調査時点で GitHub API は `package` ブランチを `protected=false` と報告している。配布ワークフローを有効化する前に、ブランチ保護または ruleset による直接 push・force push・レビュー要件を確定する。
 
 ## 配布工程
 
