@@ -1,25 +1,109 @@
 # 03 パッケージ化
 
 ## 方針
-Python / pygame-ce を PyInstaller `onedir` で構成し、Windows x64 向け ZIP として配布する。エントリーポイントは `main.py`、実行ファイル名は `Smash.exe`。`.spec` でビルド設定を管理する方針。
+
+Python / pygame-ce を PyInstaller `onedir` で構成し、Windows x64 向け ZIP として配布する。実行ファイル名は `Smash.exe`。配布用 `.spec` を新規作成し、ビルド設定をコードレビュー可能な形で管理する。
+
+現行の開発起動口はリポジトリ直下の `main.py`。ただし、このファイルはテスト互換の再エクスポートと `game_logic import *` を含むため、配布用エントリーポイントとして最適かは未確定。PyInstaller の依存グラフを確認し、不要な互換モジュールを取り込む場合は、ゲーム起動だけを担当する最小エントリーポイントを別途設ける。
 
 ```text
 Smash-windows-x64.zip
   Smash.exe
   _internal/ ...
-  必要なリソース ...
+  assets/ ...
 ```
 
-実際の配置と収集対象は既存コードと照合する。仮想環境、テスト、Git 管理情報、開発者の保存データは含めない。
+実際の配置と収集対象はビルド解析結果および実機テストで確定する。仮想環境、テスト、Git 管理情報、開発者の保存データは含めない。
+
+## 依存関係とビルド環境
+
+### 確認済みの直接依存
+
+| 用途 | Distribution名 | Python import名 | 現在の定義 | 方針 |
+|---|---|---|---|---|
+| 通信シリアライズ | `msgpack` | `msgpack` | `pyproject.toml` は `>=1.0`、`requirements-server.txt` は `>=1.0,<2.0` | 依存範囲を `>=1.0,<2.0` に統一する |
+| ゲームクライアント | `pygame-ce` | `pygame` | client extra の `>=2.5` | 配布ビルドでは `.[client]` を必須とする。PyPI の別パッケージ `pygame` と混同しない |
+
+`pygame-ce` は distribution 名と import 名が異なる。コードは `import pygame` を使用するが、インストール対象は `pygame-ce` とする。サーバー用の `requirements-server.txt` はクライアント配布環境の依存定義として使用しない。
+
+### バージョン固定
+
+現在の `pyproject.toml` は下限指定であり、再現可能な配布ビルドには不十分。また `msgpack` の上限が `requirements-server.txt` と不一致である。
+
+解決方針は以下に統一する。
+
+1. `pyproject.toml` と `requirements-server.txt` の msgpack 制約を `>=1.0,<2.0` に統一する。
+2. 配布ビルド専用入力ファイル `requirements-build.in` に `.[client]`、PyInstaller、`pyinstaller-hooks-contrib` を明示する。
+3. Windows x64 / Python 3.11 のビルド環境で pip-tools を使い、全推移依存を含むハッシュ付き lock file（`requirements-build-win-x64-py311.lock`）を生成・コミットする。pip-tools 自体も別ファイルでバージョン固定する。
+4. CI は lock file を使ってインストールし、lock file の再生成・更新は通常の配布ビルドから分離する。
+5. Python のパッチバージョン、PyInstaller、pygame-ce、msgpack、hook-contrib の更新は、同じ Windows x64 ビルド・起動試験を通してから lock file に反映する。
+
+現時点では lock file とビルド用ツールの固定値は存在しない。具体的なバージョンは Windows ビルド検証を実施してから確定する。未検証の最新版を設計書上で先に固定しない。
+
+## PyInstaller の収集方針
+
+- `game_version.py` は `importlib.metadata.version("smash-demo")` を呼び出す。PyInstaller は distribution metadata を通常自動収集しないため、`.spec` で `copy_metadata("smash-demo")` を使用し、frozen 実行時も `0.2.0` を取得できることを受け入れ条件とする。
+- `pygame` は通常の import に加えて `pygame._sdl2.controller` と `pygame._sdl2.video` を利用する。まず固定した PyInstaller / hook-contrib の標準 hook と Analysis 結果を利用し、警告・実機で不足が確認されたモジュールだけを hidden import として追加する。
+- 根拠のない `collect_all("pygame")` やワイルドカード hidden imports は初期設定に入れない。不要なデータやバイナリの過剰収集を避け、Analysis 警告と実機テストから必要性を判断する。
+- `msgpack` は通常 import されるため、標準の依存解析で収集されることを確認する。
+- `datas`、`binaries`、`hiddenimports` はビルド警告・xref 依存グラフ・実行試験を根拠に管理する。
+
+## リソース・アセット
+
+`theme.py` は次の画像とカスタムフォントを参照する。
+
+- `p1.png`
+- `p2.png`
+- `ball.png`
+- `smash.png`
+- `card_heal.png`
+- `card_power.png`
+- `card_speed.png`
+- `card_smash.png`
+- `font.ttf`
+
+現時点で `package` ブランチの Git tree にこれらの実体はない。したがって、PyInstaller の設定だけでは解決できない。配布ビルドを有効にする前に、実ファイルの保管場所、取得方法、生成手順、ライセンス・利用許諾を確定し、CI が再現可能に取得できるようにする。所在が確認できないファイルを空ファイルや仮画像で代替して完成扱いにしない。
+
+`theme.py` の現行参照は `assets/` の Working Directory 相対である。配布版では実行ファイルの配置に依存しないリソース解決へ変更し、`.spec` の `datas` と参照先を一致させる。カスタムフォントがない場合の OS フォント fallback は存在するが、画像がない場合は `None` となるため、画像8点は配布版の必須アセットとして扱う。
+
+## CPU 計測・ランキングの除外
+
+配布版では CPU 計測・ランキング機能を提供しない。ただし、現行ソースは単純な PyInstaller `excludes` だけでは安全に除外できない。
+
+確認済みの依存経路：
+
+- `client/presentation/menu_renderer.py` が `client/presentation/ui/ranking.py` の `draw_ranking` をトップレベルで import する。
+- `ui/ranking.py` は `client/app/ranking.py`、`ranking_engine.py`、`ranking_metrics.py` を import する。
+- `menu_renderer.py` は画面名 `ranking` と描画関数の対応を持つ。
+- `runner.py` はランキング画面のマウス・ホイール操作を処理する。
+- `ranking.py` は worker を `python -m smash_demo.client.app.ranking_worker` として別プロセス起動する。
+
+このため、現在の依存関係のまま ranking モジュールだけを `.spec` で除外すると、起動時の import error または画面描画時の不整合を起こす。**除外を成立させるには、パッケージ用の機能構成からランキング画面の登録・到達経路・UI import を切り離すソース変更が先に必要**。その後にランキングの app / UI / engine / metrics / character / worker モジュールを依存グラフから除外する。
+
+実装時の完了条件：
+
+1. 配布用の画面構成にランキング項目・ランキング画面が存在しない。
+2. 配布用エントリーポイントから `ui.ranking` とランキング関連モジュールへの import 経路がない。
+3. PyInstaller の xref / Analysis 結果にランキング関連モジュールと worker が含まれない。
+4. CPU 対戦 AI（`shared/simulation/cpu_ai.py` および `shared/simulation/cpu_ex/`）は通常ゲーム機能なので除外しない。
+5. 配布版でタイトル画面、ローカル対戦、オンライン対戦、リプレイ、プロフィール等の対象機能が正常に動作する。
+
+既存ソース実行環境のランキング機能を削除・変更する要件ではない。開発版と配布版で機能差を持たせる境界を設計し、通常開発環境の機能を維持する。
 
 ## パッケージ対象外
-今回のパッケージには CPU 計測・ランキング機能を含めない。ランキング画面、計測処理、ランキング用ワーカープロセス、計測データの読み書きを配布版から利用可能にしない。既存ソースコード自体の削除・改変はこの要件に含めず、パッケージビルド時の除外方法と依存関係への影響は実装前に確認する。
+
+今回のパッケージには CPU 計測・ランキング機能を含めない。上記の import 経路切り離しが完了するまでは、ランキング除外を達成したビルドを作成できない。ランキング専用依存が他の機能に必要ないかも依存グラフで確認する。
 
 ## 互換性確認
-- CPU 計測・ランキングのコードやワーカーを配布物へ含めない構成にできること。ランキング専用依存が他の機能に必要ないか確認する。
-- 画像・音声・フォント等を、起動時のカレントディレクトリに依存せず読み込めること。
-- Launcher 経由と直接起動の双方を確認する。
-- `pyproject.toml` と既存依存管理に合わせ Python / 依存バージョンを固定する。具体値は未確認。
+
+- Python 未導入の Windows 10/11 x64 環境で起動する。
+- 管理者権限なしで動作する。
+- Launcher 経由と `Smash.exe` 直接起動の双方で、Working Directory に依存しない。
+- SDL2 controller / video の初期化と、コントローラー未接続時の fallback が動作する。
+- `game_version()` が `unknown` ではなく manifest の版と整合する値を返す。
+- 画像・フォントが収集され、アセット欠落による描画劣化がない。
+- CPU 計測・ランキングは配布物に含まれず、通常 CPU 対戦は動作する。
 
 ## 受け入れ
-Python 未導入環境での起動、管理者権限なしの動作、主要ゲーム機能、設定・進行・リプレイの保存と再起動を確認する。CPU 計測・ランキングは配布対象および受け入れ試験の対象外とする。現時点では未実施。
+
+Python 未導入環境での起動、管理者権限なしの動作、主要ゲーム機能、設定・進行・リプレイの保存と再起動を確認する。CPU 計測・ランキングは配布対象外とし、CPU 対戦は受け入れ対象に含める。Windows 実機試験は未実施。
