@@ -38,6 +38,8 @@
 - リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
 - ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
 - `ReplayRecorder`、`replay_storage`、`replay_exchange` は root 引数を受け取れる。既存テストでも一時ディレクトリを渡す方式が使われている。
+- `mypage.py` と `casual_replay.py` は `app.replay_root` / `app.exchange_root` が設定されていれば利用するが、現行 `runner.py` はこれらを初期化していない。未設定時は `replay.ROOT` / `replay_exchange.EXCHANGE` にフォールバックするため、配布版パスを使うには起動時の明示的な注入が必要。
+- `runner.py` はゲームオーバー後のサムネイル生成で `app_state.mastery_store.path.parent` を `save_thumbnail()` に渡す。したがって現行の呼び出し経路ではサムネイルは DB 親ディレクトリ配下に保存される。
 - `MasteryStore` は DB path を、`KeyConfig` は settings_path を差し替え可能。Phase 1 ではこのテスト容易性を維持する。
 
 ### リソース・プロセス
