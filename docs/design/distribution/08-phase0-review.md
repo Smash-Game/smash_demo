@@ -24,7 +24,7 @@
 | リプレイ | `.local/replays/<matchId>.smr` | `ReplayRecorder`、再生、インポート、削除、容量整理が root 引数を共有 |
 | リプレイ・プロフィール交換 | `.local/exchange/` | `replay_exchange.py` の `EXCHANGE`。プロフィール／リプレイのエクスポート・インポート画面から参照 |
 | リプレイサムネイル | `.local/thumbnails/` | `save_thumbnail()` が `MasteryStore.path.parent / "thumbnails"` に保存 |
-| ランキング計測データ | `.local/rankings/` | `RankingSession` が run ごとのディレクトリ、JSON、CSV、worker log 等を保存 |
+| ランキング計測データ | `.local/rankings/` | `RankingSession` が run ごとのディレクトリ、JSON、CSV、worker log 等を保存。今回のパッケージ対象外であり、配布版へは含めない |
 | キー・コントローラー設定 | `.local/key_bindings.json` | `runner.py` が `KeyConfig.DEFAULT_SETTINGS_PATH` を明示的に渡して初期化 |
 | フレーム時間診断CSV | 相対パス `.local/frame_spikes.csv` | `runner.py` 終了時に保存。絶対パスではなく Working Directory に依存する |
 
