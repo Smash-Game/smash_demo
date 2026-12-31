@@ -97,7 +97,9 @@ distribution/
   "architecture": "x64",
   "publishedAt": "2026-12-25T00:00:00Z",
   "package": {
-    "path": "builds/20261225-001/Smash-windows-x64.zip"
+    "path": "builds/20261225-001/Smash-windows-x64.zip",
+    "sha256": "<64-character-lowercase-hex>",
+    "sizeBytes": 123456789
   },
   "entryPoint": "Smash.exe",
   "minimumLauncherVersion": "0.1.0"
@@ -111,6 +113,8 @@ distribution/
 - `version` は表示用、`commit` はビルド元の追跡用とする。
 - 更新要否は `version` ではなく、一意な `buildId` の一致で判定する。
 - `package.path` は `distribution/dev/` からの相対パスとする。
+- `package.sha256` と `package.sizeBytes` を必須とし、Launcher はダウンロード後にハッシュとサイズを検証してから展開する。
+- パス traversal を防ぐため、`package.path` と ZIP 内の各エントリの展開先を検証する。
 - `publishedAt` は UTC の ISO 8601 形式とする。
 - `minimumLauncherVersion` は major.minor.patch 形式とし、Launcher が対応バージョンを満たさない場合は更新を開始しない。
 - 未対応の `schemaVersion` を受け取った場合は、推測で処理せず更新を中断して案内する。
@@ -231,7 +235,7 @@ GitHub Actions の実行方針は以下とする。
 - 本環境は開発・検証用であり、本番環境ではない。一般ユーザー向けの公開は行わない。
 - 配布対象者と R2 オブジェクトのアクセス範囲は、配布開始前に別途確定する。
 - R2 上のビルド保持期間・削除方針、ログの保存期間・ローテーション、障害時の再公開手順は未確定。
-- 保存処理の全呼び出し元、リソース収集対象、PyInstaller 上の子プロセス動作は未検証。
+- 主要な保存先と呼び出し経路は調査済み。全書き込み処理の最終検索、リソース収集対象、PyInstaller 上の子プロセス動作は未検証。
 - Windows 実機でのワーカー、オンライン対戦、入力機器、オフライン起動等の検証は未実施。
 - 配布物の実装・実機検証・配布は未実施。
 
@@ -239,14 +243,14 @@ GitHub Actions の実行方針は以下とする。
 
 | Phase | 内容 | 主な完了条件 |
 |---|---|---|
-| Phase 0 | 要件・設計・既存コード調査 | 概要設計と詳細設計の整合、既存保存処理・子プロセス等の調査結果を記録 |
+| Phase 0 | 要件・設計・既存コード初期調査 | 概要設計と詳細設計の整合、主要保存先・呼び出し経路・子プロセスの初期調査結果を記録 |
 | Phase 1 | ローカルデータ保存先の整理 | ソース実行時は従来の `.local/`、配布版は `%LOCALAPPDATA%\\Smash\\Data\\` を使用。既存形式を維持 |
 | Phase 2 | ゲームのパッケージ化 | Windows x64 ZIP を再現可能に生成し、凍結版の子プロセスを含む主要機能を検証 |
 | Phase 3 | Launcher 実装 | 初回導入、更新、起動、オフライン起動、失敗時の現行ビルド維持が動作 |
 | Phase 4 | CI/CD・R2 連携 | 指定コミットからビルドし、ZIP 配置後にマニフェストを更新 |
 | Phase 5 | 結合検証 | クリーンな Windows 環境でインストールから起動、更新・失敗時動作まで確認 |
 
-Phase 0 の既存コード調査と設計案の整理は完了扱いだが、実装・Windows 実機検証・配布開始の承認を意味しない。次の実装作業は Phase 1 の保存処理と呼び出し元の全体調査から開始する。
+Phase 0 の基本設計と主要な既存保存先の初期調査は完了扱いとする。全書き込み処理の最終検索と保存先の詳細割り当ては Phase 1 の設計作業で完了させる。実装・Windows 実機検証・配布開始の承認を意味しない。
 
 ## 14. 関連ドキュメント
 
