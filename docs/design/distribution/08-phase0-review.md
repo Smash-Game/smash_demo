@@ -51,9 +51,8 @@ Phase 1 の対象候補は以下。
 
 1. `mastery_store` と `mastery_backup`：DBとバックアップを同じデータ領域で管理する。
 2. `replay`、`replay_storage`、`replay_exchange`、`casual_replay`：リプレイ、クリップ、交換ファイル、サムネイルの配置を一貫させる。
-3. `ranking`、`ranking_worker`、`ranking_engine`：計測データ、状態JSON、CSV、worker log の保存先を統一する。
-4. `key_config`：キー設定の保存先を配布版データ領域へ切り替える。
-5. `runner.py`：各パスの組み立て・注入と、相対パスのフレーム診断CSV出力を整理する。
+3. `key_config`：キー設定の保存先を配布版データ領域へ切り替える。
+4. `runner.py`：各パスの組み立て・注入と、相対パスのフレーム診断CSV出力を整理する。CPU 計測・ランキング関連の保存処理は今回の配布版では対象外とする。
 
 配布版の具体的なサブディレクトリ割り当ては、既存データの用途と保持要件を照合したうえで確定する。現時点で `Data/settings`、`Data/progress`、`Data/replays`、`Data/backups` だけで全データを表現できるとは限らない。ランキング、交換ファイル、サムネイル、診断ログの扱いを含めて Phase 1 の設計で確定する。
 
