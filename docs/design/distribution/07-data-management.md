@@ -31,7 +31,7 @@ Launcher とゲームを区別し、起動・終了、配布情報取得、イ�
 
 ## 既存コードとの照合結果
 
-- `MasteryStore` は DB の親ディレクトリを作成してから SQLite を開く。バックアップは DB と同じ親ディレクトリの `.bak` ファイルとして管理するため、配布版で `Data/backups/` へ置く場合はバックアップ処理側へ保存先の明示的な注入が必要。
+- `MasteryStore` は DB の親ディレクトリを作成してから SQLite を開く。バックアップは DB と同じ親ディレクトリの `.bak` ファイルとして管理するため、配布版で `Data/backups/` へ置く場合はバックアップ処理側へ保存先の明示的な注入が必要。プロフィールのインポート時には同じ DB 親ディレクトリへ `.before-import-<UUID>` の退避ファイルを作成し、破損復旧時には `.corrupt-<UUID>` を残すため、これらも保持・容量・削除ポリシーの対象となる。
 - `KeyConfig` は設定ファイルの親ディレクトリを作成して JSON を一時ファイル経由で保存する。
 - リプレイは root を注入可能。サムネイルは `MasteryStore.path.parent / "thumbnails"` に保存されるため、現行の実装のまま DB を `Data/progress/` に移すとサムネイルも `progress/thumbnails` に配置される。`Data/replays/thumbnails/` を採用する場合は別途パス注入・分離が必要。
 - プロフィール／リプレイ交換ファイルは `exchange_root` / `EXCHANGE` を参照し、インポート・エクスポート先を使用する。
@@ -40,3 +40,7 @@ Launcher とゲームを区別し、起動・終了、配布情報取得、イ�
 
 ## 検証
 キー設定・進行・リプレイが再起動と更新後も保持されること、開発版 .local に影響しないことを確認する。既存コードとの照合結果は 08 を参照。実機テストは未実施。
+
+## 配布リソース（ユーザーデータとは別管理）
+
+`theme.py` は Working Directory 相対の `assets/` から `p1.png`、`p2.png`、`ball.png`、`smash.png`、`card_heal.png`、`card_power.png`、`card_speed.png`、`card_smash.png` と `font.ttf` を参照する。現行 `package` ブランチの Git tree に `assets/` とこれらのファイルはなく、`.gitignore` にも `assets/` の除外指定はない。`.gitmodules` も存在しないため、submodule 管理は確認できない。配布に必要な実ファイルの所在・生成／取得手順は未確定であり、配布リソースの収集方法を決める前提条件とする。
