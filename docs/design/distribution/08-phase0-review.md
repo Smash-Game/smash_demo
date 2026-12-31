@@ -65,6 +65,15 @@
 - 追加走査した server app/net/room/match、client UI、scene/action、renderer、shared protocol の範囲では、独立したファイル永続化・DB保存経路は新たに確認できなかった。`remove`、`replace`、`copy` 等の文字列は辞書・リスト操作や接続管理など非ファイル操作の一致も含むため、単純な文字列一致だけで保存処理とは判定していない。
 - この走査は主要ファイル群の静的確認であり、全 Python ファイルの全構文パターン・動的 import・外部ライブラリ内部の書き込みまで保証するものではない。特に `Path.open`、`io.open`、`tempfile`、画像・音声ライブラリの保存API、Working Directory 相対パス、実行時にのみ通る分岐は追加確認が必要。網羅監査完了とは扱わない。
 
+### 実行時パス・パッケージ構成の追加確認
+
+- `src/smash_demo/client/presentation/theme.py` は画像・フォントを `assets/<filename>` の相対パスで参照する。`runner.py` は起動時に `load_assets()` を呼び出すため、配布版では Working Directory に依存しないリソース解決が必要。リポジトリの `package` ブランチの再帰 Git tree では `assets/` と参照対象ファイルを確認できず、アセットの実体・取得元・ライセンスは未解決のまま。
+- `src/smash_demo/client/app/runner.py` は `spikes.save('.local/frame_spikes.csv')` を呼び出す。`pacing.py` は渡されたパスをそのまま `Path` として扱い、親ディレクトリを作成して書き込むため、この出力先は Working Directory 相対。配布版での `Logs/Diagnostics/frame_spikes.csv` への注入・切替方法は設計事項として残る。
+- `mastery_store.py` のDB既定パスは `Path(__file__).resolve()` 起点の `.local/mastery.sqlite3`、`replay.py` の既定ルートも `__file__` 起点。一方、上記アセットと診断CSVは相対パスであり、パス解決方式が混在している。
+- `game_version.py` は `importlib.metadata.version('smash-demo')` を利用する。PyInstaller配布時にパッケージメタデータが収録されない場合 `unknown` になる可能性があるため、ビルド成果物での metadata 収録・バージョン表示を確認する必要がある。
+- `package` ブランチの再帰 Git tree で確認できるビルド定義ファイルは `pyproject.toml` のみで、PyInstaller `.spec` ファイルは確認できなかった。したがって `.spec` は現時点で既存実装として扱わず、配布ビルド設計で新規に定義する対象とする。
+- 追加で確認した shared protocol/rules/simulation および abilities の主要モジュールには、ファイル書き込み・DB接続・ログファイル出力に該当する処理は見つからなかった。これは確認対象の静的コード範囲に限る。
+
 ## Phase 1：保存先の整理
 
 共通のパス解決モジュールを導入し、ソース実行時は従来の `.local/`、配布版は `%LOCALAPPDATA%\\Smash\\Data\\` を基準とする。既存のファイル形式は変更せず、保存先の決定と保存処理を分離する。既存の path/root/settings_path 引数によるテスト用パス指定を維持する。
