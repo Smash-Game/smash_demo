@@ -90,7 +90,7 @@ distribution/
 {
   "schemaVersion": 1,
   "channel": "dev",
-  "version": "0.3.0",
+  "version": "0.2.0",
   "buildId": "20261225-001",
   "commit": "<git-commit-sha>",
   "platform": "windows",
