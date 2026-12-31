@@ -1,34 +1,91 @@
 # 08 Phase 0：既存コード調査と実装引き継ぎ
 
 ## 対象と範囲
-`Smash-Game/smash_demo` の `package` ブランチを調査。ゲーム本体・CI/CD・Launcher の実装は行っていない。調査時点のブランチは変動し得るため、着手時に対象コミットを記録する。
+
+`Smash-Game/smash_demo` の `package` ブランチを対象に、既存の保存処理と配布時に影響する呼び出し経路を調査した。調査対象のブランチは変動するため、Phase 1 着手時には対象コミット SHA を記録する。
+
+この文書は既存実装の調査記録であり、ゲーム本体・Launcher・CI/CD の実装を行った記録ではない。
 
 ## 確認できた事実
-- `pyproject.toml`：Python >=3.11、msgpack、client extra に pygame-ce >=2.5。setuptools の src layout。
-- `src/smash_demo/client/app/mastery_store.py`：`DEFAULT_PATH` は `__file__` 基準の `.local/mastery.sqlite3`。コンストラクタに path を渡せる。
-- 同 `replay.py`：`ROOT` は `.local/replays`。ReplayRecorder に root 引数がある。
-- 同 `ranking.py`：`.local/rankings` を既定値とし、`sys.executable -m smash_demo.client.app.ranking_worker` で起動。PYTHONPATH もソース位置から構築。
-- 同 `ranking_worker.py`：`ProcessPoolExecutor` と `multiprocessing.freeze_support()` を使用。
-- `src/smash_demo/client/input/key_config.py`：既定パス定数は `.local/key_bindings.json`。コンストラクタの settings_path は省略時 None。実際の設定呼び出し経路も実装時に確認する。
-- 同 app の `game_version.py`：`importlib.metadata.version('smash-demo')`、見つからない場合 `unknown`。
-- `replay_storage.py` は渡された root を使う整理処理を持つ。`profile_exchange.py` はプロフィール入出力を持つ。
+
+### 実行環境・依存関係
+
+- `pyproject.toml` の project version は `0.2.0`。
+- Python 要件は `>=3.11`。依存関係は `msgpack>=1.0`、client extra は `pygame-ce>=2.5`。
+- 依存関係は下限指定であり、配布ビルド用の完全なバージョン固定はまだない。
+- `game_version.py` は `importlib.metadata.version('smash-demo')` からバージョンを取得し、メタデータが見つからない場合は `unknown` を返す。PyInstaller 配布物にメタデータを含める方法と表示値の検証が必要。
+
+### 既存の保存先一覧
+
+| データ | 現在の既定パス・保存方式 | 実装上の確認 |
+|---|---|---|
+| プロフィール・熟練度・試合履歴・クリップ情報・ローカル設定 | `.local/mastery.sqlite3` | `MasteryStore` が SQLite を管理。DB内に `profile`、`matches`、`clips`、`replay_metadata`、`local_settings` 等を保持 |
+| SQLite バックアップ | `.local/mastery.sqlite3.bak` | `mastery_backup.py` が検証・復元・バックアップ置換を担当 |
+| リプレイ | `.local/replays/<matchId>.smr` | `ReplayRecorder`、再生、インポート、削除、容量整理が root 引数を共有 |
+| リプレイ・プロフィール交換 | `.local/exchange/` | `replay_exchange.py` の `EXCHANGE`。プロフィール／リプレイのエクスポート・インポート画面から参照 |
+| リプレイサムネイル | `.local/thumbnails/` | `save_thumbnail()` が `MasteryStore.path.parent / "thumbnails"` に保存 |
+| ランキング計測データ | `.local/rankings/` | `RankingSession` が run ごとのディレクトリ、JSON、CSV、worker log 等を保存 |
+| キー・コントローラー設定 | `.local/key_bindings.json` | `runner.py` が `KeyConfig.DEFAULT_SETTINGS_PATH` を明示的に渡して初期化 |
+| フレーム時間診断CSV | 相対パス `.local/frame_spikes.csv` | `runner.py` 終了時に保存。絶対パスではなく Working Directory に依存する |
+
+### 呼び出し経路とパス注入
+
+- `runner.py` は `MasteryStore()` を引数なしで生成するため、現状は `DEFAULT_PATH` が使われる。
+- `runner.py` は `KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)` を呼び、キー設定パスを明示している。
+- リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
+- ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。
+- `ReplayRecorder`、`replay_storage`、`replay_exchange` は root 引数を受け取れる。既存テストでも一時ディレクトリを渡す方式が使われている。
+- `MasteryStore` は DB path を、`KeyConfig` は settings_path を差し替え可能。Phase 1 ではこのテスト容易性を維持する。
+
+### リソース・プロセス
+
+- `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。
+- `ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
+- この方式が PyInstaller の frozen application で正常に動作するかは未検証。通常 Python 実行時の起動方式をそのまま流用できるとは判断しない。
+- 画像・音声・フォント等のリソース収集対象と、`load_assets` を含む実行時の参照方法は別途調査が必要。
 
 ## Phase 1：保存先の整理
-共通のパス解決モジュールを導入し、ソース実行時は既存 `.local/`、配布版は `%LOCALAPPDATA%\Smash\Data\` を基準とする。既存の引数によるテスト用パス指定を維持する。保存先の決定と保存処理を分離する。
 
-対象は mastery_store、replay、ranking、key_config とそれらの呼び出し元。設定・プロフィール・リプレイ・クリップ・ランキング・交換ファイル・バックアップ・サムネイルを全体検索し、実際の保存先を対応表にしてから変更する。既存ファイル形式は変更しない。開発版 `.local` から配布版への自動移行は行わない。
+共通のパス解決モジュールを導入し、ソース実行時は従来の `.local/`、配布版は `%LOCALAPPDATA%\\Smash\\Data\\` を基準とする。既存のファイル形式は変更せず、保存先の決定と保存処理を分離する。既存の path/root/settings_path 引数によるテスト用パス指定を維持する。
 
-完了条件：ソース実行時の保存先が従来どおり、配布版の保存先が分離されること。パス解決の単体テストと既存テストを実行し、保存・再読込を確認する。
+Phase 1 の対象候補は以下。
+
+1. `mastery_store` と `mastery_backup`：DBとバックアップを同じデータ領域で管理する。
+2. `replay`、`replay_storage`、`replay_exchange`、`casual_replay`：リプレイ、クリップ、交換ファイル、サムネイルの配置を一貫させる。
+3. `ranking`、`ranking_worker`、`ranking_engine`：計測データ、状態JSON、CSV、worker log の保存先を統一する。
+4. `key_config`：キー設定の保存先を配布版データ領域へ切り替える。
+5. `runner.py`：各パスの組み立て・注入と、相対パスのフレーム診断CSV出力を整理する。
+
+配布版の具体的なサブディレクトリ割り当ては、既存データの用途と保持要件を照合したうえで確定する。現時点で `Data/settings`、`Data/progress`、`Data/replays`、`Data/backups` だけで全データを表現できるとは限らない。ランキング、交換ファイル、サムネイル、診断ログの扱いを含めて Phase 1 の設計で確定する。
+
+開発版 `.local` から配布版への自動移行は行わない。
+
+### Phase 1 完了条件
+
+- ソース実行時の既定保存先が従来どおり維持される。
+- 配布版の永続データが `%LOCALAPPDATA%\\Smash\\Data\\` 以下に集約され、ゲーム本体の更新・削除から分離される。
+- 全保存経路の呼び出し元と保存先が対応表で追跡できる。
+- path/root/settings_path を差し替える既存テストが維持される。
+- パス解決の単体テスト、既存テスト、保存・再読込テストを実行する。
+- Working Directory に依存する保存処理が残っていないか確認する。
 
 ## Phase 2：パッケージ化
-`ranking.py` の通常 Python 起動と凍結版起動を分ける必要がある。配布版のワーカー起動方式は Windows 上で試作・検証してから確定する。ランキングの開始・停止・再開、並列処理、ゲームの重複起動や残留プロセスがないことを確認する。ゲーム版のメタデータ同梱とバージョン表示も検証する。
+
+- `ranking.py` のワーカー起動を通常 Python 実行と frozen 実行で分ける必要があるかを検証する。方式は Windows 上の試作結果に基づいて決める。
+- ランキングの開始・停止・再開、並列処理、異常終了、残留プロセスの有無を確認する。
+- `game_version.py` の配布版メタデータと表示値を確認する。
+- リソース収集、Working Directory 非依存の読み込み、Launcher 経由と直接起動の両方を確認する。
 
 ## 未確認・検証事項
-- 保存処理の全呼び出し元、リソース収集対象、配布版での実動作。
-- PyInstaller / Python / 依存ライブラリの固定バージョン。
-- Windows 実機でのワーカー、オンライン対戦、入力機器、オフライン起動。
-- 配布前の専門レビュー、配布範囲と権限、ログ保存期間。
-- 設計書のリポジトリ反映とテスト実行。今回の調査では未実施。
+
+- 保存経路の全体調査は主要な保存モジュールと既知の呼び出し元まで実施。その他の書き込み処理・診断出力がないか、全ソースを対象に最終検索が必要。
+- リソース収集対象と `load_assets` を含む実行時パス参照。
+- PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
+- frozen 環境でのランキングワーカー起動方式と Windows 実機動作。
+- オンライン対戦、入力機器、オフライン起動の Windows 実機検証。
+- R2 の配布対象者・アクセス制御、ビルド保持期間、ログ保存期間・ローテーション、障害時の復旧手順。
+- 配布前レビューと配布開始の承認。
 
 ## 着手判定
-設計上の Phase 0 調査は完了。Phase 1 は上記の呼び出し元調査から開始できる。配布開始の承認や Windows 実機検証の完了を意味しない。
+
+Phase 0 の基本設計と主要な既存保存先の初期調査は完了。Phase 1 の詳細な保存先割り当てと全呼び出し元の確認に進める状態である。これは Phase 1 の実装完了、Windows 実機検証、配布開始の承認を意味しない。
