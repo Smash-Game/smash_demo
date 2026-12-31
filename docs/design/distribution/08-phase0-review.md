@@ -26,12 +26,15 @@
 | リプレイサムネイル | `.local/thumbnails/` | `save_thumbnail()` が `MasteryStore.path.parent / "thumbnails"` に保存 |
 | ランキング計測データ | `.local/rankings/` | `RankingSession` が run ごとのディレクトリ、JSON、CSV、worker log 等を保存。今回のパッケージ対象外であり、配布版へは含めない |
 | キー・コントローラー設定 | `.local/key_bindings.json` | `runner.py` が `KeyConfig.DEFAULT_SETTINGS_PATH` を明示的に渡して初期化 |
-| フレーム時間診断CSV | 相対パス `.local/frame_spikes.csv` | `runner.py` 終了時に保存。絶対パスではなく Working Directory に依存する |
+| フレーム時間診断CSV | 相対パス `.local/frame_spikes.csv` | `runner.py` 終了時に保存。Working Directory に依存する。配布版では `Logs/Diagnostics/frame_spikes.csv` へ切り替える案 |
 
 ### 呼び出し経路とパス注入
 
 - `runner.py` は `MasteryStore()` を引数なしで生成するため、現状は `DEFAULT_PATH` が使われる。
 - `runner.py` は `KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)` を呼び、キー設定パスを明示している。
+- `theme.py` の `load_image_or_none()` と `setup_fonts()` は `assets/` を Working Directory 相対で参照する。画像は存在しない場合に `None` へフォールバックし、フォントは OS フォントまたは pygame の既定フォントへフォールバックする。
+- `package` ブランチの Git tree では `assets/` ディレクトリおよび画像・フォントファイルを確認できなかった。実行時に外部から配置している可能性は未確認。PyInstaller の収集以前に、配布対象アセットの所在・入手方法を確認する必要がある。
+- `runner.py` は `Spikes.save(".local/frame_spikes.csv")` を呼ぶため、Working Directory が配布時の起動方法で変わると保存先も変わる。配布版ではログパスを明示的に注入する必要がある。
 - リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
 - ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
 - `ReplayRecorder`、`replay_storage`、`replay_exchange` は root 引数を受け取れる。既存テストでも一時ディレクトリを渡す方式が使われている。
@@ -54,7 +57,7 @@ Phase 1 の対象候補は以下。
 3. `key_config`：キー設定の保存先を配布版データ領域へ切り替える。
 4. `runner.py`：各パスの組み立て・注入と、相対パスのフレーム診断CSV出力を整理する。CPU 計測・ランキング関連の保存処理は今回の配布版では対象外とする。
 
-配布版の具体的なサブディレクトリ割り当ては、既存データの用途と保持要件を照合したうえで確定する。現時点で `Data/settings`、`Data/progress`、`Data/replays`、`Data/backups` だけで全データを表現できるとは限らない。交換ファイル、サムネイル、診断ログの扱いを含めて Phase 1 の設計で確定する。CPU 計測・ランキングの計測データは配布版の保存対象に含めない。
+既存コードとの照合から、Data の配置案は 07 に記載した。特にサムネイルは現行コードで DB 親ディレクトリ配下へ保存されるため、リプレイ配下へ分離するにはパス注入の設計が必要。交換ファイルと診断ログも独立した保存先として扱う。CPU 計測・ランキングの計測データは配布版の保存対象に含めない。
 
 開発版 `.local` から配布版への自動移行は行わない。
 
@@ -76,7 +79,7 @@ Phase 1 の対象候補は以下。
 ## 未確認・検証事項
 
 - 保存経路の全体調査は主要な保存モジュールと既知の呼び出し元まで実施。その他の書き込み処理・診断出力がないか、全ソースを対象に最終検索が必要。
-- リソース収集対象と `load_assets` を含む実行時パス参照。
+- 実行時 `assets/` の配置元・配布物への収集対象。現行コードの Working Directory 相対参照を実行ファイル基準へ変更する設計。
 - PyInstaller、Python、pygame-ce、msgpack等の配布ビルド用固定バージョン。
 - 配布対象に含める機能の Windows 実機検証。CPU 計測・ランキングは対象外。
 - オンライン対戦、入力機器、オフライン起動の Windows 実機検証。
