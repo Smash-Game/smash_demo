@@ -39,9 +39,8 @@
 
 ### リソース・プロセス
 
-- `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。
-- `ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
-- この方式が PyInstaller の frozen application で正常に動作するかは未検証。通常 Python 実行時の起動方式をそのまま流用できるとは判断しない。
+- `ranking.py` は `sys.executable -m smash_demo.client.app.ranking_worker` でワーカーを起動し、ソース位置を `PYTHONPATH` に追加している。`ranking_worker.py` は `multiprocessing.freeze_support()` と `ProcessPoolExecutor` を使用する。
+- CPU 計測・ランキングは今回の配布対象外のため、上記ワーカーの PyInstaller frozen 環境での動作検証は今回のパッケージ化要件から除外する。既存ソース実行環境でのコードは変更しない。
 - 画像・音声・フォント等のリソース収集対象と、`load_assets` を含む実行時の参照方法は別途調査が必要。
 
 ## Phase 1：保存先の整理
