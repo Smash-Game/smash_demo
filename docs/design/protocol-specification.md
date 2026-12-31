@@ -263,7 +263,7 @@ Player状態フィールド（wire上の配列順序は固定。末尾の拡張�
 | `sp_flash_timer` | float32 | 0以上 |
 | `fixed_team` | string[3] or null | 既知キャラクター、重複なし |
 | `slots` | array[4] of string | 現在のスキルスロット |
-| `deck` | array of string | カードモードの山札。固定スキルでは空 |
+| `deck` | array of string | 予備フィールド（固定スキルでは空） |
 | `slot_cooldowns` | array[3] of float32 | 0以上 |
 | `basic_uses` | array[2] of uint8 | 0以上 |
 | `skill_cooldown` | float32 | 0以上 |

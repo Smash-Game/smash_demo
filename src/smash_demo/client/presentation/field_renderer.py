@@ -551,7 +551,7 @@ def _draw_booom_stacks(pygame_mod, screen, center_x, top, stacks, size=5):
 def _castle_segments(geom, app_state):
   """Return each wall segment and its owner's light color."""
   field_height = geom.field_height
-  doubles = app_state.doubles_mode and not app_state.online_mode and len(app_state.extra_players) == 2
+  doubles = False
   sides = ((geom.field_left - 18, app_state.p1, 0),
            (geom.field_right, app_state.p2, 1))
   for x, player, teammate_index in sides:
@@ -789,7 +789,7 @@ def draw_field(pygame_mod, screen, geom, app_state, assets) -> None:
     if p.fixed_team and p.fixed_team[2] == "Booom":
       _draw_booom_stacks(pygame_mod, screen, pos[0], pos[1] - p.radius, p.booom_stacks)
 
-    if app_state.doubles_mode and not app_state.online_mode:
+    if False:
       role = doubles_player_label(p)
       draw_doubles_stamina(pygame_mod, screen, p, geom)
     else:

@@ -1,13 +1,14 @@
 """V11 CPU for local fixed-team singles. Each match owns its history."""
 
 import random
-from math import hypot
+from math import exp, hypot
 from collections import defaultdict
 
 from ..player_sim import Player
-from smash_demo.shared.rules.player import STAMINA_COST_ON_HIT
+from smash_demo.shared.rules.player import MAX_SP, STAMINA_COST_ON_HIT
 from . import adaptation, burst, feint, timing
 from .counter import counter
+from .difficulty import PROFILES as DIFFICULTIES, basic_plan, chase_goal, wants_smash
 from .corrosion import escape_smash
 from .finish import DAMAGE_SUBS, damage_score
 from .hybrid import hybrid
@@ -69,11 +70,23 @@ class Habits:
 
 
 class ExPlayer(Player):
-  def __init__(self, *args, enemy: Player, seed: int | None = None, **kwargs):
+  uses_ex_control = True
+
+  def __init__(self, *args, enemy: Player, seed: int | None = None, level: int = 5, **kwargs):
     super().__init__(*args, **kwargs)
     self.enemy = enemy
-    self.cpu_level = 5
-    self.allow_spin = True
+    self.cpu_level = level
+    self.difficulty = DIFFICULTIES.get(level)
+    self.allow_spin = level == 5
+    self.beginner_flight = None
+    self.beginner_y_error = self.beginner_x_error = 0.0
+    self.beginner_smash_until = -1
+    self.beginner_outgoing_goal = self.beginner_incoming_x = None
+    self.beginner_swing_goal = None
+    self.beginner_chase_active = False
+    self.beginner_motion = None
+    self.beginner_track_goal = None
+    self.beginner_track_until = -1
     self.front = False
     self.push = True
     self.action = self.aim = None
@@ -96,11 +109,11 @@ class ExPlayer(Player):
       hybrid if self.slots[2] == "Speed" else counter if "Speed" in self.slots[:2] else plan
     )
     self.rng = random.Random(seed)
-    self.perception = Perception()
+    self.perception = Perception(1 / self.difficulty.hz if self.difficulty else None)
     self.habits = Habits()
     self.last_input = -1
-    self.motor = 8
-    self.choice = 12
+    self.motor = self.difficulty.motor if self.difficulty else 8
+    self.choice = self.difficulty.choice if self.difficulty else 12
     self.last_skill = -999
     self.open_until = -1
     adaptation.setup(self)
@@ -113,6 +126,14 @@ class ExPlayer(Player):
              and hypot(self.observation.x-self.x,self.observation.y-self.y)
                  < self.radius+self.observation.radius+36*self.scale))):
       return self.burst_target[0]-self.x, self.burst_target[1]-self.y
+    if self.difficulty and self.beginner_chase_active:
+      goal = chase_goal(self,self.observation,self.difficulty)
+      if goal is None:
+        self.beginner_track_goal = None
+      elif self.beginner_track_goal is None or self.frame >= self.beginner_track_until:
+        self.beginner_track_goal = goal
+        self.beginner_track_until = self.frame+self.difficulty.decision
+      self.target = self.beginner_track_goal or (self.x,self.y)
     dx,dy = self.target[0]-self.x,self.target[1]-self.y
     if not self.recovery_route and hypot(dx,dy) < 3*self.scale:
       return 0.0,0.0
@@ -162,6 +183,9 @@ class ExPlayer(Player):
     f = self.frame
     self.frame += 1
     e = self.enemy
+    if self.difficulty:
+      self._think_basic(ball, b, e, f)
+      return
     self.habits.observe(self, e, b)
     adaptation.observe(self, e, b)
     feint.observe(self, e, b)
@@ -238,6 +262,113 @@ class ExPlayer(Player):
         (f, None, self.requests, self.aim, intent, bomb)
       )
     self.requests = None
+    self._execute_queue(ball, b, e, f, sign)
+
+  def _think_basic(self, ball, b, e, f):
+    profile = self.difficulty
+    sign = 1 if self.side == 1 else -1
+    if f % profile.decision == 0:
+      self.action = self.aim = None
+      self.lag = self.motor
+      dx, dy = basic_plan(self, e, b, profile)
+      # Share the stable EX detour, but not its offensive sweep or reads.
+      # Beginners react to a missed ball instead of predicting the miss
+      # well in advance. Lv3 can start turning just as it reaches them.
+      gap = (b.x-self.x)*sign
+      recovery = (recover(self, b) if self.recovery_route or gap < 0
+                  or (self.cpu_level == 3 and gap <= self.radius+b.radius)
+                  else None)
+      chase = None
+      if recovery is not None:
+        self.beginner_swing_goal = None
+        dx, dy = recovery
+        self.burst_until = f-1
+        if self.cpu_level == 3:
+          aim = blink_direction(self, e, b, self.choice/60, recovery)
+          if aim is not None:
+            self.action, self.aim = "recover", aim
+      else:
+        was_chasing = self.beginner_swing_goal is not None
+        chase = chase_goal(self,b,profile)
+        self.beginner_swing_goal = chase
+        if chase is not None:
+          dx,dy = chase[0]-self.x,chase[1]-self.y
+        elif was_chasing and sign*b.vx > 0:
+          # Watching the return starts from where the run actually ended,
+          # not the pre-contact anchor.
+          self.beginner_outgoing_goal = (self.x,self.y)
+          dx,dy = 0.,0.
+        if self.cpu_level >= 2 and self.slots[2] == "Speed" and sign*b.vx < 0 and b.is_smashed:
+          self.action = "save"
+      target = self._steady_goal(b, dx, dy, recovery is not None or chase is not None)
+      turn = self.perception.movement_delay(f, target[1]-self.y)
+      motor = profile.chase_motor if chase is not None else self.motor
+      self.queue.setdefault(f+motor+turn, []).append(
+        (f,target,[],None,"beginner_chase" if chase is not None else None,None))
+
+    # Lv1-2 spend freely. Lv3 recognizes a plainly blocked shot, but
+    # does not run the full EX tactical search.
+    queued_smash = (f % profile.decision == 0 and f > self.beginner_smash_until
+                    and self.sp >= MAX_SP and sign*b.vx > 0 and not b.is_smashed
+                    and not self.is_broken and self.booom_flinch_timer <= 0
+                    and wants_smash(self,e,b))
+    if queued_smash:
+      self.beginner_smash_until = f+self.choice
+      self.queue.setdefault(self.beginner_smash_until, []).append(
+          (f,None,[3],None,None,None))
+    if f % profile.skill_interval == 0 and not queued_smash:
+      self.requests = []
+      timing.decide(self, e, b, consider_smash=False)
+      # One input per decision, without skill combos or offensive blink.
+      requests = [i for i in self.requests if i != 3 and
+                  not (i < 2 and self.slots[i] == "Speed" and self.cpu_level < 3)]
+      if requests:
+        i = requests[0]
+        bomb = (b.booom_owner, b.hit_count) if i == 2 and self.slots[2] == "Booom" else None
+        self.queue.setdefault(f+self.choice, []).append(
+          (f,None,[i],self.aim,self.action,bomb))
+      self.requests = None
+    self._execute_queue(ball, b, e, f, sign)
+
+  def steer_beginner_input(self, dx, dy, dt):
+    """Steer toward the visible ball, with sluggish braking/reversal."""
+    if not self.difficulty or (not self.beginner_chase_active and self.beginner_motion is None):
+      return dx,dy
+    length = max(1,hypot(dx,dy))
+    dx,dy = dx/length,dy/length
+    vx,vy = self.beginner_motion or (0.,0.)
+    speed,desired = hypot(vx,vy),hypot(dx,dy)
+    # Starting movement is responsive. A running beginner has trouble
+    # releasing a key or reversing in time; don't teleport the aim.
+    braking = desired < speed-.08 or vx*dx+vy*dy < .65*speed*desired
+    tau = self.difficulty.follow_ticks/60*(.70 if braking else .45)
+    alpha = 1-exp(-dt/tau)
+    vx,vy = vx+alpha*(dx-vx),vy+alpha*(dy-vy)
+    if not self.beginner_chase_active and hypot(dx-vx,dy-vy)<.035:
+      self.beginner_motion = None
+      return dx,dy
+    self.beginner_motion = vx,vy
+    return vx,vy
+
+  def limit_contact_input(self, dx, dy):
+    """Allow natural spin, but avoid fast lateral rubbing at beginner levels."""
+    if not self.difficulty or not hasattr(self, "observation"):
+      return dx, dy
+    b = self.observation
+    rx, ry = b.x-self.x, b.y-self.y
+    distance = hypot(rx, ry)
+    if not 0 < distance <= self.radius+b.radius+8*self.scale:
+      return dx, dy
+    length = max(1, hypot(dx, dy))
+    dx, dy = dx/length, dy/length
+    nx, ny = rx/distance, ry/distance
+    radial = dx*nx+dy*ny
+    tangent = -dx*ny+dy*nx
+    limit = self.difficulty.contact_tangent
+    tangent = max(-limit, min(limit, tangent))
+    return radial*nx-tangent*ny, radial*ny+tangent*nx
+
+  def _execute_queue(self, ball, b, e, f, sign):
     if self.drink_follow and f >= self.drink_follow[0]:
       _, remaining, attack = self.drink_follow
       self.drink_follow = None
@@ -250,6 +381,11 @@ class ExPlayer(Player):
       if target is not None:
         if when > self.last_input:
           self.target, self.last_input = (target, when)
+          if self.difficulty:
+            active = action == "beginner_chase"
+            if active != self.beginner_chase_active:
+              self.beginner_track_goal = None
+            self.beginner_chase_active = active
         continue
       if when <= self.last_skill:
         continue
@@ -299,13 +435,17 @@ class ExPlayer(Player):
           if timing.drink_window(self, e, b, 0, smash):
             count = timing.drink_count(self, e, b, smash)
             if count:
-              self._drink(ball, b, f, count, sign * b.vx > 0)
+              self._drink(ball, b, f, min(count, 1) if self.difficulty else count, sign * b.vx > 0)
           continue
         if i == 2 and bomb is not None:
           if bomb != (b.booom_owner, b.hit_count) or not timing.bomb_window(self, e, b, 0):
             continue
-        if i == 3 and not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
-          continue
+        if i == 3:
+          if self.difficulty:
+            if sign*b.vx <= 0 or not wants_smash(self,e,b):
+              continue
+          elif not (timing.smash_lane(self,e,b) or escape_smash(self,b,0)):
+            continue
         setattr(self, "pressed" + str(i), f)
         old = self.move_input
         if i < 3 and self.slots[i] == "Speed" and skill_aim:
@@ -314,7 +454,7 @@ class ExPlayer(Player):
         rain = i < 2 and self.slots[i] == "Rainbless"
         if rain:
           uses = self.basic_uses[i]
-          pairing = uses >= 2 and timing.two_cast_window(
+          pairing = not self.difficulty and uses >= 2 and timing.two_cast_window(
               self.hp, self.max_hp, max(timing.threats(self, e, b, timing.FIXED_COOLDOWNS[i])))
         self.use_skill(i, ball)
         if rain and self.basic_uses[i] < uses:

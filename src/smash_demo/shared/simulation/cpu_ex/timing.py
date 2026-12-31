@@ -325,7 +325,7 @@ def miko_priority(p,e,b,delay,smash=False):
   return 0
 
 
-def decide(p, e, b):
+def decide(p, e, b, *, consider_smash=True):
   if p.is_broken or p.booom_flinch_timer > 0:
     return
   d = 1 if p.side == 1 else -1
@@ -377,7 +377,8 @@ def decide(p, e, b):
     elif main not in PROFILES and (attack or defend):
       press(2)
   smash = (
-    p.sp >= 50
+    consider_smash
+    and p.sp >= 50
     and (not b.is_smashed)
     and (not haste_blocks_smash(p, b))
     and (ux > 0)

@@ -27,7 +27,7 @@ def summarize(store, character_id=None):
   event_count = 0
   cumulative = 0
   thanks = 0
-  query = "SELECT character,cpu_level,team,opponent,outcome,result FROM matches WHERE finished IS NOT NULL AND outcome != 'imported' ORDER BY finished, rowid"
+  query = "SELECT character,cpu_level,team,opponent,outcome,result FROM matches WHERE finished IS NOT NULL AND outcome IN ('win', 'loss', 'abandoned') ORDER BY finished, rowid"
   for row in store.db.execute(query):
     result = json.loads(row['result'])
     if character_id is not None and row['character'] != character_id:

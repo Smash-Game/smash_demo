@@ -17,9 +17,3 @@ class CpuLevelLabelTests(unittest.TestCase):
         s.levels[0]=i
         self.assertEqual(s.seat_label(0,jp),f"CPU Lv{i} {name}")
       s.menu_stage="level"
-
-  def test_card_and_doubles_keep_four_named_difficulties(self):
-    for doubles in (False,True):
-      s=ClientAppState(fixed_mode=False,doubles_mode=doubles,menu_stage="local",picker="level")
-      self.assertEqual(menu_choices(s,True),
-                       ("Lv1 初心者向け","Lv2 やさしい","Lv3 ふつう","Lv4 強い"))

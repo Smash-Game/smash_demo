@@ -106,29 +106,25 @@ def menu_choices(app_state: "ClientAppState", use_jp: bool) -> tuple[str, ...]:
   stage = app_state.menu_stage
   if stage == "mode":
     return (
-        ("レーティングモード", "固定スキルモード", "カードモード", "ダブルスモード", "チュートリアル", "ランキング", "マイページ")
+        ("レーティングモード", "ローカルカスタムマッチ", "オンライン対戦", "チュートリアル", "ランキング", "マイページ")
         if use_jp
-        else ("Rating mode", "Fixed skills", "Card mode", "Doubles", "Tutorial", "Ranking", "My page")
+        else ("Rating mode", "Local custom match", "Online", "Tutorial", "Ranking", "My page")
     )
   if stage == "opponent":
     local = "ローカルカスタムマッチ" if use_jp else "Local custom match"
-    if app_state.fixed_mode and not app_state.doubles_mode:
+    if app_state.fixed_mode:
       return (local, "オンライン対戦" if use_jp else "Online")
     return (local,)
   if stage == "local":
     if app_state.picker == "role":
       return ("1P", "2P", "CPU")
     if app_state.picker == "level":
-      return tuple(cpu_level_label(i, use_jp) for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
+      return tuple(cpu_level_label(i, use_jp) for i in range(1, 6 if app_state.fixed_mode else 5))
     seats = tuple(app_state.seat_label(i, use_jp) for i in range(len(app_state.levels)))
-    if app_state.local_mode != "card":
-      return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
-    if min(app_state.levels) > 0:
-      return seats + (("観戦開始" if use_jp else "Watch match"),)
-    return seats + (("試合開始" if use_jp else "Start match"),)
+    return seats + (("次へ　編成" if use_jp else "Next  /  Skills"),)
   if stage == "level":
     return tuple(cpu_level_label(i, use_jp, gap="  ")
-                 for i in range(1, 6 if app_state.fixed_mode and not app_state.doubles_mode else 5))
+                 for i in range(1, 6 if app_state.fixed_mode else 5))
   if stage == "cpu_team":
     return (
         ("おすすめ構成", "CPUカスタム")
@@ -161,15 +157,10 @@ class ClientAppState:
   geometry: MatchGeometry = DEFAULT_GEOMETRY
 
   p2_is_cpu: bool = True
-  fixed_mode: bool = False
+  fixed_mode: bool = True
+  # ダブルス廃止後も残る描画・入力分岐とチュートリアルの参照用。
+  # これらの分岐・状態保存を撤去する際に削除する。
   doubles_mode: bool = False
-  doubles_assignments: list[str] = field(
-      default_factory=lambda: ["1P", "CPU", "2P", "CPU"]
-  )
-  doubles_cpu_teams: list[list[str]] = field(
-      default_factory=lambda: [random.sample(CHARACTERS, 3) for _ in range(4)]
-  )
-  doubles_cursor: int = 0
   extra_players: list[Any] = field(default_factory=list)
 
   online_client: Any = None
@@ -198,6 +189,8 @@ class ClientAppState:
   rating_last_broken: bool = False
   rating_breaks: int = 0
   replay_recorder: Any = None
+  casual_replay_header: Any = None
+  casual_replay_result_id: str | None = None
   replay_playback: Any = None
   replay_edges: list = field(default_factory=lambda: [[], []])
   replay_cleanup_done: bool = False
@@ -244,11 +237,10 @@ class ClientAppState:
   ranking: Any = None
   # 0 = 1P, -1 = 2P. Positive values are the independent CPU levels.
   local_levels: dict = field(default_factory=lambda: {
-      "fixed": [0, 3], "card": [0, 3], "doubles": [0, 3, -1, 3],
+      "fixed": [0, 3],
   })
   local_teams: dict = field(default_factory=lambda: {
       "fixed": [["Power", "Rainbless", "Speed"], random.sample(CHARACTERS, 3)],
-      "doubles": [random.sample(CHARACTERS, 3) for _ in range(4)],
   })
   picker: str = ""
   picker_seat: int = 0
@@ -288,7 +280,7 @@ class ClientAppState:
 
   @property
   def local_mode(self):
-    return "doubles" if self.doubles_mode else "fixed" if self.fixed_mode else "card"
+    return "fixed"
 
   @property
   def levels(self):

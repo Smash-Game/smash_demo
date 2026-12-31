@@ -386,8 +386,8 @@ def snapshot(store, root=None, history_offset=0):
   root = Path(root or ROOT)
   matches, history_total = history_page(store, root, history_offset)
   usage = {row['character']: (row['matches'], row['wins']) for row in store.db.execute(
-      "SELECT character, COUNT(*) AS matches, SUM(CASE WHEN outcome='win' THEN 1 ELSE 0 END) AS wins FROM matches WHERE finished IS NOT NULL AND outcome != 'imported' GROUP BY character")}
-  overall = store.db.execute("SELECT COUNT(*) AS matches, SUM(CASE WHEN outcome='win' THEN 1 ELSE 0 END) AS wins FROM matches WHERE finished IS NOT NULL AND outcome != 'imported'").fetchone()
+      "SELECT character, COUNT(*) AS matches, SUM(CASE WHEN outcome='win' THEN 1 ELSE 0 END) AS wins FROM matches WHERE finished IS NOT NULL AND outcome IN ('win', 'loss', 'abandoned') GROUP BY character")}
+  overall = store.db.execute("SELECT COUNT(*) AS matches, SUM(CASE WHEN outcome='win' THEN 1 ELSE 0 END) AS wins FROM matches WHERE finished IS NOT NULL AND outcome IN ('win', 'loss', 'abandoned')").fetchone()
   return {"profile": store.profile(), "characters": characters(store), "history": matches, 'usage': usage,
           'overall_matches': overall['matches'], 'overall_wins': overall['wins'] or 0,
           'history_total': history_total,

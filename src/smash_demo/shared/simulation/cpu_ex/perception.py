@@ -17,7 +17,9 @@ class BallView(SimpleNamespace):
 class Perception:
   PERIOD = 1 / 20
 
-  def __init__(self):
+  def __init__(self, period=None):
+    if period is not None:
+      self.PERIOD = period
     self.samples = deque(maxlen=5)
     self.elapsed = self.next_sample = 0.0
     self.hit = self.owner = None

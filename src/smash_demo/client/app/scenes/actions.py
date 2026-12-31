@@ -122,6 +122,8 @@ def setup_back(app_state, player):
 
 
 def back_to_title(app_state) -> None:
+  from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+  finish_casual_replay(app_state)
   if getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     completed = app_state.state == "gameover"
@@ -134,11 +136,10 @@ def back_to_title(app_state) -> None:
   app_state.state = "title"
   app_state.menu_stage, app_state.menu_cursor = "mode", 0
   app_state.rating_mode = False
+  app_state.casual_replay_result_id = None
 
 def proceed_to_setup(app_state, assets, pygame_mod) -> None:
-  if app_state.doubles_mode:
-    app_state.doubles_cpu_teams = [list(app_state.cpu_team) for _ in range(4)]
-  if app_state.fixed_mode or app_state.doubles_mode:
+  if app_state.fixed_mode:
     app_state.setup_player = 0
     app_state.setup_slot = 0
     app_state.setup_slots = [0, 0]
@@ -190,8 +191,6 @@ def local_confirm(app, assets, pg):
     app.picker_seat = cursor
     app.picker = "role"
     app.menu_cursor = 2 if app.levels[cursor] > 0 else -app.levels[cursor]
-  elif app.local_mode == "card":
-    start_after_setup(app, pg, assets)
   else:
     app.pending_teams = [t.copy() for t in app.custom_teams]
     open_panels(app, 0)
@@ -204,9 +203,6 @@ def confirm_panel(app, panel, pg, assets):
     return
   for i in range(2):
     app.pending_teams[app.panel_seat(i)] = app.teams[i].copy()
-  if app.doubles_mode and app.setup_page == 0:
-    open_panels(app, 1)
-    return
   if app.rating_mode:
     app.rating_teams = [team.copy() for team in app.pending_teams]
   else:
@@ -228,6 +224,9 @@ def start_after_setup(app, pg, assets):
         app.setup_ready = [False, False]
         app.setup_player = 0
       return
+  else:
+    from smash_demo.client.app.casual_replay import start as start_casual_replay
+    start_casual_replay(app)
   app.winner = None
   app.show_help_in_game = False
   app.state = "playing"
@@ -237,7 +236,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
   stage = app_state.menu_stage
   cursor = app_state.menu_cursor
   if stage == "mode":
-    if cursor == 6:
+    if cursor == 5:
       if app_state.mastery_store is not None:
         from smash_demo.client.app.mypage import snapshot
         app_state.mypage_cache = snapshot(app_state.mastery_store, getattr(app_state, 'replay_root', None))
@@ -262,7 +261,6 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
         return
       app_state.rating_mode = True
       app_state.fixed_mode = True
-      app_state.doubles_mode = False
       app_state.online_mode = False
       app_state.p2_is_cpu = True
       app_state.rating_levels = [0, max(1, min(5, app_state.rating_levels[1]))]
@@ -270,7 +268,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       app_state.menu_stage, app_state.menu_cursor = "local", 1
       return
     app_state.rating_mode = False
-    if cursor == 5:
+    if cursor == 4:
       from smash_demo.client.app.ranking import RankingSession
       if app_state.ranking is None:
         app_state.ranking = RankingSession()
@@ -279,14 +277,19 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
       app_state.online_mode = False
       app_state.state = "ranking"
       return
-    if cursor == 4:
+    if cursor == 3:
       from smash_demo.client.app.tutorial import start_tutorial
       start_tutorial(app_state, assets, pygame_mod)
       app_state.menu_cursor = 0
       return
-    app_state.fixed_mode = cursor == 1
-    app_state.doubles_mode = cursor == 3
-    app_state.menu_stage = "opponent"
+    app_state.fixed_mode = True
+    app_state.online_mode = cursor == 2
+    if app_state.online_mode:
+      app_state.p2_is_cpu = False
+      app_state.room_menu_selection = 0
+      app_state.state = "room_menu"
+    else:
+      app_state.menu_stage = "local"
   elif stage == "opponent":
     app_state.online_mode = cursor == 1 and app_state.fixed_mode
     if app_state.online_mode:
@@ -300,7 +303,7 @@ def menu_confirm(app_state, assets, pygame_mod) -> None:
     return
   elif stage == "level":
     app_state.cpu_level = cursor + 1
-    if app_state.fixed_mode or app_state.doubles_mode:
+    if app_state.fixed_mode:
       app_state.menu_stage = "cpu_team"
     else:
       proceed_to_setup(app_state, assets, pygame_mod)
@@ -341,7 +344,7 @@ def menu_back(app_state) -> None:
     return
   app_state.menu_stage = {
       "opponent": "mode",
-      "local": "opponent",
+      "local": "mode",
       "level": "opponent",
       "cpu_team": "level",
       "cpu_custom": "cpu_team",
@@ -350,6 +353,9 @@ def menu_back(app_state) -> None:
 
 def back_one_step(app_state, assets, pygame_mod) -> None:
   st = app_state.state
+  if st == 'paused':
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state)
   if st == "gameover" and getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, app_state.rating_won is True):
@@ -372,7 +378,7 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
     app_state.state = "room_menu"
   elif st == "room_menu":
     app_state.state = "title"
-    app_state.menu_stage, app_state.menu_cursor = "opponent", 0
+    app_state.menu_stage, app_state.menu_cursor = "mode", 2
   elif st in ("connecting", "room_lobby") or (
       st == "setup" and app_state.online_client is not None
   ):
@@ -396,18 +402,12 @@ def back_one_step(app_state, assets, pygame_mod) -> None:
     elif app_state.custom_match:
       app_state.state = "title"
       app_state.menu_cursor = 0
-    elif app_state.fixed_mode or app_state.doubles_mode:
+    elif app_state.fixed_mode:
       proceed_to_setup(app_state, assets, pygame_mod)
     else:
       app_state.state = "title"
       app_state.menu_stage = "level" if app_state.p2_is_cpu else "opponent"
       app_state.menu_cursor = 0
-  elif st == "doubles_setup":
-    app_state.state, app_state.menu_stage, app_state.menu_cursor = (
-        "title",
-        "opponent",
-        0,
-    )
 
 def _pause_key_config_display(app_state, device_id):
   return app_state.key_config.online_display_bindings(device_id)
@@ -434,6 +434,9 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
     app_state.online_message = "Waiting for the player who paused to choose."
     return
   sel = app_state.pause_selection
+  if sel in (1, 3, 4):
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state)
   if sel in (1, 3, 4) and getattr(app_state, "rating_match_id", None):
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, False, abandoned=True):
@@ -472,7 +475,7 @@ def activate_pause_choice(app_state, assets, pygame_mod, controllers) -> None:
       from smash_demo.client.app.tutorial import setup_lesson
       setup_lesson(app_state, assets, pygame_mod)
       return
-    if getattr(app_state, "rating_mode", False):
+    if getattr(app_state, "rating_mode", False) or (app_state.fixed_mode and not app_state.doubles_mode):
       start_after_setup(app_state, pygame_mod, assets)
     else:
       create_match_entities(pygame_mod, app_state, assets)
@@ -495,11 +498,14 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
     from smash_demo.client.app.rated_match import finish
     if not finish(app_state, app_state.rating_won is True):
       return
-  if getattr(app_state, 'rating_mode', False) and app_state.rating_result:
+  casual_id = None if getattr(app_state, 'rating_mode', False) else getattr(app_state, 'casual_replay_result_id', None)
+  rating_result = app_state.rating_result if getattr(app_state, 'rating_mode', False) else None
+  match_id = rating_result['match_id'] if rating_result else casual_id
+  if match_id:
     if sel == 0:
       start_after_setup(app_state, pygame_mod, assets)
     elif sel == 1:
-      app_state.pending_teams = [team.copy() for team in app_state.rating_teams]
+      app_state.pending_teams = [team.copy() for team in (app_state.rating_teams if rating_result else app_state.custom_teams)]
       open_panels(app_state, 0)
     elif sel == 2:
       from smash_demo.client.app.mypage import snapshot
@@ -510,15 +516,21 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
       app_state.mypage_detail = None
       app_state.state = 'mypage'
     elif sel in (3, 5):
+      recorder = app_state.replay_recorder
+      if casual_id and recorder and recorder.thread.is_alive():
+        app_state.rating_error = 'リプレイ保存中です。少し待ってから選択してください'
+        return
+      if casual_id and recorder and recorder.failed:
+        app_state.rating_error = f'リプレイを保存できません: {recorder.failed}'
+        return
       from smash_demo.client.app.replay import start_playback
       try:
-        start_playback(app_state, app_state.rating_result['match_id'], pygame_mod, assets)
+        start_playback(app_state, match_id, pygame_mod, assets)
         app_state.rating_error = 'C: 開始位置と終了位置を指定' if sel == 5 else ''
       except (OSError, ValueError, KeyError, TypeError) as exc:
         app_state.rating_error = f'リプレイを再生できません: {exc}'
     elif sel == 4:
       try:
-        match_id = app_state.rating_result['match_id']
         metadata = app_state.mastery_store.replay_metadata(match_id)
         app_state.mastery_store.update_replay_metadata(match_id, favorite=not metadata['favorite'])
         app_state.rating_error = 'お気に入りを更新しました'
@@ -526,16 +538,15 @@ def activate_gameover_choice(app_state, assets, pygame_mod) -> None:
         app_state.rating_error = f'お気に入りを更新できません: {exc}'
     return
   if sel == 0:
-    if getattr(app_state, "rating_mode", False):
+    if getattr(app_state, "rating_mode", False) or (app_state.fixed_mode and not app_state.doubles_mode):
       start_after_setup(app_state, pygame_mod, assets)
     else:
       create_match_entities(pygame_mod, app_state, assets)
       app_state.winner, app_state.state = None, "playing"
   elif sel == 1 and app_state.custom_match:
     back_one_step(app_state, assets, pygame_mod)
-    if app_state.local_mode != "card":
-      app_state.menu_cursor = len(app_state.levels)
-      local_confirm(app_state, assets, pygame_mod)
+    app_state.menu_cursor = len(app_state.levels)
+    local_confirm(app_state, assets, pygame_mod)
   elif sel in (1, 2):
     back_one_step(app_state, assets, pygame_mod)
   else:

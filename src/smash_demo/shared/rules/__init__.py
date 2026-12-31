@@ -7,4 +7,4 @@ from smash_demo.shared.rules.geometry import (
     SINGLES_GEOMETRY,
     MatchGeometry,
 )
-from smash_demo.shared.rules.skills import CARD_SKILLS, FIXED_COOLDOWNS
+from smash_demo.shared.rules.skills import FIXED_COOLDOWNS

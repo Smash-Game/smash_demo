@@ -3,11 +3,16 @@
 from smash_demo.client.input import mouse_move_input
 from smash_demo.client.input.controller import KEYBOARD_DEVICE, KEY_MOUSE_DEVICE
 from smash_demo.shared.simulation import determine_winner
-from smash_demo.client.app.tutorial import tutorial_locks_player_movement
+from smash_demo.client.app.tutorial import tutorial_locks_player_movement, tutorial_ball_held
 
 
 def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos, controllers=None) -> None:
   """ローカル対戦のPlayer、Ball、勝敗状態を1フレーム進める。"""
+  tutorial = getattr(app_state, "tutorial", None)
+  # During the teachable "now press smash" pause, retain the actual post-hit
+  # state, including any short MAG buff, until the input releases the gate.
+  if tutorial_ball_held(app_state) and tutorial.serve_gate == "smash":
+    return
   app_state.match_elapsed += dt
   keys = pygame_mod.key.get_pressed()
   move_keys = getattr(getattr(app_state, "key_config", None), "keyboard_move_keys", None)
@@ -33,7 +38,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       return (float(keys[move[3]] - keys[move[2]]),
               float(keys[move[1]] - keys[move[0]]))
     return sticks[control - 1]
-  if app_state.doubles_mode:
+  if False:
     app_state.p1.update_shields(dt)
     app_state.p2.update_shields(dt)
     for player in (app_state.p1, app_state.p2, *app_state.extra_players):
@@ -84,7 +89,7 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
       else:
         app_state.p2.update(dt, keys, app_state.ball, sticks[right_control - 1], move_override=assigned_p2)
   if not (getattr(app_state, "tutorial", None) is not None and
-          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball)):
+          (app_state.tutorial.index == 0 or app_state.tutorial.comparison_no_ball or app_state.tutorial.serve_delay > 0 or tutorial_ball_held(app_state))):
     app_state.ball.update(
         dt, app_state.p1, app_state.p2, app_state.extra_players
     )
@@ -100,18 +105,19 @@ def step_local_match(app_state, pygame_mod, dt: float, sticks, mouse_canvas_pos,
     app_state.rating_last_broken = app_state.p2.is_broken
 
   recorder = getattr(app_state, "replay_recorder", None)
-  if getattr(app_state, "rating_match_id", None) and recorder:
+  if recorder and (getattr(app_state, "rating_match_id", None) or
+                   getattr(app_state, 'casual_replay_header', None)):
     recorder.capture(app_state)
 
   winner_pid = determine_winner(app_state.p1, app_state.p2)
   if winner_pid is not None:
+    from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+    finish_casual_replay(app_state, winner_pid)
     if getattr(app_state, "rating_match_id", None):
       from smash_demo.client.app.rated_match import finish
       app_state.rating_won = winner_pid == 1
       finish(app_state, app_state.rating_won)
-    if app_state.doubles_mode:
-      app_state.winner = "RIGHT TEAM WIN!" if winner_pid == 2 else "LEFT TEAM WIN!"
-    elif app_state.custom_match:
+    if app_state.custom_match:
       side = "LEFT" if winner_pid == 1 else "RIGHT"
       app_state.winner = f"{side}  {app_state.seat_label(winner_pid - 1)} WIN!"
     elif winner_pid == 2 and app_state.p2.is_cpu:

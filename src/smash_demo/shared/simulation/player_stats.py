@@ -1,6 +1,6 @@
 """Playerの攻撃力、魔力、実効移動速度の算出。"""
 
-from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
+from smash_demo.shared.rules.characters import CHARACTER_STATS
 from smash_demo.shared.rules.player import BREAK_SPEED_MULTIPLIER
 from smash_demo.shared.rules.skills import (
     BASIC_POWER_ATK_BONUS,
@@ -17,7 +17,7 @@ from smash_demo.shared.simulation.abilities.grim_reaper import blood_level
 
 
 def base_stats(player):
-  return CHARACTER_STATS[player.fixed_team[2]] if player.fixed_team else CARD_MODE_STATS
+  return CHARACTER_STATS[player.fixed_team[2]]
 
 
 def current_atk(player):

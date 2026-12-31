@@ -80,7 +80,7 @@ def inspect_profile(source):
           raise ValueError('invalid team metadata')
       if row['finished'] is not None:
         result = json.loads(row['result'])
-        if (row['outcome'] not in ('win', 'loss', 'abandoned', 'imported') or not isinstance(result, dict)
+        if (row['outcome'] not in ('win', 'loss', 'abandoned', 'imported', 'casual', 'casual_abandoned') or not isinstance(result, dict)
             or not {'seconds', 'delta', 'thanks', 'glv'}.issubset(result)):
           raise ValueError('invalid match result')
         seconds = float(result['seconds'])

@@ -5,7 +5,6 @@ from smash_demo.shared.simulation.abilities.booom import (
     detonate_booom,
     request_booom_remote,
 )
-from smash_demo.shared.simulation.abilities.cards import apply_card_skill
 from smash_demo.shared.simulation.abilities.fixed_skills import (
     apply_fixed_skill,
     request_remote_skill,
@@ -19,7 +18,6 @@ from smash_demo.shared.simulation.abilities.speed import apply_speed_skill
 __all__ = [
     "advance_booom_charge",
     "apply_booom_skill",
-    "apply_card_skill",
     "apply_fixed_skill",
     "apply_giant_skill",
     "apply_haste_skill",

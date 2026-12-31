@@ -1,7 +1,7 @@
 """受信／送信メッセージの共通ヘッダー・各ペイロード・型・範囲の検証ロジック。"""
 import math
 from typing import Any, Mapping
-from smash_demo.shared.rules.characters import CARD_MODE_STATS, CHARACTER_STATS
+from smash_demo.shared.rules.characters import CHARACTER_STATS
 from smash_demo.shared.rules.player import BASE_MAG
 from smash_demo.shared.rules.skills import DRINKER_MAX_BOTTLES, GRIM_COOLDOWN_SMASHES, GRIM_MAIN_DURATION, POISON_HP_BONUS
 
@@ -178,7 +178,7 @@ def _validate_player_state(value: Any) -> None:
   if player["fixed_team"] is not None:
     _validate_team(player["fixed_team"], "player.fixed_team")
   team = player["fixed_team"]
-  max_hp = (CHARACTER_STATS[team[2]].max_hp if team else CARD_MODE_STATS.max_hp) + player.get('grim_hp_bonus', 0)
+  max_hp = (CHARACTER_STATS[team[2]].max_hp if team else 120) + player.get('grim_hp_bonus', 0)
   if team and team[2] == 'Poisoner' and player.get('poison_main_timer', 0) > 0:
     max_hp += POISON_HP_BONUS
   if player["max_hp"] > max_hp:

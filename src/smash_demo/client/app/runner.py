@@ -54,6 +54,11 @@ logger = logging.getLogger(__name__)
 def _draw_match_damage_popups(pygame_mod, screen, geom, app_state, assets):
   if app_state.state not in ("playing", "paused", "gameover", "replay"):
     return
+  tutorial = getattr(app_state,"tutorial",None)
+  if tutorial and getattr(tutorial, "course", False) and tutorial.mode in ("intro", "review"):
+    # The comparison overlay already contains its isolated damage popups.
+    # A paused live-match popup must not be drawn over the lesson.
+    return
   draw_damage_popups(
       screen, app_state.ball, assets.font_l, geom, pygame_mod=pygame_mod,
       wind_popups=getattr(getattr(app_state, '_wind_spin_tracker', None), 'popup_flags', ()),
@@ -442,9 +447,13 @@ async def main() -> None:
       elif client and countdown and 0 < app_state.match_elapsed < 0.4:
         remaining_start = 0
     elif app_state.state == "playing" and not app_state.show_help_in_game:
-      if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+      if app_state.tutorial is not None and app_state.tutorial.course and app_state.tutorial.mode == "success":
+        advance_tutorial(app_state, assets, pygame_mod, dt)
+      elif app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
         observe_tutorial(app_state)
-        if app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
+        if app_state.tutorial is not None and app_state.tutorial.course and app_state.tutorial.mode == "success":
+          advance_tutorial(app_state, assets, pygame_mod, dt)
+        elif app_state.tutorial is None or app_state.tutorial.mode in ("active", "success", "comparison_active"):
           if app_state.tutorial is not None:
             app_state.ball.zone_hold_time = [0.0, 0.0]
             prepare_tutorial_tick(app_state)
@@ -516,6 +525,8 @@ async def main() -> None:
 
   if app_state.ranking is not None:
     app_state.ranking.close()
+  from smash_demo.client.app.casual_replay import finish as finish_casual_replay
+  finish_casual_replay(app_state)
   recorder = app_state.replay_recorder
   if recorder is not None and recorder.closed.is_set():
     recorder.thread.join(timeout=2)

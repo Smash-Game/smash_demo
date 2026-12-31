@@ -31,6 +31,7 @@ class TutorialTests(unittest.TestCase):
     self.assets = SimpleNamespace(p1_img=None, p2_img=None, ball_img=None,
                                   smash_ball_img=None)
     self.original_teams = [team.copy() for team in self.app.teams]
+    self.original_modes = (self.app.fixed_mode,self.app.doubles_mode,self.app.p2_is_cpu,self.app.online_mode)
     start_tutorial(self.app, self.assets, pygame)
     setup_lesson(self.app, self.assets, pygame)
     self.app.tutorial.category = "basic"
@@ -45,6 +46,17 @@ class TutorialTests(unittest.TestCase):
       self.app.tutorial.mode = "active"
     else:
       tutorial_confirm(self.app, self.assets, pygame)
+
+  def test_start_and_end_restore_modes(self):
+    app = ClientAppState(p2_is_cpu=True, online_mode=True)
+    original_modes = (app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode)
+    start_tutorial(app, self.assets, pygame)
+    self.assertEqual(app.state, "tutorial_select")
+    self.assertEqual((app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode),
+                     (True, False, False, False))
+    end_tutorial(app)
+    self.assertEqual((app.fixed_mode, app.doubles_mode, app.p2_is_cpu, app.online_mode),
+                     original_modes)
 
   def test_basic_objectives_require_real_state_changes(self):
     t = self.app.tutorial
@@ -139,6 +151,12 @@ class TutorialTests(unittest.TestCase):
         elif kind == "sub" and character == "Booom":
           ball.update(0.016, player, self.app.p2)
           observe_tutorial(self.app)
+        elif character == "Poisoner":
+          if kind == "main":
+            ball.update(0.016, player, self.app.p2)
+          else:
+            ball._damage_castle(self.app.p2, player)
+          observe_tutorial(self.app)
         elif kind == "main" and character == "Grim Reaper":
           ball._damage_castle(self.app.p2, player)
           observe_tutorial(self.app)
@@ -150,13 +168,21 @@ class TutorialTests(unittest.TestCase):
           ball.last_touch_pid = player.pid
           ball.hit_count += 1
           observe_tutorial(self.app)
+        elif character == "Poisoner" and kind == "sub":
+          from smash_demo.shared.simulation.abilities.poisoner import poison_attack
+          poison_attack(ball, player, self.app.p2)
+          observe_tutorial(self.app)
+        elif character == "Poisoner" and kind == "main":
+          from smash_demo.shared.simulation.abilities.poisoner import emit_poison_gas
+          emit_poison_gas(ball, [player], 0)
+          observe_tutorial(self.app)
         self.assertTrue(t.cleared_for)
 
   def test_exit_restores_team_and_modes(self):
     end_tutorial(self.app)
     self.assertEqual(self.app.teams, self.original_teams)
-    self.assertFalse(self.app.fixed_mode)
-    self.assertTrue(self.app.p2_is_cpu)
+    # Restore the original settings, not a historical default value.
+    self.assertEqual((self.app.fixed_mode,self.app.doubles_mode,self.app.p2_is_cpu,self.app.online_mode), self.original_modes)
     self.assertIsNone(self.app.tutorial)
 
   def test_expired_skill_keeps_live_rally_and_can_be_retried(self):
@@ -486,7 +512,10 @@ class TutorialTests(unittest.TestCase):
     self.app.tutorial.mode = "success"
     self.app.tutorial.success_ready = True
     handle_controller_inputs(self.app, {42: data}, [], controllers, self.assets, pygame, False)
-    self.assertEqual(self.app.tutorial.mode, "cleared")
+    self.assertEqual(self.app.tutorial.mode, "intro")
+    self.assertEqual(LESSONS[self.app.tutorial.index], ("hit", None))
+    handle_controller_inputs(self.app, {42: data}, [], controllers, self.assets, pygame, False)
+    self.assertEqual(self.app.tutorial.mode, "active")
 
   def test_stage_selection_and_clear_navigation(self):
     controllers = ControllerManager()

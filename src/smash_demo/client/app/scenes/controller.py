@@ -133,17 +133,35 @@ def handle_controller_inputs(
       continue
     if app_state.state == "tutorial_select":
       if player_index == 0:
-        from smash_demo.client.app.tutorial import move_stage_selection, setup_lesson, select_tutorial_category, tutorial_selection_back
+        from smash_demo.client.app.tutorial import move_stage_selection, start_course, select_tutorial_category, tutorial_selection_back
         if data["skill_edges"][2]:
           tutorial_selection_back(app_state)
         elif data["confirm_edge"]:
           if tutorial.category is None:
             select_tutorial_category(app_state, ("basic", "character")[tutorial.category_cursor])
           else:
-            setup_lesson(app_state, assets, pygame_mod)
+            start_course(app_state, assets, pygame_mod)
         else:
           move_stage_selection(app_state, horizontal=horizontal, vertical=direction)
       continue
+    if app_state.state == "playing" and tutorial and tutorial.course:
+      if player_index != 0:
+        continue
+      if data["options_edge"] and tutorial.mode in ("active","review"):
+        from smash_demo.client.app.tutorial import open_teaching_review
+        if tutorial.mode == "active":
+          open_teaching_review(tutorial)
+        else:
+          tutorial.mode = "active"
+        continue
+      if tutorial.mode in ("intro", "review") and horizontal:
+        from smash_demo.client.app.tutorial import move_teaching_page
+        move_teaching_page(tutorial, horizontal)
+        continue
+      if tutorial.mode == "review" and data["skill_edges"][0]:
+        from smash_demo.client.app.tutorial import retry_course_step
+        retry_course_step(app_state, assets, pygame_mod)
+        continue
     if (app_state.state == "playing" and tutorial
         and tutorial.mode not in ("active", "comparison_active") and not data["options_edge"]):
       if player_index == 0 and tutorial.mode == "cleared" and (horizontal or direction):
@@ -334,7 +352,7 @@ def handle_controller_inputs(
         else:
           if direction:
             app_state.gameover_selection = move_menu_cursor(
-                app_state.gameover_selection, 6 if getattr(app_state, 'rating_mode', False) else 4, direction, repeated
+                app_state.gameover_selection, 6 if getattr(app_state, 'rating_mode', False) or getattr(app_state, 'casual_replay_result_id', None) else 4, direction, repeated
             )
           if data["confirm_edge"]:
             activate_gameover_choice(app_state, assets, pygame_mod)
@@ -477,6 +495,8 @@ def handle_controller_inputs(
         and (tutorial or app_state.match_elapsed > 0)
         and app_state.online_client is None
     ):
+      if tutorial and player_index != 0:
+        continue
       player = (
           next(
               (
@@ -496,9 +516,13 @@ def handle_controller_inputs(
               from smash_demo.client.app.tutorial_comparison import comparison_use_skill
               comparison_use_skill(app_state, player, idx)
             else:
+              from smash_demo.client.app.tutorial import course_allows_skill
+              if not course_allows_skill(tutorial, idx):
+                continue
               player.use_skill(idx, app_state.ball)
-              if getattr(app_state, 'rating_match_id', None) and player is app_state.p1:
-                app_state.replay_edges[0].append(idx)
+              if (getattr(app_state, 'rating_match_id', None) or
+                  getattr(app_state, 'casual_replay_header', None)):
+                app_state.replay_edges[0 if player is app_state.p1 else 1].append(idx)
     if app_state.state != original_state:
       break
   return sticks

@@ -5,7 +5,7 @@ from smash_demo.client.app.state import (
     lobby_leave_choices,
     online_roster_has_matchup,
 )
-from smash_demo.client.presentation.theme import CYAN, GRAY, PANEL_BG, RED, WHITE, YELLOW
+from smash_demo.client.presentation.theme import CYAN, GRAY, GREEN, PANEL_BG, RED, WHITE, YELLOW
 from smash_demo.client.presentation.ui.menu_common import _make_overlay, draw_howto_panel
 
 
@@ -220,11 +220,12 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
     )
   else:
     has_setup = app_state.fixed_mode or app_state.doubles_mode
+    casual_replay = bool(not getattr(app_state, 'rating_mode', False) and getattr(app_state, 'casual_replay_result_id', None))
     choices = (
         (("同じ条件で再戦", "編成選択へ戻る", "マイページ", "リプレイ再生", "お気に入り切替", "クリップ作成")
          if assets.use_jp else
          ("Rematch", "Change team", "My page", "Play replay", "Toggle favorite", "Create clip"))
-        if getattr(app_state, 'rating_mode', False) else (
+        if getattr(app_state, 'rating_mode', False) or casual_replay else (
         (
             "再戦する",
             "スキルを変更して再戦" if has_setup else "モードを選んで再戦",
@@ -239,8 +240,15 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
             "Back to home",
         )
     ))
+    if casual_replay:
+      recorder = app_state.replay_recorder
+      saving = recorder is not None and recorder.thread.is_alive()
+      failed = recorder is not None and recorder.failed
+      status = ('リプレイ保存失敗' if failed else 'リプレイ保存中...' if saving else 'リプレイ保存済み') if assets.use_jp else ('Replay save failed' if failed else 'Saving replay...' if saving else 'Replay saved')
+      text = assets.font_s.render(status, True, RED if failed else GREEN)
+      screen.blit(text, text.get_rect(center=(cx, cy - 65)))
     for index, label in enumerate(choices):
-      compact = getattr(app_state, 'rating_mode', False)
+      compact = getattr(app_state, 'rating_mode', False) or casual_replay
       rect = pygame_mod.Rect(cx - 220, cy - 25 + index * (43 if compact else 55), 440, 38 if compact else 46)
       selected = index == app_state.gameover_selection
       pygame_mod.draw.rect(
@@ -257,7 +265,7 @@ def _draw_gameover(pygame_mod, screen, geom, app_state, assets, _controllers) ->
         else "Left stick: Select / Bottom button: Confirm"
     )
   hint_txt = assets.font_s.render(hint, True, WHITE)
-  screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + (245 if getattr(app_state, 'rating_mode', False) else 210))))
+  screen.blit(hint_txt, hint_txt.get_rect(center=(cx, cy + (245 if getattr(app_state, 'rating_mode', False) or (client is None and casual_replay) else 210))))
   
   if app_state.lobby_leave_confirm and app_state.online_client is not None:
     modal_bg = _make_overlay(pygame_mod, geom, 170)
