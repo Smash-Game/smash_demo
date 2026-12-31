@@ -35,7 +35,7 @@
 - `runner.py` は `MasteryStore()` を引数なしで生成するため、現状は `DEFAULT_PATH` が使われる。
 - `runner.py` は `KeyConfig(pygame_mod, KeyConfig.DEFAULT_SETTINGS_PATH)` を呼び、キー設定パスを明示している。
 - `src/smash_demo/client/presentation/theme.py` の `load_image_or_none()` と `setup_fonts()` は `assets/` を Working Directory 相対で参照する。画像ファイル名は `p1.png`、`p2.png`、`ball.png`、`smash.png`、`card_heal.png`、`card_power.png`、`card_speed.png`、`card_smash.png`。カスタムフォントは `font.ttf`。
-- `package` ブランチの Git tree には `assets/` ディレクトリおよび上記の画像・フォントファイルが存在しない。`.gitignore` に `assets/` の除外指定はなく、`.gitmodules` も存在しない。したがって、Git submodule や通常の ignore 設定で管理されていることは確認できず、別途配置・生成されている可能性は残るが、その入手経路は未確認。PyInstaller の収集以前に、配布対象アセットの所在・入手方法を確定する必要がある。
+- package、main、cardmode の各ブランチの再帰 Git tree で画像・フォント・音声等のバイナリアセットは1件も確認できない。src/smash_demo.egg-info/SOURCES.txt にもアセットは列挙されず、pyproject.toml に package-data / data-files 設定もない。`.gitignore` に assets/ の除外指定はなく、`.gitmodules` も存在しない。したがって、Git submodule や通常の ignore 設定で管理されていることは確認できず、別途配置・生成されている可能性は残るが、その入手経路は未確認。PyInstaller の収集以前に、配布対象アセットの所在・入手方法を確定する必要がある。
 - `runner.py` は `Spikes.save(".local/frame_spikes.csv")` を呼ぶため、Working Directory が配布時の起動方法で変わると保存先も変わる。配布版ではログパスを明示的に注入する必要がある。
 - リプレイは `app_state.replay_root` が設定されていればそれを使用し、未設定時は `replay.ROOT` にフォールバックする。
 - ランキングは `RankingSession` の root 引数で差し替え可能だが、通常起動時の既定値は `DEFAULT_ROOT`。ただし今回の配布パッケージでは CPU 計測・ランキング機能全体を対象外とし、この保存先を配布版へ移行しない。
@@ -124,7 +124,7 @@ Phase 1 の対象候補は以下。
 
 - `pyproject.toml`、`requirements-server.txt`、`src/smash_demo.egg-info/PKG-INFO`、`requires.txt` を照合した。宣言された直接依存は `msgpack` と client extra の `pygame-ce`。現行コードでは `shared/protocol/codec.py` が `msgpack` を直接利用し、ゲーム起動時に `runner.py` が `pygame` を import する。
 - `pygame-ce` の distribution 名は `pygame-ce`、import 名は `pygame`。さらに `runner.py` は `pygame._sdl2.controller` と `pygame._sdl2.video` を利用し、controller backend には fallback がある。PyInstaller の hidden import を先に推測で追加せず、固定した hook-contrib の Analysis 警告・xref と Windows 実機試験に基づき不足分だけを追加する方針とした。
-- `theme.py` は画像8点と `assets/font.ttf` を参照する。画像は Working Directory 相対で読み込まれる。Git tree に実体が存在しない点は未解決であり、所在・取得経路・ライセンスの確認を配布ビルドのブロッカーとして明示した。音声については今回確認した参照箇所から独立した音声ファイル依存を特定できていないが、全ファイルの完全な音声利用監査を完了したという意味ではない。
+- `theme.py` は画像8点と `assets/font.ttf` を参照する。画像は Working Directory 相対で読み込まれる。load_image_or_none() は画像欠落時に None を返すため、欠落が必ず起動失敗になるとは限らないが、描画品質が損なわれる可能性がある。setup_fonts() はカスタムフォント欠落時に OS フォントへ fallback する。よって画像8点は配布品質上の必須アセット、font.ttf は推奨アセットとして区別する。3ブランチの Git tree、egg-info の SOURCES.txt、pyproject の package-data 設定にも実体・収集定義は確認できず、所在・取得経路・ライセンスの確認は引き続き配布ビルドのブロッカー。音声については今回確認した参照箇所から独立した音声ファイル依存を特定できていないが、全ファイルの完全な音声利用監査を完了したという意味ではない。
 - 重要な依存関係上の問題として、`menu_renderer.py` が `ui.ranking` をトップレベル import し、`ui/ranking.py` が ranking app / engine / metrics を import する。したがって現在のソース構成のまま `.spec` の excludes だけでランキング関連モジュールを除外することはできない。配布用機能構成からランキング画面の登録・UI import 経路を分離するソース変更を先行させ、その後に依存グラフから app / UI / engine / metrics / character / worker を除外する方針を `03-packaging.md` に確定した。
 - `shared/simulation/cpu_ex` は通常の CPU 対戦 AI であり、CPU 計測・ランキング機能とは異なるため配布対象に残す。
 - これらは調査結果を踏まえた設計上の解決方針であり、ソースコード、`pyproject.toml`、ビルド lock file、`.spec` はこの作業では変更していない。
@@ -144,3 +144,11 @@ Phase 1 の対象候補は以下。
 ## 着手判定
 
 Phase 0 の基本設計と主要な既存保存先の初期調査は完了。データ配置・保持方針は 07 に確定した。主要 Python ソースの静的走査と直接依存の初期確認も実施した。一方、アセット所在・利用許諾、ビルド依存 lock、ランキング import 経路の切り離し、実行時・依存ライブラリ検証は未完了である。Phase 1 の詳細設計を進めることは可能だが、保存経路の全件把握を Phase 1 の実装開始前提とする。これは Phase 1 の実装完了、Windows 実機検証、配布開始の承認を意味しない。
+
+
+### アセット収集定義・欠落時挙動の追確認
+
+- package、main、cardmode の再帰 Git tree を拡張子で再検索した結果、画像・フォント・音声等のバイナリアセットは各ブランチとも0件だった。
+- src/smash_demo.egg-info/SOURCES.txt に assets/ 配下のファイルはなく、pyproject.toml に setuptools の package-data / data-files 設定もない。現状の Python wheel / source distribution にアセットが含まれる根拠は確認できない。
+- theme.py の実装では画像ロードは load_image_or_none() を経由し、ファイル不在またはロード例外時に None を返す。フォントは font.ttf 不在時に OS フォントへ fallback する。したがって「画像がないと必ず起動不能」という以前の表現は強すぎるため修正した。画像欠落は描画品質・視認性の問題として扱い、実際の描画側が None を安全に処理できるかを Windows 実機で検証する。画像8点は配布品質上の必須アセット、カスタムフォントは推奨アセットとする。
+- ここまでの調査ではアセットの所在・生成元・利用許諾を特定できていない。実ファイルを提供・特定できるまでは、推測で取得元を設定したり、仮画像で置き換えたりしない。
