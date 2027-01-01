@@ -152,3 +152,14 @@ Phase 0 の基本設計と主要な既存保存先の初期調査は完了。デ
 - src/smash_demo.egg-info/SOURCES.txt に assets/ 配下のファイルはなく、pyproject.toml に setuptools の package-data / data-files 設定もない。現状の Python wheel / source distribution にアセットが含まれる根拠は確認できない。
 - theme.py の実装では画像ロードは load_image_or_none() を経由し、ファイル不在またはロード例外時に None を返す。フォントは font.ttf 不在時に OS フォントへ fallback する。したがって「画像がないと必ず起動不能」という以前の表現は強すぎるため修正した。画像欠落は描画品質・視認性の問題として扱い、実際の描画側が None を安全に処理できるかを Windows 実機で検証する。画像8点は配布品質上の必須アセット、カスタムフォントは推奨アセットとする。
 - ここまでの調査ではアセットの所在・生成元・利用許諾を特定できていない。実ファイルを提供・特定できるまでは、推測で取得元を設定したり、仮画像で置き換えたりしない。
+### ランキング除外：現行依存経路の追加確認
+
+- client/presentation/menu_renderer.py が client/presentation/ui/ranking.py をトップレベル import し、_OVERLAY_RENDERERS['ranking'] に登録している。client/presentation/__init__.py は draw_overlay を公開し、runner がそこから利用するため、UI import は通常のクライアント起動 import 経路に入る。
+- ui/ranking.py は app/ranking.py、ranking_engine.py、ranking_metrics.py を import。app/ranking.py は ranking_character.py、engine、metrics を import し、実行時には ranking_worker.py を subprocess として起動する。
+- client/app/scenes/actions.py はタイトルメニュー cursor 4 で RankingSession を遅延 import して生成する。scenes/keyboard.py と scenes/controller.py は ranking state 固有の操作を持つ。runner.py は ranking マウス・ホイール入力、定期 poll、ランキング画面時の field/HUD 描画抑制、終了時 close を持つ。
+- menu_renderer の import だけを外しても除外は完了しない。メニュー項目、遷移、入力、runner のライフサイクル処理を同一の配布機能構成で制御する必要がある。
+- 推奨解決は、起動時に確定する開発／配布機能構成を設け、配布版 renderer からランキング UI を import せず、タイトルメニューとランキング state の入力・poll・close を無効化すること。ユーザーが設定や環境変数で配布版の除外を解除できないようにする。
+- 初回分離では AppState.ranking フィールドを残してもよい。削除は互換性・テスト影響を確認した後の独立変更とし、まず配布構成で生成・import・poll・close が起きないことを保証する。
+- PyInstaller excludes はソース分離後、Analysis の依存グラフと xref で到達不能を確認してから指定する。通常 CPU 対戦の shared/simulation/cpu_ai.py と shared/simulation/cpu_ex/ は保持する。
+- 必須回帰範囲は、開発版ランキング全機能と、配布版の CPU 対戦・ローカル2人対戦・オンライン・チュートリアル・リプレイ・クリップ・マイページ・プロフィール保存。開発版と配布版双方のメニュー操作・focus・決定・戻るも確認する。
+- 本作業は既存コードの静的調査と設計書更新のみ。ソースコード、依存関係、ビルド定義は変更していない。
