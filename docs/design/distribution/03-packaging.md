@@ -49,6 +49,24 @@ Smash-windows-x64.zip
 - `msgpack` は通常 import されるため、標準の依存解析で収集されることを確認する。
 - `datas`、`binaries`、`hiddenimports` はビルド警告・xref 依存グラフ・実行試験を根拠に管理する。
 
+### 追加確認：起動口とネイティブ DLL
+
+- 現行 main.py は game_logic import * と複数の互換シンボル再エクスポートを含む。配布版の起動口として流用すると互換 API まで依存解析対象になる可能性があるため、smash_demo.client.app.main を呼ぶだけの専用 entry point を設ける案を推奨する。既存 main.py とテスト互換 API は維持する。
+- client/app/runner.py は関数内で pygame._sdl2.controller と pygame._sdl2.video.Window を import する。import 文として静的に存在するため、まず Analysis と xref で収集を確認し、不足が実証された場合だけ hidden import を追加する。
+- client/input/sdl_controller.py は Windows で Path(pygame_module.__file__).parent / SDL2.dll を ctypes.CDLL に渡す。これは Python import graph だけでは収集・配置を保証できないため、frozen 成果物に SDL2.dll が存在し、実行時に同じパスからロードできることを確認する。
+- コントローラー検証では pygame._sdl2.controller が利用できる経路と、例外時に SDL2.dll を直接ロードする fallback の両方を確認する。DLL 欠落・ロード失敗時に既存コードが警告を出してキーボード等で継続できることも確認する。
+- main.py を配布用 entry point に使うか、専用 entry point に切り替えるかは PyInstaller Analysis の xref と frozen 実行で最終判断する。現時点で .spec は存在せず、どちらの構成も実ビルド検証済みではない。
+
+### 追加確認：リソース解決
+
+- theme.py は assets/ を Working Directory 相対で参照する。配布版では起動時の os.chdir() に依存させず、専用 resource resolver でソース実行時のプロジェクト assets/ と frozen 実行時の PyInstaller バンドル領域を切り替える。frozen 側は sys._MEIPASS を基準にし、.spec の datas の配置先と resolver の相対パスを一致させる。
+- Launcher 経由、ショートカット、別ディレクトリを Working Directory とした Smash.exe 直接起動の3条件で、画像・フォントの読み込みと起動を確認する。
+- 画像8点は配布品質上の必須アセット、font.ttf は日本語表示品質のための推奨アセットとする。load_image_or_none() は None を返すため、欠落時に描画処理が安全であるかは実機確認する。
+
+### distribution metadata の受け入れ
+
+- client/app/game_version.py は importlib.metadata.version('smash-demo') を呼び、metadata が見つからない場合は unknown を返す。既存方針どおり .spec で copy_metadata('smash-demo') を収録し、frozen 実行でも対象コミットの project version（現時点では 0.2.0）を返すことを確認する。
+- metadata の収録確認はファイルの存在だけでなく、frozen 実行内で game_version() を呼び出した結果で判定する。
 ## リソース・アセット
 
 `theme.py` は次の画像とカスタムフォントを参照する。
