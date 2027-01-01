@@ -163,3 +163,13 @@ Phase 0 の基本設計と主要な既存保存先の初期調査は完了。デ
 - PyInstaller excludes はソース分離後、Analysis の依存グラフと xref で到達不能を確認してから指定する。通常 CPU 対戦の shared/simulation/cpu_ai.py と shared/simulation/cpu_ex/ は保持する。
 - 必須回帰範囲は、開発版ランキング全機能と、配布版の CPU 対戦・ローカル2人対戦・オンライン・チュートリアル・リプレイ・クリップ・マイページ・プロフィール保存。開発版と配布版双方のメニュー操作・focus・決定・戻るも確認する。
 - 本作業は既存コードの静的調査と設計書更新のみ。ソースコード、依存関係、ビルド定義は変更していない。
+
+### 依存関係・ビルド再現性の追確認
+
+- `pyproject.toml` を再取得し、build-system は `setuptools>=68`、Python 要件は `>=3.11`、通常依存は `msgpack>=1.0`、client extra は `pygame-ce>=2.5` と確認した。
+- `requirements-server.txt` は `msgpack>=1.0,<2.0`。`pyproject.toml` と上限指定が異なるため、直接依存の定義が一致していない。
+- `requirements-dev.txt`、`requirements.txt`、`uv.lock`、`poetry.lock`、`Pipfile.lock` は package ブランチ上の指定パスで取得できなかった。少なくともこれらの一般的なファイル名による lock / dev requirements は確認できない。
+- README の開発セットアップは `pip install -e ".[client]"` であり、依存バージョンの固定やハッシュ検証は行わない。現状は開発環境の再現性も限定的である。
+- 依存定義の正規ソースを `pyproject.toml` とし、msgpack の範囲を `>=1.0,<2.0` に揃える方針、Windows x64 / Python 3.11 専用のハッシュ付き配布ビルド lock、pip-tools の固定、CI での `--require-hashes` インストールを `03-packaging.md` と `06-ci-cd.md` に明記した。
+- ただし、この作業ではユーザーの「ここでは開発や実装を行わない」という範囲を維持し、`pyproject.toml`、`requirements-server.txt`、README、workflow、lock file は変更・生成していない。具体的なバージョンは Windows x64 runner で解決・ビルド・起動検証してから確定する。未検証のバージョン番号やハッシュは作成していない。
+- workflow ファイルの存在・実行状態はこの調査では確認できていない。Actions の CI が既に lock を検査している、または配布 build が再現可能であるとは判断しない。
