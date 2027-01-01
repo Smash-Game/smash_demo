@@ -17,14 +17,16 @@ GitHub Actions でテスト・ビルド・配布を行い、Cloudflare R2 に配
 
 1. 手動実行パラメータと対象コミットを検証
 2. 対象コミットを checkout
-3. Windows ビルド環境、Python、依存関係を準備
-4. テストを実行
-5. PyInstaller でビルド
-6. 配布物の構成・エントリーポイント・必要ファイルを検証
-7. ZIP を生成
-8. ZIP の SHA-256 とファイルサイズを計算し、配布メタデータを生成
-9. ビルド固有パスへ ZIP をアップロード
-10. ZIP のアップロード成功後に `latest.json` を最後に更新
+3. Windows x64 / Python 3.11 のビルド環境を準備
+4. 対象 lock file からハッシュ検証付きで依存関係をインストール（lock 外の追加インストールは禁止）
+5. lock file と依存定義の整合性を検査
+6. テストを実行
+7. PyInstaller でビルド
+8. 配布物の構成・エントリーポイント・必要ファイルを検証
+9. ZIP を生成
+10. ZIP の SHA-256 とファイルサイズを計算し、配布メタデータを生成
+11. ビルド固有パスへ ZIP をアップロード
+12. ZIP のアップロード成功後に `latest.json` を最後に更新
 
 ZIP のアップロード前または途中で失敗した場合、`latest.json` は更新しない。既存の `latest.json` を維持する。ビルドごとに `buildId`、`version`、`commit`、公開日時、Actions 実行情報、配布物のハッシュとサイズを追跡可能にする。
 
@@ -39,7 +41,8 @@ ZIP のアップロード前または途中で失敗した場合、`latest.json`
 
 ## 未確定
 
-- Python、PyInstaller、pygame-ce、msgpack等の完全な固定バージョン。
+- Python、pip、pip-tools、PyInstaller、pygame-ce、msgpack 等の完全な固定バージョンと、Windows x64 / Python 3.11 用 lock file の生成・コミット。
+- lock file のハッシュ検証付きインストール、lock と直接依存定義の整合性を検査する CI 実装。
 - Actions workflow の具体的なジョブ構成、Runner バージョン、キャッシュ方針。
 - R2 の実環境設定、アクセス制御、認証情報の保存先。
 - ビルド ID の生成規則と再実行時の衝突回避。
