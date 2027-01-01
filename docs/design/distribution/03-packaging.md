@@ -107,3 +107,45 @@ Smash-windows-x64.zip
 ## 受け入れ
 
 Python 未導入環境での起動、管理者権限なしの動作、主要ゲーム機能、設定・進行・リプレイの保存と再起動を確認する。CPU 計測・ランキングは配布対象外とし、CPU 対戦は受け入れ対象に含める。Windows 実機試験は未実施。
+
+## 配布版からのランキング機能除外：実装境界の確定
+
+### 現行コードで確認した依存経路
+
+ランキングは画面描画・入力・状態・ライフサイクルに分散している。
+
+| 起点 | 現行の依存・処理 | 配布版での扱い |
+|---|---|---|
+| client/presentation/__init__.py | menu_renderer.draw_overlay を公開 | 公開 API を維持し、配布用 renderer を選択可能にする |
+| client/presentation/menu_renderer.py | ui.ranking.draw_ranking をトップレベル import、_OVERLAY_RENDERERS に ranking を登録 | 配布版 renderer では ranking import と登録を行わない |
+| client/presentation/ui/ranking.py | ranking app / engine / metrics を import | 配布版 Analysis から到達不能にする |
+| client/app/scenes/actions.py | タイトルメニュー cursor 4 で RankingSession を遅延 import・生成 | 配布版メニューから項目を外し、当該 import・遷移を実行しない |
+| client/app/scenes/keyboard.py | ranking state のキー入力処理 | 配布版では ranking state に入れない |
+| client/app/scenes/controller.py | ranking state のコントローラー処理 | 配布版ではランキング固有操作を含めない |
+| client/app/runner.py | ranking マウス・ホイール入力、poll、描画抑制、終了時 close | 配布版からランキング固有処理を除去し、通常描画・終了処理を維持 |
+| client/app/state.py | ranking: Any = None | 初回分離では残してもよい。削除は互換性確認後の独立変更 |
+
+### 推奨する最小変更設計
+
+1. 起動時に開発実行／配布実行の機能構成を一度だけ確定する。配布版の除外をユーザー設定や環境変数で解除できる設計にはしない。
+2. 描画依存を分離する。配布版の draw_overlay が ui.ranking を import しない構成にする。通常のタイトル、対戦、チュートリアル、マイページ、リプレイの描画 API は維持する。
+3. メニューと入力を同じ機能構成で制御する。配布版タイトルメニューからランキング項目を除き、RankingSession の import・生成を実行不能にする。keyboard / controller / runner のランキング固有分岐も無効化する。
+4. 初回分離では AppState.ranking を残してもよい。ただし配布版で生成・poll・close されないことをテストする。状態フィールドの削除は別変更とする。
+5. PyInstaller excludes はソース分離後にのみ指定する。依存グラフと xref / Analysis warning で到達不能を確認したうえで除外する。excludes を先行指定しない。
+
+### 除外候補と保持対象
+
+除外候補は client/presentation/ui/ranking.py、client/app/ranking.py、ranking_engine.py、ranking_metrics.py、ranking_character.py、ranking_worker.py。実際のファイル名と import graph をビルド Analysis で照合し、到達不能なものだけを除外する。
+
+shared/simulation/cpu_ex/ および通常 CPU 対戦で使う shared/simulation/cpu_ai.py はランキング計測とは別機能であり、必ず保持する。通常の対戦シミュレーション、チュートリアル、リプレイ、プロフィール、マイページ、オンライン対戦も保持対象とする。
+
+### 必須テスト・受け入れ条件
+
+- 開発実行では従来どおりランキング画面へ遷移し、計測・中断・再開・履歴閲覧・終了処理が動作する。
+- 配布構成ではタイトルメニューにランキング項目が存在せず、ランキング用モジュールが import されない。
+- 配布構成で CPU 対戦、ローカル2人対戦、オンライン、チュートリアル、リプレイ再生・クリップ、マイページ、プロフィール保存が動作する。
+- frozen 実行で ModuleNotFoundError がなく、PyInstaller Analysis にランキング用 UI / engine / worker が含まれない。
+- 配布構成の機能フラグをユーザー側から変更してランキングを再有効化できない。
+- 開発用と配布用の両方でタイトルメニューの cursor / focus / 決定・戻る操作が破綻しない。
+
+この分離はソース変更が必要なため、本作業では未実施。実装は別作業として扱う。
