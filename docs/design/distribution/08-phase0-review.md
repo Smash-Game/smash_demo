@@ -184,3 +184,13 @@ Phase 0 の基本設計と主要な既存保存先の初期調査は完了。デ
 - 音声については今回の主要起動・presentation ソースでは独立ファイルのロード経路を特定できていない。音声ファイル依存が存在しないと断定せず、全ソース検索と Windows 実行時アクセス確認を残課題とする。
 - これらはコードから確認した事実と設計方針の追記であり、.spec、resource resolver、entry point、assets、依存定義、workflow は変更していない。PyInstaller build・frozen 起動・SDL controller 試験は未実施。
 
+
+
+### 配布アセットの Git tree・収集経路に関する追加監査
+
+- `package` ブランチ HEAD `11b7e5e` の recursive Git tree を再取得した。応答は `truncated=false`、blob 276件。Pythonコード、ドキュメント、egg-info、設定ファイル以外に、画像・フォント・音声等のバイナリアセットは含まれていない。
+- 同ブランチの `.gitignore` は `.local/`、Python bytecode、仮想環境のみを除外し、`assets/` は除外していない。`.gitattributes` と `.gitmodules` は tree に存在しない。このため、現行ブランチ上で LFS または submodule を通じたアセット供給が構成されている根拠も確認できない。
+- `src/smash_demo.egg-info/SOURCES.txt` にアセットの列挙はなく、`pyproject.toml` に setuptools の `package-data` / `data-files` 設定もない。現状の Python package 定義からアセットが wheel / sdist に収録されるとは判断できない。
+- `theme.py` の画像8点と `font.ttf` はコード上の参照が存在する一方、Git tree に実体がない。アセットの外部保管、ローカル未追跡ファイル、生成処理の有無は GitHub 上の調査だけでは判定できず、入手元・権利者・再配布許諾は依然未確認。
+- 解決方針として、03 にアセット manifest、SHA-256 検証、必須画像8点のビルド時 fail-fast、フォントのライセンス確認、オフライン配布 ZIP への同梱、Working Directory 非依存の受け入れ試験を追加した。アセット実体と権利情報の確認までは配布完成判定を保留する。
+- この追加監査は Git tree・設定・package metadata の確認であり、ユーザーのローカル作業ディレクトリや未追跡ファイルを検査したものではない。全 Python ファイルの実行時リソースアクセスを網羅した証明でもない。
