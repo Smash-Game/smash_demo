@@ -194,3 +194,13 @@ Phase 0 の基本設計と主要な既存保存先の初期調査は完了。デ
 - `theme.py` の画像8点と `font.ttf` はコード上の参照が存在する一方、Git tree に実体がない。アセットの外部保管、ローカル未追跡ファイル、生成処理の有無は GitHub 上の調査だけでは判定できず、入手元・権利者・再配布許諾は依然未確認。
 - 解決方針として、03 にアセット manifest、SHA-256 検証、必須画像8点のビルド時 fail-fast、フォントのライセンス確認、オフライン配布 ZIP への同梱、Working Directory 非依存の受け入れ試験を追加した。アセット実体と権利情報の確認までは配布完成判定を保留する。
 - この追加監査は Git tree・設定・package metadata の確認であり、ユーザーのローカル作業ディレクトリや未追跡ファイルを検査したものではない。全 Python ファイルの実行時リソースアクセスを網羅した証明でもない。
+
+
+### 起動時アセット読み込み失敗の原因確認と対応方針
+
+- `src/smash_demo/client/app/runner.py` の初期化処理で `load_assets(pygame_mod, PLAYER_CORE_RADIUS, BALL_RADIUS)` が呼ばれていることを確認した。したがって、アセット読み込み関数が起動時に呼ばれていないという仮説は、現行コードとは一致しない。
+- 実際の問題は `src/smash_demo/client/presentation/theme.py` の探索・失敗処理にある。`load_image_or_none()` は Working Directory 相対の `assets/<filename>` を探索し、ファイルが存在しない場合はログを出さず `None` を返す。ファイルが存在して decode に失敗した場合だけ `print()` する。このため、Working Directory が想定と異なる、または assets が存在しない場合でも起動が継続し、画像欠落が見えにくい。
+- `setup_fonts()` も Working Directory 相対であり、font.ttf 不在時は OS フォントへ fallback する。ファイルが存在するが壊れている場合の fallback は実装されていない。
+- 画像8点の実体は package ブランチの Git tree で未確認。ゲーム画面での実際の表示状態や描画側の `None` 処理は Windows 実機で未検証であり、現時点では画像が実際に失敗していると断定はしない。ただし、無言の欠落を許容する現行実装であることは確認済み。
+- 解決として 03 に、Working Directory 非依存 resolver、必須画像8点の起動前 decode 検証、配布版 fail-fast、開発版 logger 記録、font.ttf の安全な OS fallback、欠落・破損・別 Working Directory のテスト条件を追加した。
+- この対応は設計文書の更新であり、ユーザーが指定した「ここでは開発や実装を行わない」範囲を維持してソースコード・テスト・PyInstaller 設定は変更していない。実装・Windows 実機試験は未実施。アセット実体と利用許諾も未解決のため配布ブロッカーは継続する。
