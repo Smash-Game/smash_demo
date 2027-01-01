@@ -26,19 +26,20 @@ Smash-windows-x64.zip
 
 `pygame-ce` は distribution 名と import 名が異なる。コードは `import pygame` を使用するが、インストール対象は `pygame-ce` とする。サーバー用の `requirements-server.txt` はクライアント配布環境の依存定義として使用しない。
 
-### バージョン固定
+### バージョン固定と再現可能なビルド
 
-現在の `pyproject.toml` は下限指定であり、再現可能な配布ビルドには不十分。また `msgpack` の上限が `requirements-server.txt` と不一致である。
+現行の `pyproject.toml` は下限指定のみであり、依存バージョンの再現性を保証しない。さらに `msgpack` は `pyproject.toml` が `>=1.0`、`requirements-server.txt` が `>=1.0,<2.0` で不一致である。lock file、pip-tools の固定定義、配布用ビルド依存の固定定義はいずれも確認できていない。
 
-解決方針は以下に統一する。
+以下を設計上の解決方針として確定する（この調査ではソース・依存定義ファイルは変更しない）。
 
-1. `pyproject.toml` と `requirements-server.txt` の msgpack 制約を `>=1.0,<2.0` に統一する。
-2. 配布ビルド専用入力ファイル `requirements-build.in` に `.[client]`、PyInstaller、`pyinstaller-hooks-contrib` を明示する。
-3. Windows x64 / Python 3.11 のビルド環境で pip-tools を使い、全推移依存を含むハッシュ付き lock file（`requirements-build-win-x64-py311.lock`）を生成・コミットする。pip-tools 自体も別ファイルでバージョン固定する。
-4. CI は lock file を使ってインストールし、lock file の再生成・更新は通常の配布ビルドから分離する。
-5. Python のパッチバージョン、PyInstaller、pygame-ce、msgpack、hook-contrib の更新は、同じ Windows x64 ビルド・起動試験を通してから lock file に反映する。
+1. **直接依存の正規定義は `pyproject.toml` とする。** `msgpack` の互換範囲は `>=1.0,<2.0` に統一する。サーバー用 requirements は同じ制約を維持し、将来の変更時に両者の差分を CI で検出する。実際の定義変更は依存関係変更として別途レビューする。
+2. 配布ビルド用入力ファイル `requirements-build.in` を追加し、プロジェクトの client extra（`.[client]`）、PyInstaller、`pyinstaller-hooks-contrib` を明示する。PyInstaller は配布ビルド専用依存とし、ゲームの通常実行依存へ混在させない。
+3. Windows x64 / Python 3.11 の Windows runner 上で pip-tools を実行し、`requirements-build-win-x64-py311.lock` を生成する。lock には全推移依存とハッシュを含める。Linux 等で生成した lock を Windows ビルドに流用しない。
+4. lock 生成ツールの pip-tools とその実行環境も別の固定ファイルで管理し、バージョン更新はレビュー対象とする。Python の正確なパッチ版、pip、pip-tools、PyInstaller、hook-contrib、pygame-ce、msgpack の採用版は Windows 上のビルド・起動検証を通して決める。未検証の値を推測で記載しない。
+5. CI は lock file から `pip install --require-hashes -r requirements-build-win-x64-py311.lock` でインストールし、別途 `pip install -e .[client]` を実行しない（lock 外の再解決を防ぐ）。lock の再生成・更新は通常の配布ビルドから分離する。
+6. CI では lock file の整合性検査と、lock に記載された依存のみでの PyInstaller build・起動スモークテストを行う。Python minor version または対象 OS / architecture を変える場合は対応する lock を別途用意する。
 
-現時点では lock file とビルド用ツールの固定値は存在しない。具体的なバージョンは Windows ビルド検証を実施してから確定する。未検証の最新版を設計書上で先に固定しない。
+**未完了事項：** lock file の生成・コミット、pip-tools の固定、依存範囲の実ファイル修正、Windows runner でのビルド・起動検証。これらは現状の調査だけでは完了扱いにしない。
 
 ## PyInstaller の収集方針
 
