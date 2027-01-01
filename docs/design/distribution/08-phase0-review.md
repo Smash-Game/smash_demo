@@ -173,3 +173,14 @@ Phase 0 の基本設計と主要な既存保存先の初期調査は完了。デ
 - 依存定義の正規ソースを `pyproject.toml` とし、msgpack の範囲を `>=1.0,<2.0` に揃える方針、Windows x64 / Python 3.11 専用のハッシュ付き配布ビルド lock、pip-tools の固定、CI での `--require-hashes` インストールを `03-packaging.md` と `06-ci-cd.md` に明記した。
 - ただし、この作業ではユーザーの「ここでは開発や実装を行わない」という範囲を維持し、`pyproject.toml`、`requirements-server.txt`、README、workflow、lock file は変更・生成していない。具体的なバージョンは Windows x64 runner で解決・ビルド・起動検証してから確定する。未検証のバージョン番号やハッシュは作成していない。
 - workflow ファイルの存在・実行状態はこの調査では確認できていない。Actions の CI が既に lock を検査している、または配布 build が再現可能であるとは判断しない。
+
+### PyInstaller 収集・起動リソースの追加追確認
+
+- package ブランチの実ファイルを再取得し、client/presentation/theme.py が assets/ 相対パスで画像8点と font.ttf を参照することを確認した。画像ロード失敗時は None、カスタムフォント不在時は OS フォントへ fallback する実装である。Git tree には対象アセットの実体がないため、アセット取得元・ライセンスが未解決である点は引き続き配布ブロッカー。
+- client/app/runner.py は pygame._sdl2.controller と pygame._sdl2.video.Window を関数内 import する。client/input/sdl_controller.py は Windows で pygame パッケージ配下の SDL2.dll を ctypes.CDLL でロードする fallback を持つ。PyInstaller の import 解析だけでは DLL の収集と配置が保証されないため、Analysis/xref と frozen 実行で確認する設計を 03 に追記した。
+- main.py は game_logic import * と複数の互換シンボル再エクスポートを含む。配布専用 entry point を設ける案を推奨し、既存 main.py のテスト互換性を維持しながら不要な互換 API の取り込みを避ける。最終判断は Analysis/xref と frozen 実行結果に基づく。
+- client/app/game_version.py は importlib.metadata.version('smash-demo') を呼び、metadata がなければ unknown を返す。03 の既存方針どおり copy_metadata('smash-demo') を .spec に設定し、frozen 実行で 0.2.0 を取得できることを受け入れ条件とする。
+- theme.py の Working Directory 相対参照は配布版で解消する必要がある。source 実行と frozen 実行で基準を切り替える resource resolver を設け、frozen 時は sys._MEIPASS を基準にする設計、.spec の datas 配置先との一致、Launcher／ショートカット／別 Working Directory からの直接起動試験を 03 に明記した。
+- 音声については今回の主要起動・presentation ソースでは独立ファイルのロード経路を特定できていない。音声ファイル依存が存在しないと断定せず、全ソース検索と Windows 実行時アクセス確認を残課題とする。
+- これらはコードから確認した事実と設計方針の追記であり、.spec、resource resolver、entry point、assets、依存定義、workflow は変更していない。PyInstaller build・frozen 起動・SDL controller 試験は未実施。
+
